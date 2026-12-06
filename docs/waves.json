@@ -396,6 +396,98 @@
   "errors/not-part-of-the-three-namespace": {
    "wave": 3,
    "date": "2026-10-28"
+  },
+  "models/dragons": {
+   "wave": 4,
+   "date": "2026-11-30"
+  },
+  "models/dinosaurs": {
+   "wave": 4,
+   "date": "2026-11-30"
+  },
+  "models/horses": {
+   "wave": 4,
+   "date": "2026-11-30"
+  },
+  "models/dogs": {
+   "wave": 4,
+   "date": "2026-11-30"
+  },
+  "models/farm-animals": {
+   "wave": 4,
+   "date": "2026-11-30"
+  },
+  "models/rabbits": {
+   "wave": 4,
+   "date": "2026-11-30"
+  },
+  "models/insects": {
+   "wave": 4,
+   "date": "2026-11-30"
+  },
+  "models/bicycles": {
+   "wave": 4,
+   "date": "2026-11-30"
+  },
+  "models/trains": {
+   "wave": 4,
+   "date": "2026-11-30"
+  },
+  "models/monsters": {
+   "wave": 4,
+   "date": "2026-11-30"
+  },
+  "models/aliens": {
+   "wave": 4,
+   "date": "2026-11-30"
+  },
+  "models/knights": {
+   "wave": 4,
+   "date": "2026-11-30"
+  },
+  "models/fruit": {
+   "wave": 4,
+   "date": "2026-11-30"
+  },
+  "models/lamps": {
+   "wave": 4,
+   "date": "2026-11-30"
+  },
+  "models/tables": {
+   "wave": 4,
+   "date": "2026-11-30"
+  },
+  "models/beds": {
+   "wave": 4,
+   "date": "2026-11-30"
+  },
+  "models/computers": {
+   "wave": 4,
+   "date": "2026-11-30"
+  },
+  "models/buildings": {
+   "wave": 4,
+   "date": "2026-11-30"
+  },
+  "models/chests": {
+   "wave": 4,
+   "date": "2026-11-30"
+  },
+  "models/toys": {
+   "wave": 4,
+   "date": "2026-11-30"
+  },
+  "models/instruments": {
+   "wave": 4,
+   "date": "2026-11-30"
+  },
+  "models/bridges": {
+   "wave": 4,
+   "date": "2026-11-30"
+  },
+  "models/food": {
+   "wave": 4,
+   "date": "2026-11-30"
   }
  }
 }

@@ -313,16 +313,9 @@ test {}
 3 of 3 saved checks passed in 1.4 s
 ```
 
-## What Codex gets from paprika3d, and what stays with Claude Code
+## The Codex plugin
 
-paprika3d is also a Claude Code plugin, and its MCP server is the part every agent can use:
-
-- **Codex gets** every tool (`open`, `look`, `interact`, `observe`, `eval`, `feel`, `perf`, `test` and the others) through `codex mcp add`, and the skills through `npx skills add`.
-- **Codex does not get** the plugin's hooks, which in Claude Code rerun the saved checks after every edit (the "after-edit hook" in the reply above) and remind the agent to open a game it never opened, or its slash commands, such as `/paprika3d:paprika-make`, which asks a few questions and builds a whole game from references, a look and a design doc. Codex has hooks of its own, but `codex mcp add` brings none of paprika3d's.
-
-So in Codex, end a request with "then run `test`" to replay the saved checks after a change.
-
-As for Codex against Claude Code for making games: this page does not rank them. paprika3d's benchmark results compare Claude models with and without the plugin, never Codex, so there is no measured answer here. What is true is that both get the same tools from the same server, and the guided build with `/paprika3d:paprika-make` runs in Claude Code; [how to make a game with Claude Code](/guides/make-a-game-with-claude-code) sets that up.
+The [Codex installation](/install#codex) bundles the same MCP tools with the guided `$paprika-make` and `$paprika-loop` skills. Trust the plugin's hooks with `/hooks` for after-edit checks and playtest reminders. With the manual MCP setup above, ask Codex to run `test` after a change to replay saved checks.
 
 paprika3d does not decide what your game is about or whether it is fun, and it checks the plays the agent saves, not every possible one. You still play it.
 

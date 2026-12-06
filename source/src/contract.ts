@@ -148,7 +148,7 @@ export function predicates(e: unknown, field = "expect"): Predicate[] {
     if (v === null) return [{ path, op: "exists" }];
     if (Array.isArray(v) && v.length === 2 && v.every(n => typeof n === "number")) return [{ path, op: ">=", value: v[0] }, { path, op: "<=", value: v[1] }];
     if (Array.isArray(v) && v.length) return [{ path, op: "in", value: v }];
-    if (Array.isArray(v)) return [{ path, op: "==", value: [] }]; // a list with nothing in it has no "one of": the list itself is empty (dev #436)
+    if (Array.isArray(v)) return [{ path, op: "==", value: [] }]; // a list with nothing in it has no "one of": the list itself is empty
     if (["number", "string", "boolean"].includes(typeof v)) return [{ path, op: "==", value: v }];
     throw new Error(`${field} "${path}": use a number, string or boolean (equal), [min, max] (a range; two numbers are always a range), a list of other values (one of them; [null] is null), [] (an empty list) or null (exists)`);
   });
@@ -199,7 +199,7 @@ const pathOf = (page: string) => /^https?:/.test(page) ? new URL(page).pathname 
 const queryOf = (page: string) => { const i = page.indexOf("?"); return i < 0 ? "" : page.slice(i); };
 
 /** The checks saved on `page`'s path or on no page in particular, and how many were saved on each other page: the same
-    path is the same page wherever the project is served, so a check saved locally reruns on its deployment (dev #365).
+    path is the same page wherever the project is served, so a check saved locally reruns on its deployment.
     A check saved with a query runs only where the same query is open; one saved with none (or before the query was
     kept) runs on the path whatever the query. */
 export function onPage(c: Contract, page: string): { contract: Contract; elsewhere: Record<string, number> } {
@@ -217,9 +217,10 @@ export function elsewhereLine(elsewhere: Record<string, number>, page: string): 
   return `${n === 1 ? "1 check was" : `${n} checks were`} saved on ${at.map(([p]) => p).join(", ")}, not the open page (${page}), so ${n === 1 ? "it was" : "they were"} not run; open ${at.length === 1 ? "that page" : "each page"} to rerun ${n === 1 ? "it" : "them"}.`;
 }
 
-/** A { state } step: one with `state` and no `action`, whose own `state` is an arg for act() (dev #434). */
+/** A { state } step: one with `state` and no `action`, whose own `state` is an arg for act(). */
 export const isSetup = (s: unknown): boolean => isObj(s) && "state" in s && !("action" in s);
-const leadCount = (steps: Record<string, unknown>[]) => (i => i < 0 ? steps.length : i)(steps.findIndex(s => !isSetup(s)));
+/** How many leading { state } steps a list has: the setup before its actions (save, feel). */
+export const leadCount = (steps: Record<string, unknown>[]) => (i => i < 0 ? steps.length : i)(steps.findIndex(s => !isSetup(s)));
 /** The state a saved check's leading { state } steps set, merged: what its replay sets and confirms in observe(). */
 export const leadState = (steps: Record<string, unknown>[]): Record<string, unknown> => Object.assign({}, ...steps.slice(0, leadCount(steps)).map(s => s.state));
 

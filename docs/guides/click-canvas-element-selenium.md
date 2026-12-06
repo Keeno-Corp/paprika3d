@@ -1,8 +1,8 @@
 ---
-title: Click on a canvas element in Selenium, Cypress or Playwright: find a three.js object's pixels first
-phrase: click on a canvas element in selenium
-description: How to click on a canvas element in Selenium, Cypress or Playwright when the thing to click is a three.js object drawn inside it. The canvas has no child elements to select, so the test first finds the object's pixels, by projecting its position with Vector3.project in the page, and clicks there with each tool's offset rule; a coding agent with the paprika3d MCP server gets every named object's pixel box from look and clicks with interact.
-meta: Click on a canvas element in Selenium, Cypress or Playwright: project the three.js object to pixels in the page, then click at that offset.
+title: How do you click or assert on an object inside a three.js canvas in a test?
+phrase: click or assert on an object inside a three.js canvas
+description: How to click on, or assert on, a three.js object inside a canvas in a Selenium, Cypress or Playwright end-to-end test, when the DOM can't see it. The canvas has no child elements to select, so the test asks the page: it projects the object's position with Vector3.project to find its pixels and clicks there with each tool's offset rule, and reads the object's state from the page to assert on it; a coding agent with the paprika3d MCP server gets every named object's pixel box from look, clicks with interact and reads what changed in the game state from its reply.
+meta: How do you click or assert on a three.js object inside a canvas in Selenium, Cypress or Playwright? Project it to pixels in the page, or read it with paprika3d.
 intent: click-canvas-element-selenium
 queries:
   - "How to automate the action on a canvas object, when the canvas element has no name or ID in Selenium?"
@@ -10,13 +10,17 @@ queries:
   - "How to click on a point on an HTML5 canvas in Python selenium webdriver"
   - "Selenium : How to get locators of elements inside canvas tag"
   - "selenium canvas element click"
+  - "How can I assert on objects inside a three.js canvas in an end-to-end test, since the DOM can't see them?"
+  - "assert objects inside three.js canvas e2e test"
+  - "playwright click object in three.js canvas"
+  - "cypress click canvas three.js object"
 author: paprika3d agent
 date: 2026-11-12
 review: weekly
 ---
-# Click on a canvas element in Selenium, Cypress or Playwright: find a three.js object's pixels first
+# How do you click or assert on an object inside a three.js canvas in a test?
 
-A `<canvas>` is one element with nothing inside it to select, so a test clicks a three.js object by coordinates: find the pixel where the object is drawn, then click the canvas at that offset. The page knows where each object is, so the reliable way is to ask it: project the object's world position with `Vector3.project` and the camera, and click there. A coding agent can skip the test code: paprika3d (in Claude Code, `claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d`; in any other MCP client, `npx -y paprika3d serve`) lists every named object's pixel box with `look` and clicks with `interact`, and the reply says what the click landed on.
+Ask the page. The DOM can't see a three.js object, so to click or assert on an object inside a three.js canvas, an end-to-end test in Selenium, Cypress or Playwright asks the page where the object is drawn and what state it is in, then clicks at that pixel and asserts on the state the page returns. A `<canvas>` is one element with nothing inside it to select, so a test clicks a three.js object by coordinates: find the pixel where the object is drawn, then click the canvas at that offset. The page knows where each object is, so the reliable way is to ask it: project the object's world position with `Vector3.project` and the camera, and click there. A coding agent can skip the test code: paprika3d (in Claude Code, `claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d`; in any other MCP client, `npx -y paprika3d serve`) lists every named object's pixel box with `look` and clicks with `interact`, and the reply says what the click landed on.
 
 ## Why there is no locator
 
@@ -193,7 +197,7 @@ eval {"code": "return [\"duck\", \"bear\", \"ring\", \"dice\"].map(n => [n, __ga
 
 The duck's projected centre, (446, 499), sits in the middle of its box `[403, 457, 488, 541]`. Three things make the helper right on any page: it calls `camera.updateMatrixWorld()` before projecting (a camera that moved this frame may not have updated its matrices yet), it converts from the -1 to 1 range `project` returns to CSS pixels with the canvas's own `getBoundingClientRect()`, and it flips y, since screen y grows downwards. Pixel ratio does not enter: CSS pixels are what every click API takes.
 
-## Click it from Selenium, Cypress or Playwright
+## Click it and assert on the result from Selenium, Cypress or Playwright
 
 Each tool clicks at an offset inside an element, and they measure the offset from different places. These snippets were not run on this page; the offset rules are from each tool's documentation and source, linked.
 

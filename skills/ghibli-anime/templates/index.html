@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hill meadow</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #dcefe4; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+</style>
+</head>
+<body>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+<script type="module">
+// A hill meadow in the hand-painted Ghibli / anime look: a painted sky dome with drifting cumulus, a rolling
+// meadow of wind-blown grass, a puffy toon-shaded tree, a white cottage and a child in a straw hat, both cel
+// shaded with ink outlines and posed on twos, through bloom, a split-tone grade and SMAA.
+// Walk with WASD, orbit with the arrow keys, Q/E or a mouse drag, wheel to zoom, Space to wave.
+import * as THREE from 'three';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { U, patch, CANOPY_RIM, mulberry32 } from './ghibli/patch.js';
+import { SKY, PALETTE, buildSky, buildClouds } from './ghibli/sky.js';
+import { buildPost, aoHidden, pixelRatio } from './ghibli/post.js';
+import { addInk, setInk, onTwos } from './ghibli/ink.js';
+import { buildGrass } from './ghibli/grass.js';
+
+const FOG = new THREE.Color(0xdcefe4), DUSK_FOG = new THREE.Color(0xf0c49a);
+const NOON_SUN = new THREE.Color(0xfff1d6), LOW_SUN = new THREE.Color(0xff8a4a), SUN_I = 3.2;
+const WALK = 2.6, TURN = 1.8;                      // metres and radians per second
+const rand = mulberry32(7);
+
+const renderer = new THREE.WebGLRenderer({ antialias: false });   // SMAA in post.js is the only AA
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = .9;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;           // r187 dropped PCFSoftShadowMap
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(FOG.clone(), 45, 420);
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, .1, 1500);
+
+// --- light: one sun every shader reads, a strong warm hemisphere fill -------------------------------------
+const sunLight = new THREE.DirectionalLight(NOON_SUN, SUN_I);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(2048, 2048);
+Object.assign(sunLight.shadow.camera, { left: -28, right: 28, top: 28, bottom: -28, near: 1, far: 120 });
+sunLight.shadow.bias = -.0005; sunLight.shadow.normalBias = .03;
+scene.add(sunLight, sunLight.target);
+const hemi = new THREE.HemisphereLight(0xd9e6ff, 0x8a7444, 1.5);
+scene.add(hemi);
+
+// --- value noise for the land (JS) -------------------------------------------------------------------------
+const hash = (x, z) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };
+const vnoise = (x, z) => { const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz, ux = fx * fx * (3 - 2 * fx), uz = fz * fz * (3 - 2 * fz);
+  const a = hash(ix, iz), b = hash(ix + 1, iz), c = hash(ix, iz + 1), d = hash(ix + 1, iz + 1);
+  return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz; };
+const fbm = (x, z) => { let s = 0, a = .5; for (let i = 0; i < 4; i ++) { s += a * vnoise(x, z); x = x * 2.03 + 17.1; z = z * 2.03 + 9.7; a *= .5; } return s / .9375; };
+const smooth = THREE.MathUtils.smoothstep;
+function terrainHeight(x, z) {
+  const r = Math.hypot(x * .8, z + 18);
+  return (fbm(x * .035, z * .035) - .5) * 2.4 + smooth(r, 40, 190) * 34 * (.5 + fbm(x * .01 + 3, z * .01));
+}
+const HOUSE = { x: 7, z: -13, yaw: -.35 }, TREE = { x: -5.5, z: -7 };
+const pathDist = (x, z) => {                       // a worn path from the cottage door down the hill
+  const ax = HOUSE.x - 1.2, az = HOUSE.z + 2.4, bx = -2, bz = 14, dx = bx - ax, dz = bz - az;
+  const t = THREE.MathUtils.clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
+  const wob = Math.sin(t * 7) * 1.1;
+  return Math.hypot(x - (ax + dx * t + wob), z - (az + dz * t));
+};
+
+// --- the meadow: painted toon ground (paint = broad brush strokes in the light) -----------------------------
+const land = new THREE.PlaneGeometry(640, 640, 200, 200).rotateX(-Math.PI / 2);
+{
+  const p = land.attributes.position, col = [], c = new THREE.Color();
+  const deep = new THREE.Color(0x3d6b22), fresh = new THREE.Color(0x7fae3c), sun = new THREE.Color(0xb4c45a), dirt = new THREE.Color(0xb89a68);
+  for (let i = 0; i < p.count; i ++) {
+    const x = p.getX(i), z = p.getZ(i);
+    p.setY(i, terrainHeight(x, z));
+    const n = fbm(x * .06 + 40, z * .06), m = fbm(x * .2, z * .2);
+    c.copy(deep).lerp(fresh, smooth(n, .3, .7)).lerp(sun, smooth(m, .62, .8) * .5);
+    const path = 1 - smooth(pathDist(x, z) + (m - .5) * .5, .55, .95);
+    c.lerp(dirt, path);
+    col.push(c.r, c.g, c.b);
+  }
+  land.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  land.computeVertexNormals();
+}
+const ground = new THREE.Mesh(land, patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 }), { toon: true, paint: true }));
+ground.name = 'meadow'; ground.receiveShadow = true;
+scene.add(ground);
+
+const grass = buildGrass(scene, { count: 80000, rand, terrainHeight, fbm, area: [-30, 30, -34, 20], center: [0, -5], radius: 15, scale: .55,
+  excluded: (x, z) => pathDist(x, z) < .8 || Math.hypot(x - HOUSE.x, z - HOUSE.z) < 3.6 || Math.hypot(x - TREE.x, z - TREE.z) < .7 });
+
+// --- trees: lumpy canopy clumps with puff normals and a ragged rim, warm painterly bark --------------------
+function canopyGeometry(r, clumps = 30, R = 2.9, y0 = 5.4) {
+  // many soft clumps on a dome, each one sphere for the puff normals, lighter on top, bluer underneath
+  const parts = [], c = new THREE.Color(), dark = new THREE.Color(0x2f5a36), light = new THREE.Color(0x92bd4e);
+  for (let i = 0; i < clumps; i ++) {
+    const a = i * 2.4 + r() * .5, ring = i < 3 ? .2 : i < 12 ? .6 : 1;      // a few top clumps, two rings below
+    const rad = i < 3 ? 1.5 : .85 + r() * .5;
+    const ctr = new THREE.Vector3(Math.cos(a) * R * ring, y0 + (1 - ring) * 2.2 + (r() - .5) * 1.1 - ring * .4, Math.sin(a) * R * ring);
+    const g = mergeVertices(new THREE.IcosahedronGeometry(rad, 3).deleteAttribute('normal').deleteAttribute('uv'));
+    const p = g.attributes.position, col = [], cc = [], o = r() * 10;
+    for (let k = 0; k < p.count; k ++) {
+      const v = new THREE.Vector3().fromBufferAttribute(p, k), n = v.clone().normalize();
+      v.addScaledVector(n, rad * .12 * Math.sin(n.x * 2.3 + o) * Math.cos(n.z * 2.1 - o * .7));   // gentle lumps: deep ones band into folded paper
+      v.y *= .85; v.add(ctr); p.setXYZ(k, v.x, v.y, v.z);
+      c.copy(dark).lerp(light, smooth(n.y * .8 + (ctr.y - y0) * .18, -.7, .9));
+      col.push(c.r, c.g, c.b); cc.push(ctr.x, ctr.y, ctr.z);
+    }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setAttribute('clusterCenter', new THREE.Float32BufferAttribute(cc, 3));
+    g.setAttribute('aCard', new THREE.Float32BufferAttribute(new Float32Array(p.count), 1));
+    g.computeVertexNormals();
+    parts.push(g, leafCards(r, ctr, rad, dark, light));
+  }
+  return mergeGeometries(parts);
+}
+// small leaf cards (diamonds, both windings) on each clump's upper and outer shell, tipped outward: they break the
+// balloon outline into leaves. They share the clump's centre, so they shade with it.
+function leafCards(r, ctr, rad, dark, light, n = 22) {
+  const pos = [], col = [], cc = [], idx = [], c = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
+  for (let i = 0; i < n; i ++) {
+    const d = new THREE.Vector3(r() * 2 - 1, r() * 1.6 - .6, r() * 2 - 1).normalize();
+    const at = ctr.clone().addScaledVector(d, rad * (.72 + r() * .14));   // rooted in the clump, not floating
+    const tu = new THREE.Vector3().crossVectors(d, up).normalize(), tv = new THREE.Vector3().crossVectors(tu, d).normalize();
+    const spin = r() * 6.28, side = tu.clone().multiplyScalar(Math.cos(spin)).addScaledVector(tv, Math.sin(spin));
+    const along = side.clone().multiplyScalar(.6).addScaledVector(d, .4).normalize();   // tipped outward, any way round
+    tu.crossVectors(along, d).normalize();
+    const L = .42 + r() * .2, W = .26 + r() * .1, base = pos.length / 3;
+    for (const [a, b] of [[0, 0], [.45, 1], [1, 0], [.45, -1]]) {
+      const v = at.clone().addScaledVector(along, (a - .3) * L).addScaledVector(tu, b * W * .5);
+      pos.push(v.x, v.y, v.z); cc.push(ctr.x, ctr.y, ctr.z);
+      c.copy(dark).lerp(light, smooth(d.y * .8 + a * .3, -.6, .9)); col.push(c.r, c.g, c.b);
+    }
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3, base, base + 2, base + 1, base, base + 3, base + 2);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('clusterCenter', new THREE.Float32BufferAttribute(cc, 3));
+  g.setAttribute('aCard', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3).fill(1), 1));
+  g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+function trunkGeometry() {
+  const parts = [new THREE.CylinderGeometry(.34, .55, 5.2, 10, 6).translate(0, 2.6, 0)];
+  for (const [ax, az, len] of [[.5, .2, 2.6], [-.45, .35, 2.4], [.05, -.55, 2.2]]) {
+    const b = new THREE.CylinderGeometry(.1, .22, len, 7).translate(0, len / 2, 0);
+    b.rotateX(az).rotateZ(-ax).translate(0, 4.4, 0);
+    parts.push(b);
+  }
+  return mergeGeometries(parts.map(g => g.deleteAttribute('uv')));
+}
+const WIND = 'clamp((position.y-3.)*.06,0.,.6)*.22', FLUTTER = '.55';
+const leafMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8 }),
+  { toon: true, puff: true, sss: true, rim: true, flecks: true, wind: WIND, flutter: FLUTTER, normal: CANOPY_RIM,
+    vertexPars: 'attribute float aCard; varying float vCard;', vertexBegin: 'vCard = aCard;', fragmentPars: '#define G_CARDS\nvarying float vCard;' });
+const leafDepth = patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), { wind: WIND, flutter: FLUTTER });
+const barkMat = patch(new THREE.MeshStandardMaterial({ color: 0x6b4a33, roughness: .9 }), { toon: true, bark: 'vLocal.y' });
+const canopyGeo = canopyGeometry(mulberry32(3)), trunkGeo = trunkGeometry();
+const trees = new THREE.Group(); trees.name = 'trees'; scene.add(trees);
+function tree(x, z, s, name = 'tree') {
+  const g = new THREE.Group(); g.name = name;
+  const trunk = new THREE.Mesh(trunkGeo, barkMat); trunk.name = `${name}-trunk`;
+  const crown = new THREE.Mesh(canopyGeo, leafMat); crown.name = `${name}-canopy`; crown.customDepthMaterial = leafDepth;
+  trunk.castShadow = crown.castShadow = Math.hypot(x, z + 6) < 26;   // only casters inside the shadow camera
+  trunk.receiveShadow = crown.receiveShadow = true;
+  g.add(trunk, crown);
+  g.position.set(x, terrainHeight(x, z) - .1, z); g.scale.setScalar(s); g.rotation.y = rand() * 6;
+  trees.add(g);
+  return g;
+}
+const bigTree = tree(TREE.x, TREE.z, 1.25, 'camphor');
+for (const [x, z, s] of [[-26, -40, .9], [-34, -30, 1.1], [22, -44, .8], [30, -30, 1], [-14, -58, .7], [44, -62, 1.2], [-52, -55, 1.3], [12, -70, .9], [-40, -12, .8], [36, -8, .7]]) tree(x, z, s);
+
+// --- the cottage: white plaster, a red tile roof, cel shaded with ink outlines -------------------------------
+const cel = (color, extra = {}) => patch(new THREE.MeshStandardMaterial({ color, roughness: .85 }),
+  { toon: true, cel: true, uniforms: { uBands: { value: 2 }, uSoft: { value: .04 } }, ...extra });
+const house = new THREE.Group(); house.name = 'cottage';
+{
+  const W = 4.4, D = 3.4, H = 2.6;
+  const part = (geo, mat, name, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.name = name; m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; house.add(m); return m; };
+  part(new THREE.BoxGeometry(W + .3, .45, D + .3), cel(0x8f8a80), 'plinth', 0, .2, 0);
+  part(new THREE.BoxGeometry(W, H, D), cel(0xe6dcc6), 'walls', 0, .45 + H / 2, 0);
+  const tri = new THREE.Shape([new THREE.Vector2(-W / 2 - .45, 0), new THREE.Vector2(W / 2 + .45, 0), new THREE.Vector2(0, 1.9)]);
+  const roof = new THREE.ExtrudeGeometry(tri, { depth: D + .7, bevelEnabled: false }).translate(0, 0, -(D + .7) / 2);
+  part(roof, cel(0xe0684a), 'roof', 0, .45 + H, 0);
+  part(new THREE.BoxGeometry(.55, 1.6, .55), cel(0x9a8e7e), 'chimney', 1.1, .45 + H + 1.2, -.6);
+  part(new THREE.BoxGeometry(.9, 1.7, .08), cel(0x6a4630), 'door', -1.2, .45 + .85, D / 2 + .03);
+  for (const x of [.4, 1.5]) {
+    part(new THREE.BoxGeometry(.8, .75, .08), cel(0x2f6f78), 'window', x, .45 + 1.45, D / 2 + .03);
+    part(new THREE.BoxGeometry(.6, .55, .1), cel(0xcfe8ee, { cel: false }), 'pane', x, .45 + 1.45, D / 2 + .05);
+  }
+  part(new THREE.BoxGeometry(.08, .75, .08), cel(0x2f6f78), 'shutter', -.05, .45 + 1.45, D / 2 + .06);
+}
+addInk(house, .035, { skip: o => o.name === 'pane' });
+house.position.set(HOUSE.x, terrainHeight(HOUSE.x, HOUSE.z) - .15, HOUSE.z); house.rotation.y = HOUSE.yaw;
+scene.add(house);
+for (const [dx, dz, s] of [[-3.3, 2.4, .3], [3.2, 2.2, .28]]) {        // hedges by the door
+  const x = HOUSE.x + dx, z = HOUSE.z + dz, bush = new THREE.Mesh(canopyGeo, leafMat);
+  bush.name = 'hedge'; bush.customDepthMaterial = leafDepth; bush.castShadow = bush.receiveShadow = true;
+  bush.scale.setScalar(s); bush.position.set(x, terrainHeight(x, z) - 2.2 * s, z);
+  scene.add(bush);
+}
+
+// --- the child: cel-shaded parts with ink outlines, limbs posed on twos -------------------------------------
+const girl = new THREE.Group(); girl.name = 'girl';
+const limbs = {};
+{
+  const skin = cel(0xf2cfb0), dress = cel(0xd4483b), hair = cel(0x3a2418), straw = cel(0xe8c878), shoe = cel(0x5a3424), sock = cel(0xf0ece0);
+  const add = (parent, geo, mat, name, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.name = name; m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; };
+  const body = new THREE.Group(); body.name = 'body'; girl.add(body);
+  for (const side of [-1, 1]) {
+    const leg = new THREE.Group(); leg.name = side < 0 ? 'leg-l' : 'leg-r'; leg.position.set(side * .08, .5, 0); body.add(leg);
+    add(leg, new THREE.CylinderGeometry(.045, .04, .44, 8).translate(0, -.24, 0), sock, 'shin');
+    add(leg, new THREE.SphereGeometry(.065, 10, 6).scale(1, .7, 1.5), shoe, 'shoe', 0, -.47, .03);
+    limbs[leg.name] = leg;
+  }
+  add(body, new THREE.CylinderGeometry(.12, .34, .62, 14).translate(0, .76, 0), dress, 'dress');
+  add(body, new THREE.SphereGeometry(.15, 12, 8).scale(1, .9, .85), dress, 'chest', 0, 1.04, 0);
+  for (const side of [-1, 1]) {
+    const arm = new THREE.Group(); arm.name = side < 0 ? 'arm-l' : 'arm-r'; arm.position.set(side * .17, 1.06, 0); body.add(arm);
+    add(arm, new THREE.CylinderGeometry(.04, .036, .42, 8).translate(0, -.21, 0), skin, 'arm');
+    add(arm, new THREE.SphereGeometry(.05, 8, 6), skin, 'hand', 0, -.44, 0);
+    arm.rotation.z = side * .18;
+    limbs[arm.name] = arm;
+  }
+  const head = new THREE.Group(); head.name = 'head'; head.position.set(0, 1.2, 0); body.add(head); limbs.head = head;
+  add(head, new THREE.SphereGeometry(.19, 16, 12).scale(1, 1.04, .95), skin, 'face', 0, .07, 0);
+  add(head, new THREE.SphereGeometry(.205, 16, 12, 0, Math.PI * 2, 0, Math.PI * .6), hair, 'hair', 0, .09, -.03).rotation.x = -.55;   // tilted back: the face shows
+  for (const side of [-1, 1]) add(head, new THREE.SphereGeometry(.07, 10, 8).scale(.8, 1.3, .8), hair, 'bunch', side * .19, -.02, -.06);
+  for (const side of [-1, 1]) add(head, new THREE.SphereGeometry(.024, 8, 6).scale(1, 1.5, .5), new THREE.MeshBasicMaterial({ color: 0x2a1d17 }), 'eye', side * .07, .07, .17);
+  add(head, new THREE.CylinderGeometry(.36, .36, .025, 24), straw, 'hat-brim', 0, .25, 0);
+  add(head, new THREE.CylinderGeometry(.17, .2, .16, 18), straw, 'hat-crown', 0, .33, 0);
+  add(head, new THREE.CylinderGeometry(.205, .205, .05, 18), cel(0xd4483b), 'hat-ribbon', 0, .28, 0);
+  limbs.body = body;
+}
+addInk(girl, .022, { skip: o => o.name === 'eye' });
+scene.add(girl);
+
+// --- sky ------------------------------------------------------------------------------------------------------
+const sky = buildSky(); scene.add(sky);
+const clouds = buildClouds(U, mulberry32(21), { count: 8, size: [50, 110], near: [200, 280] }); scene.add(clouds);
+aoHidden.push(clouds, sky);
+
+// --- post -----------------------------------------------------------------------------------------------------
+const post = buildPost(renderer, scene, camera, { ao: true, smaa: true });
+function resize() {
+  const w = innerWidth, h = innerHeight, pr = pixelRatio(w, h);
+  renderer.setPixelRatio(pr); renderer.setSize(w, h); post.setSize(w, h, pr);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+// --- the sun: one writer, applySun(az, el), drives the light, sky, fog and every shader ----------------------
+const sun = { az: 118, el: 38 };
+const dir = new THREE.Vector3(), D = Math.PI / 180;
+const day = PALETTE.day.map(c => new THREE.Color(c)), dusk = PALETTE.dusk.map(c => new THREE.Color(c));
+function applySun(az, el) {
+  sun.az = az; sun.el = el;
+  dir.set(Math.sin(az * D) * Math.cos(el * D), Math.sin(el * D), -Math.cos(az * D) * Math.cos(el * D));
+  SKY.uSunDir.value.copy(dir);
+  sunLight.target.position.set(0, 0, -6);
+  sunLight.position.copy(sunLight.target.position).addScaledVector(dir, 50);
+  const h = smooth(el, 4, 40);
+  sunLight.color.copy(LOW_SUN).lerp(NOON_SUN, h);
+  sunLight.intensity = SUN_I * (.25 + .75 * smooth(el, 0, 25));
+  SKY.uSunColor.value.copy(sunLight.color);
+  U.uSunLum.value = (.2126 * sunLight.color.r + .7152 * sunLight.color.g + .0722 * sunLight.color.b) * sunLight.intensity;
+  [SKY.top, SKY.mid, SKY.horizon].forEach((u, i) => u.value.copy(day[i]).lerp(dusk[i], 1 - h));
+  scene.fog.color.copy(FOG).lerp(DUSK_FOG, (1 - h) * .7);
+}
+
+// --- state, input, loop ---------------------------------------------------------------------------------------
+const player = { x: 0, z: 3, yaw: .2 };   // yaw 0 faces +Z, toward the camera
+const cam = { yaw: .35, pitch: .1, dist: 5.2 };
+const look = { toon: true, paint: true, cel: true, outlines: true, wind: true, post: true, ao: true, bloom: true, grade: true, smaa: true };
+const held = new Set();
+let t = 0, moving = false, waveUntil = 0;
+const KEYS = { forward: ['KeyW'], back: ['KeyS'], left: ['KeyA'], right: ['KeyD'], orbitLeft: ['ArrowLeft', 'KeyQ'], orbitRight: ['ArrowRight', 'KeyE'], up: ['ArrowUp'], down: ['ArrowDown'] };
+const on = name => KEYS[name].some(k => held.has(k));
+function key(code, down) {
+  if (down && code === 'Space' && ! held.has('Space')) waveUntil = t + 2;
+  if (down) held.add(code); else held.delete(code);
+}
+addEventListener('keydown', e => { if (! e.repeat) key(e.code, true); });
+addEventListener('keyup', e => key(e.code, false));
+let drag = null;
+renderer.domElement.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; });
+addEventListener('pointerup', () => { drag = null; });
+addEventListener('pointermove', e => {
+  if (! drag) return;
+  cam.yaw -= (e.clientX - drag[0]) * .006; cam.pitch = THREE.MathUtils.clamp(cam.pitch + (e.clientY - drag[1]) * .004, -.05, 1.2);
+  drag = [e.clientX, e.clientY];
+});
+addEventListener('wheel', e => { cam.dist = THREE.MathUtils.clamp(cam.dist * (1 + Math.sign(e.deltaY) * .08), 3, 30); });
+
+function applyLook() {
+  U.uToonMix.value = look.toon ? .85 : 0;
+  U.uPaint.value = look.paint ? .7 : 0;
+  U.uShadowTintK.value = look.cel ? .5 : 0; U.uCelRimK.value = look.cel ? .22 : 0;
+  U.uWind.value = look.wind ? 1 : 0;
+  setInk(scene, look.outlines);
+  post.gtao.enabled = look.ao; post.bloom.enabled = look.bloom; post.grade.enabled = look.grade; post.smaa.enabled = look.smaa;
+}
+
+function pose(seconds) {
+  const st = onTwos(girl.userData, seconds);       // limbs hold each pose for two frames: 12 poses a second
+  if (st === null) return;
+  const { 'leg-l': ll, 'leg-r': lr, 'arm-l': al, 'arm-r': ar, head, body } = limbs;
+  if (moving) {
+    const ph = st * 9;
+    ll.rotation.x = Math.sin(ph) * .6; lr.rotation.x = -Math.sin(ph) * .6;
+    al.rotation.x = -Math.sin(ph) * .55; ar.rotation.x = Math.sin(ph) * .55;
+    body.position.y = Math.abs(Math.cos(ph)) * .05; body.rotation.x = .08; head.rotation.y = 0;
+  } else {
+    ll.rotation.x = lr.rotation.x = 0; al.rotation.x = Math.sin(st * 2.2) * .06; ar.rotation.x = -al.rotation.x;
+    body.position.y = Math.sin(st * 2) * .012; body.rotation.x = 0; head.rotation.y = Math.sin(st * .7) * .3; head.rotation.z = Math.sin(st * .5) * .06;
+  }
+  if (t < waveUntil) {                                // anticipation, then a big readable wave
+    ar.rotation.x = 0; ar.rotation.z = 2.6 + Math.sin(st * 10) * .35; head.rotation.z = -.12;
+  } else ar.rotation.z = .18;
+}
+
+function update(dt) {
+  t += dt; U.uTime.value = t;
+  cam.yaw += (on('orbitLeft') - on('orbitRight')) * TURN * dt;
+  cam.pitch = THREE.MathUtils.clamp(cam.pitch + (on('up') - on('down')) * dt, -.05, 1.2);
+  const f = on('forward') - on('back'), s = on('right') - on('left');
+  moving = f !== 0 || s !== 0;
+  if (moving) {                                      // walk relative to the camera
+    const fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw), len = Math.hypot(f, s);
+    const mx = (fx * f - fz * s) / len, mz = (fz * f + fx * s) / len;
+    player.x = THREE.MathUtils.clamp(player.x + mx * WALK * dt, -28, 28);
+    player.z = THREE.MathUtils.clamp(player.z + mz * WALK * dt, -32, 20);
+    const want = Math.atan2(mx, mz);
+    player.yaw += Math.atan2(Math.sin(want - player.yaw), Math.cos(want - player.yaw)) * Math.min(1, dt * 10);
+  }
+  girl.position.set(player.x, terrainHeight(player.x, player.z) - .02, player.z);
+  girl.rotation.y = player.yaw;
+  pose(t);
+  const tgt = girl.position.clone().add(new THREE.Vector3(0, 1.1, 0));
+  camera.position.set(tgt.x + Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist, tgt.y + Math.sin(cam.pitch) * cam.dist, tgt.z + Math.cos(cam.yaw) * Math.cos(cam.pitch) * cam.dist);
+  camera.position.y = Math.max(camera.position.y, terrainHeight(camera.position.x, camera.position.z) + .6);
+  camera.lookAt(tgt.x, tgt.y + .8, tgt.z);
+  SKY.low.value.copy(scene.fog.color);              // the horizon always matches the fog
+  sky.position.copy(camera.position);
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(.1, (now - last) / 1000);
+  last = now;
+  update(dt);
+  if (look.post) post.composer.render(dt); else renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+applySun(sun.az, sun.el); applyLook(); update(0);
+requestAnimationFrame(frame);
+
+// --- window.__game -----------------------------------------------------------------------------------------------
+const r3 = v => +v.toFixed(3);
+window.__game = {
+  subject: 'girl',
+  intentional: 'The hand-painted anime look is on purpose: light in 2-3 soft bands, broad brush strokes in the meadow\'s light, warm (never grey) shadow fill, cool painted shadow bands and dark brown ink outlines on the child and the cottage (none on foliage), ragged lobed tree crowns, pale minty haze over the distant hills, a soft sun halo without a disc, a gentle vignette, limbs that move in steps of 1/12 s, grass and leaves swaying in the wind.',
+  describe: () => ({
+    name: 'Hill meadow',
+    controls: 'WASD walk (relative to the camera), arrows or Q/E orbit, drag to orbit, wheel to zoom, Space waves',
+    units: 'metres, seconds; yaw in radians (player yaw 0 faces +Z); sun azimuth and elevation in degrees',
+    actions: '{ action: "toggle", effect: "toon" | "paint" | "cel" | "outlines" | "wind" | "post" | "ao" | "bloom" | "grade" | "smaa" }, { action: "wave" }, { action: "sun", az, el }',
+  }),
+  observe: () => ({
+    t: r3(t),
+    player: { x: r3(player.x), z: r3(player.z), yaw: r3(player.yaw), moving, waving: t < waveUntil },
+    camera: { yaw: r3(cam.yaw), pitch: r3(cam.pitch), dist: r3(cam.dist) },
+    sun: { az: sun.az, el: sun.el },
+    look: { ...look },
+    world: { blades: grass.blades, clouds: clouds.geometry.instanceCount, trees: trees.children.length },
+    held: [...held],
+  }),
+  act(input) {
+    if (input.key) key(input.key, input.down !== false);
+    else if (input.action === 'toggle' && input.effect in look) { look[input.effect] = ! look[input.effect]; applyLook(); }
+    else if (input.action === 'wave') waveUntil = t + 2;
+    else if (input.action === 'sun') applySun(input.az ?? sun.az, input.el ?? sun.el);
+    return this.observe();
+  },
+  setState(s) {
+    if (s.player) Object.assign(player, s.player);
+    if (s.camera) Object.assign(cam, s.camera);
+    if (s.look) { Object.assign(look, s.look); applyLook(); }
+    if (s.sun) applySun(s.sun.az ?? sun.az, s.sun.el ?? sun.el);
+    if (typeof s.t === 'number') t = s.t;
+    girl.userData.poseClock = undefined;
+    update(0);
+    return this.observe();
+  },
+};
+</script>
+</body>
+</html>

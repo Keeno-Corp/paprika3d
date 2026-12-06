@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.4.6 (2026-12-06)
+
+An idle page no longer reloads under the next call. The harness pauses a page left idle for 10 s, which closed its dev
+server's live-reload socket, and Vite's client reloaded the page when that socket closed: the next `eval`, `interact` or
+`look` ran on a fresh page with its state gone, and `perf`'s load was cancelled. A page that reloads or navigates in the
+middle of a call is put back and the call run again, where some calls failed with an unrelated error; a step that waits
+for `window.__game` no longer reads a lost page as a game without `act`.
+
+`model_audit` shrink with a triangle target keeps a quantized model's vertex positions (it wrote all-zero positions that
+still passed the site budget), no longer fails on a meshopt part cut to nothing, creates its out folder, and `drop`
+matches the node names three.js shows. `model_run` takes `file`, a script to run, keeps a modelling page per project and
+a loaded model's animation clips.
+
+`look` and `interact` with `look: true` take `file`, a .png path in the project to copy the picture to. `test` reports each
+check as it finishes, stops between checks on a cancel or before its time limit with the checks that ran, and takes
+`only`, the names of the checks to run. `eval`'s `import()` gets the copy of a module the page runs, `import('three')` the
+page's own three, and `save` writes text or JSON to a .json, .txt, .md or .csv path.
+
+A server holds one open game per 6 GB of memory (4 to 12; `PAPRIKA3D_MAX_GAMES` sets it) and never closes one used in the
+last two minutes for another. The after-edit hook checks games opened under a name. A screenshot that does not come in
+20 s is taken again once; a dev server gets longer to start on a busy machine. Field names agents guess first
+(`actions`, `observe`) are read as meant, and a guessed step's error names the step that does it.
+
+fx.js `water()` wraps its wave phases on the CPU, its normal maps compile, and opt-in ripples with `disturb()` add
+splashes and wakes. `fx.js` also adds `navmesh.js` (walkable mesh baking with navcat, paths, `nearest`, `follow` and a
+debug mesh), `post()` outline, SMAA/FXAA, pixelate, toon and LUT passes on both WebGL 2 and WebGPU, and `burst()`
+colour, size and opacity curves, sprite looks, streams, presets and `trail()` (sized on WebGPU). `@paprika3d/game-state`
+physics adds trimesh, heightfield and convex hull colliders, a character controller and hinge, weld and ball joints.
+
+`look` with `zoom` on render-target, post-processing and raw WebGL pages now captures the viewport without resizing and
+crops in-page instead of triggering a 1x1 viewport resize that cleared canvases `REDRAW` cannot replay (#338).
+
+Seven MIT-licensed style skills join the plugin, each adapted with `window.__game` bridges and `paprika-make` look
+hooks: `papercraft`, `pixel-diorama`, `inkworks`, `psx-lowpoly`, `painterly`, `ghibli-anime` and `pixelcore`. The
+`threejs-game` skill also lists libraries to import rather than write (BVH raycasts, text, tweens, Jolt physics,
+fluids).
+
 ## 0.4.5 (2026-11-22)
 
 `look` pictures a page drawn through an `EffectComposer`. Its check that the canvas follows the page's size resized the

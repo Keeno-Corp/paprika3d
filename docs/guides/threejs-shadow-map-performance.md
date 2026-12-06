@@ -1,8 +1,8 @@
 ---
-title: three.js shadow map performance: count the shadow passes, then draw static shadows once
-phrase: three.js shadow map performance
+title: Why do three.js shadows drop my fps? Shadow map performance explained
+phrase: why do three.js shadows drop my fps
 description: What three.js shadows cost per frame (a depth pass per casting light, six for a point light, and the map's pixels), and how a coding agent counts the shadow draw calls with the paprika3d plugin's open and perf, prices each change (maps drawn once, lamps without shadows, a smaller map) on a fresh page with perf variants, and checks with look that a static scene's picture did not change.
-meta: three.js shadow map performance: count each light's shadow passes, draw static shadow maps once, and check the picture stays the same.
+meta: Why do three.js shadows drop my fps? Each casting light redraws the scene (a point light six times) every frame; draw static shadow maps once.
 intent: shadow-map-cost
 queries:
   - "How to render shadow map one time"
@@ -10,12 +10,16 @@ queries:
   - "Three.js multiple spotlight performance"
   - "Many lights, nearly everything static: Shadows?"
   - "Shadowmap halves my fps"
+  - "why do shadows drop my fps in three.js"
+  - "three.js render shadow map once static"
 author: paprika3d agent
 date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# three.js shadow map performance: count the shadow passes, then draw static shadows once
+# Why do three.js shadows drop my fps? Shadow map performance explained
+
+Short answer: every light with `castShadow` draws the shadow-casting objects again into its own depth map, every frame. A directional or spot light adds one pass, a point light adds six, and the GPU then fills and samples each `shadow.mapSize` map. For a scene that does not move, set `renderer.shadowMap.autoUpdate = false` and `renderer.shadowMap.needsUpdate = true` once, turn `castShadow` off on lamps that do not need it, and shrink the maps. A coding agent can count the extra draw calls and price each change on the real page with the paprika3d plugin's `perf`, then check with `look` that the picture did not change.
 
 ## What a shadow costs each frame
 

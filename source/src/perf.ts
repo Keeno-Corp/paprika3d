@@ -76,9 +76,9 @@ export function passesText(passes: Pass[]): string {
 /** One named group of the main scene: its triangles, the ones that cast shadows, its draw calls and its textures' bytes. */
 export interface Cost { name: string; triangles: number; shadow: number; calls: number; bytes: number }
 // The main scene's visible content by named group, read in one evaluate that draws nothing, the table agents built by hand
-// in five scene loops (bloom/opus-1 it. 11, call 100). An object goes by its nearest named ancestor, as `look` names it;
+// in five scene loops. An object goes by its nearest named ancestor, as `look` names it;
 // triangles as stats() counts them (h.tris) within the geometry's draw range, times an instanced mesh's count (on WebGPU
-// any object's, a sprite's too, dev #281); a draw call per material drawn (one per geometry group for a material array;
+// any object's, a sprite's too); a draw call per material drawn (one per geometry group for a material array;
 // an instanced mesh is one); casting shadows only when the renderer's shadow map is on and a visible light casts; textures
 // as STOP sizes them, each counted once in the table.
 export const COSTS = `(() => { const h = __harness, scene = h.mainScene();
@@ -114,8 +114,8 @@ export const COSTS = `(() => { const h = __harness, scene = h.mainScene();
 
 /** `perf { costs }`'s table: the twelve groups with the most triangles, then the rest in one line. `frame` is the reply's
     first line (the frame as drawn) and the GPU's texture total: when the table's totals differ, the header says which
-    number is which, since both read as the scene's (opinion-13 and opinion-14, #179). */
-/** The buffers and fill `perf` counts (dev #178), for the mobile pass a desktop GPU times as noise. */
+    number is which, since both read as the scene's (#179). */
+/** The buffers and fill `perf` counts, for the mobile pass a desktop GPU times as noise. */
 export function fillText(p: PerfResult): string {
   return `Render targets and canvas: ${p.targetMB} MB on the GPU (${p.msaa ? "MSAA canvas" : "canvas without MSAA"}). Fill: ${p.fillMpx} Mpx a frame over ${p.fillPasses} passes${p.shadowPasses ? ` (${p.shadowPasses} of them shadow maps)` : ""}; a count to compare variants by, not a phone's timing: pixel ratio, MSAA and render-target size cost a phone's GPU in proportion where a desktop GPU's times read as noise.`;
 }
@@ -253,7 +253,7 @@ export const START = `(() => {
   };
   // each frame's stamp and its work (draw calls and triangles, shader programs), which SETTLED compares
   // the next frame is asked for once the sync is done: WebGL's is a blocking 1-pixel read, WebGPU's a promise
-  // (onSubmittedWorkDone), and a sync not waited for let a GPU's WebGPU frames read 0.5 ms against 1.6 of work (dev #469)
+  // (onSubmittedWorkDone), and a sync not waited for let a GPU's WebGPU frames read 0.5 ms against 1.6 of work
   const tick = t => { if (!p.on) return; const s = own && late() ? h.sync() : null; p.t.push(t); p.c.push((h.frameInfo?.calls ?? 0) * 1e9 + (h.frameInfo?.triangles ?? 0)); p.g.push(h.programs(h.renderers[0])); const next = () => requestAnimationFrame(tick); s ? s.then(next, next) : next(); };
   requestAnimationFrame(tick);
   __clock.timescale(1);
@@ -277,7 +277,7 @@ export const STOP = `(() => {
       dim = Math.max(dim, Math.round(Math.sqrt(w * h))); // a square's side of the same area: a 4096 × 1 lookup table is 64
     }
   };
-  // dev #302: a node material reads its textures through TSL nodes (texture(), a uniform's value), not material.map
+  // a node material reads its textures through TSL nodes (texture(), a uniform's value), not material.map
   const nodes = new Set(), node = n => {
     if (!n?.isNode || nodes.has(n)) return;
     nodes.add(n); add(n.value);
@@ -292,7 +292,7 @@ export const STOP = `(() => {
       }
     });
   }
-  // dev #178: every pass's target pixels and every buffer's bytes, colour and depth per sample plus an MSAA resolve
+  // every pass's target pixels and every buffer's bytes, colour and depth per sample plus an MSAA resolve
   const gl = r?.getContext?.(), attr = gl?.getContextAttributes?.() ?? null, cw = attr ? gl.drawingBufferWidth : 0, ch = attr ? gl.drawingBufferHeight : 0;
   const cs = attr?.antialias ? gl.getParameter(gl.SAMPLES) || 4 : 1, bpp = t => ({ 1015: 16, 1016: 8 })[t?.type] ?? 4;
   let target = cw * ch * ((4 + (attr?.depth === false ? 0 : 4)) * cs + (cs > 1 ? 4 : 0)), fill = 0, passes = 0, shadowPasses = 0;
@@ -368,11 +368,11 @@ export function ratioInterval(base: number[], variant: number[]): { ratio: numbe
 export const decided = (r: { ratio: number; lo: number; hi: number }, { width, floor }: { width: number; floor: number }) =>
   (r.hi - r.lo) / 2 / r.ratio * 100 <= width || r.lo > 1 + floor / 100 || r.hi < 1 - floor / 100;
 
-// `perf` with variants, from the Studio calibration (docs/optimize-log.md, 2026-10-29, T1 of the perf-runs plan):
+// `perf` with variants, from the Studio calibration (2026-10-29, T1 of the perf-runs plan):
 export const RUN_S = 0.25; // a variant samples 0.25 s, the baseline 0.5 s: a 250 ms window spreads across loads as much as a 2 s one
 export const RUN_WARM_MS = 300; // frames were within 2% of steady from 300 ms on every page measured
 export const RUNS_FLOOR = 3; // a 20% change decided in 3.5 rounds on average; floors of 4 and 5 bought no fewer false changes
-export const RUNS_CAP = 5; // a no-op runs to the cap and reads "no clear change" either way; 8 made a 5-variant call 42-44 s (JC, 2026-10-29)
+export const RUNS_CAP = 5; // a no-op runs to the cap and reads "no clear change" either way; 8 made a 5-variant call 42-44 s (2026-10-29)
 export const CALL_CAP_S = 45; // about twice a 5-variant call on the 11 ms bloom page before runs repeated (23.5 s)
 export const DECIDED_WIDTH = 10, DECIDED_FLOOR = 5; // percent: 0-4% of no-ops read as a change in the replay, at 4.7-5.2 rounds
 const STEP_MS = 0.1; // Chrome's frame stamp step: a 0.2 ms page with no spread read one step as ±50% on a zero-width interval
@@ -507,7 +507,7 @@ export const NETWORKS = {
   "3g": { download: 500_000 / 8 * 0.8, upload: 500_000 / 8 * 0.8, latency: 400 * 5 },
   "slow-4g": { download: 1_600_000 / 8 * 0.9, upload: 750_000 / 8 * 0.9, latency: 150 * 3.75 },
   "fast-4g": { download: 9_000_000 / 8 * 0.9, upload: 1_500_000 / 8 * 0.9, latency: 60 * 2.75 },
-  // the cold load dogfood games are judged on: 20 Mbps both ways, 40 ms (dev #383)
+  // the cold load dogfood games are judged on: 20 Mbps both ways, 40 ms
   broadband: { download: 20_000_000 / 8, upload: 20_000_000 / 8, latency: 40 },
 };
 /** A preset, or the agent's own throughput (kbps; upload defaults to download) and latency. */
@@ -528,11 +528,11 @@ export interface FirstFrame { ms: number | null; scriptMB: number; line: string;
 const FIRST_POLL = `(() => { const h = window.__harness; return h ? { now: Performance.prototype.now.call(performance), first: h.firstFrameAt ?? null,
   covers: h.covers().filter(c => c.over).map(c => c.what) } : null; })()`;
 
-/** How long the sample waits for an overlay to go: real ms from the clock's start, the warm-up included (JC, 2026-10-25). */
+/** How long the sample waits for an overlay to go: real ms from the clock's start, the warm-up included (2026-10-25). */
 const OVERLAY_MS = 15_000;
 /** Waits, the clock running, until no element covers the canvas (FIRST_POLL's covers, polled every 100 ms) or `limitMs` from
-    `from` has passed: a judge's `perf` timed a loading poster as the scene, "1 draw calls, 2 triangles" (bloom/opus-2
-    it. 23, judge call 18; #164). What covered it, and when it went or the wait ended; undefined when nothing covered it. */
+    `from` has passed: a judge's `perf` timed a loading poster as the scene, "1 draw calls, 2 triangles"
+    (#164). What covered it, and when it went or the wait ended; undefined when nothing covered it. */
 async function overlayOf(page: HarnessPage, from: number, limitMs: number): Promise<PerfResult["overlay"]> {
   const over = async () => (await page.evaluate(FIRST_POLL) as { covers: string[] } | null)?.covers ?? [];
   const what = await over();
@@ -608,7 +608,7 @@ export function firstFrame(game: Game, network: Network): Promise<FirstFrame> {
 
 /** Runs in the page: the main scene's lights that draw (visible), by kind, and how many cast shadows, with their largest map
     side. Under a clustered `renderer.lighting` (three's ClusteredLighting), a point light that casts no shadow is counted
-    in `clustered` instead: it is shaded per screen cluster, only where it reaches, not by every lit material (dev #305). */
+    in `clustered` instead: it is shaded per screen cluster, only where it reaches, not by every lit material. */
 export const LIGHTS = `(() => {
   const n = { point: 0, spot: 0, directional: 0, shadows: 0, map: 0, clustered: 0 };
   const g = (window.__harness.main()?.[1].renderer ?? window.__harness.renderers[0])?.lighting;
@@ -709,7 +709,7 @@ export function perf(game: Game, budget: Budget, { seconds = 2, warmMs = 1000, s
     return {
       median: round(median),
       p95: round(pick(all, 0.95)),
-      fps: Math.round(all.length / (all.reduce((s, x) => s + x, 0) / 1000)), // "1536.78 fps" was false precision (opinion-9)
+      fps: Math.round(all.length / (all.reduce((s, x) => s + x, 0) / 1000)), // "1536.78 fps" was false precision
       calls: info.calls,
       triangles: info.triangles,
       textureMB: round(info.textureMB),

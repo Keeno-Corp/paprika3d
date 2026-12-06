@@ -11,8 +11,9 @@ export interface Edit { ref: string; file: string; time: string; session: string
 export type CheckReply = { passed: number; failed: number; changed: boolean; text: string; /** the `Drawn on:` line, which only the CLI's plain report prints */ drew?: string; faults?: { closed: string[]; opened: string[]; open: string[] } };
 
 /** Asks the server named in the project's state.json to run a check (of the saved checks in game-tests.json with
-    `tests`, and a recheck of the fault lines with `faults`); null when none answers for this project. */
-export async function askServer(dir: string, body: { edit?: Edit; ci?: boolean; tests?: boolean; faults?: boolean }, s = readState(dir).server): Promise<CheckReply | null> {
+    `tests`, and a recheck of the fault lines with `faults`) on its game named `game` ("main" when left out); null when
+    none answers for this project or that game is not open there. */
+export async function askServer(dir: string, body: { game?: string; edit?: Edit; ci?: boolean; tests?: boolean; faults?: boolean }, s = readState(dir).server): Promise<CheckReply | null> {
   if (!s) return null; // `s`: the caller's already-read state.server, so state.json is parsed once per run
   let res: Response;
   try { res = await fetch(`http://127.0.0.1:${s.port}/check`, { method: "POST", body: JSON.stringify({ token: s.token, ...body }) }); }

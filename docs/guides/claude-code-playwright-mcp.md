@@ -324,6 +324,7 @@ The click line names the object under the pointer. The trace says the ball first
 
 ## Related
 
+- [Playwright vs paprika3d for a three.js canvas: one worked example](/guides/playwright-vs-paprika3d): the same three.js scene tested with Playwright alone and with paprika3d side by side.
 - [Screenshot a three.js scene headless from a coding agent](/guides/screenshot-threejs-scene-headless): the screenshot itself, from four sides and at phone sizes.
 - [Test a three.js game with Claude Code](/guides/test-threejs-game-claude-code): keys on exact frames and checks that rerun.
 - [A Playwright alternative for three.js and WebGL pages built by agents](/guides/playwright-alternative-threejs-webgl): a harness beside a hand-written browser script.

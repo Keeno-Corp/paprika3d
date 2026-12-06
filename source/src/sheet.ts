@@ -1,5 +1,4 @@
-// `sheet`: the picture sheets of paprika-make's brief (skills/paprika-make/sheets.md, docs/plan-make-sheets-2026-10-30.md
-// sections 6 and 10). `check` names the image and 3D providers this machine has a key for and where each was found, never
+// `sheet`: the picture sheets of paprika-make's brief (skills/paprika-make/sheets.md). `check` names the image and 3D providers this machine has a key for and where each was found, never
 // a value: the plugin option (PAPRIKA3D_IMAGE_PROVIDER / _KEY, from userConfig) first, then every provider's
 // usual variables. Without a provider, it composes a free sheet in the shared Chrome's canvas (LOOK.png: the tagged
 // reference crops, labelled, the sampled palette, a line of notes; or a numbered sheet of web candidates). With a provider,
@@ -13,6 +12,7 @@ import { briefText } from "./brief.ts";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import type { Browser } from "puppeteer-core";
 import { reference, utilPage } from "./reference.ts";
+import { MODELS } from "./library.ts";
 
 export type Kind = "board" | "turnaround" | "model";
 type Auth = { header: string; prefix?: string };
@@ -162,7 +162,7 @@ export function checkText(env: Env = process.env, jobs: Job[] = []): string {
   lines.push(`3D keys found: ${list("model")}`);
   if (m3) lines.push(`3D models: recommended ${m3.provider.name} (${m3.provider.model!.model}, ${price(m3.provider.model!)} and ${m3.provider.model!.time} a model${m3.provider.why3d ? `, ${m3.provider.why3d}` : ""}); a job runs in the background while the build goes on.`);
   else lines.push("(connect a 3D key to generate models: /plugin configure paprika3d, or MESHY_API_KEY, TRIPO_API_KEY, FAL_KEY ...)");
-  lines.push(`Sources on this machine: the library (84,249 free models, textures and skies, searched by your pictures), web search for free assets (with the session's web tools)${m3 ? `, generation with your ${m3.provider.title} key (${price(m3.provider.model!)} and ${m3.provider.model!.time} a model)` : ""}, and building in code (model_run with Manifold, checked with model_look).`);
+  lines.push(`Sources on this machine: the library (${MODELS} free models, textures and skies, searched by your pictures), web search for free assets (with the session's web tools)${m3 ? `, generation with your ${m3.provider.title} key (${price(m3.provider.model!)} and ${m3.provider.model!.time} a model)` : ""}, and building in code (model_run with Manifold, checked with model_look).`);
   for (const j of jobs) lines.push(`${j.kind === "model" ? "Model" : "Turnaround"} job ${j.name} (${j.provider}): ${j.state === "running" ? `running${j.step ? ` (${j.step} ${j.file})` : ""} for ${Math.round((Date.now() - j.started) / 1000)} s` : j.state === "done" ? `done, ${[j.file, ...j.rigged ?? []].join(", ")}` : `failed: ${j.error}${j.file ? ` (the unrigged model landed: ${j.file})` : ""}`}.`);
   return lines.join("\n");
 }
@@ -382,7 +382,7 @@ export async function sheet(chrome: () => Promise<Browser>, a: SheetArgs, env: E
   } catch (err) {
     const why = hideKey(f, `${f.provider.name} made no ${kind}: ${(err as Error)?.message ?? err}`); // whatever threw, the reply never holds the key
     if (!pics.length) return { text: `${why}.` };
-    // the free board made earlier, with its palette and notes, is never written over by the fallback (dev #375)
+    // the free board made earlier, with its palette and notes, is never written over by the fallback
     if (existsSync(inside(cwd, "refs/sheets/LOOK.png"))) return { text: `${why}. The free board refs/sheets/LOOK.png stands as it was.` };
     const free = await compose(chrome, cwd, { ...a, out: undefined });
     return { text: `${why}. The free board stands:\n${free.text}`, jpeg: free.jpeg };
@@ -403,7 +403,7 @@ async function preview(chrome: () => Promise<Browser>, bytes: Buffer): Promise<s
 
 const CELL = { w: 400, h: 300, label: 30, pad: 12 };
 /** A cell's badge: the number its label starts with ("4 · fir stand", as the picks and captions are numbered), else its
-    place on the sheet; a pick dropped before the sheet must not renumber the ones after it (dev #370). */
+    place on the sheet; a pick dropped before the sheet must not renumber the ones after it. */
 export const badge = (label: string | undefined, i: number) => /^\s*(\d+)\s*(?:[·.:)\]-]|$)/.exec(label ?? "")?.[1] ?? String(i + 1);
 /** Runs in the page: the pictures (cropped) in a grid of numbered, labelled cells, a title, a palette row and a notes line;
     the file's bytes (PNG or JPEG by `type`) and a JPEG preview at most 1,024 px wide, both base64. */

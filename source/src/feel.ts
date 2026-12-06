@@ -8,6 +8,7 @@
 // ticks and sounds.
 import type { Game } from "./browser.ts";
 import { act, diff, type Step } from "./input.ts";
+import { leadCount } from "./contract.ts";
 
 const CAP = 400, STEPS_MAX = 300;
 // n: the particles a Points pool draws (burst() is one Points with a draw range) or an InstancedMesh's instances, else 1
@@ -22,7 +23,7 @@ export interface FeelResult {
   /** `turn`: the degrees of a shake in the camera's direction (a pitch shake that moves it nowhere has max 0) */
   shake: { max: number; turn?: number; at: number; returned: boolean };
   /** The camera went out and came back in one move, no shake, while the subject stayed put (a hit's lurch, a dip, a nod):
-      how far it moved and turned (degrees) at its peak frame, and the frame it was back by (dev #115); `cut`: it jumped
+      how far it moved and turned (degrees) at its peak frame, and the frame it was back by; `cut`: it jumped
       there and back between two frames (a cut away and back, a death cam). */
   swing?: { max: number; turn: number; at: number; back: number; cut?: boolean };
   pops: Named; eased: number; teleports: Named; flashes: Named;
@@ -50,7 +51,7 @@ const SNAP = `(() => { const h = window.__harness, r = x => Math.round(x * 1000)
     let v = o.visible; for (let a = o.parent; v && a; a = a.parent) v = a.visible;
     const p = o.getWorldPosition(o.position.clone()), s = o.getWorldScale(o.scale.clone()), m = Array.isArray(o.material) ? o.material[0] : o.material;
     const d = o.geometry.drawRange, n = o.isInstancedMesh || o.isSprite ? o.count ?? 1 : o.isPoints ? (d.count === Infinity ? o.geometry.attributes.position?.count ?? 0 : d.count) : 1;
-    // an unnamed mesh goes by its nearest named parent: a 12-mesh player read as 12 "Mesh" teleports (natural-1, #92)
+    // an unnamed mesh goes by its nearest named parent: a 12-mesh player read as 12 "Mesh" teleports (#92)
     let name = ""; for (let a = o; a && !a.isScene && !name; a = a.parent) name = a.name;
     objs.push({ id: o.uuid, name: name || o.type, p: [r(p.x), r(p.y), r(p.z)], s: [r(s.x), r(s.y), r(s.z)], v,
       c: (m?.color?.getHexString?.() ?? "") + "/" + (m?.emissive?.getHexString?.() ?? "") + "/" + (m?.emissiveIntensity ?? ""), o: m?.opacity ?? 1, sh: !!m?.isShaderMaterial, n, pool: o.isPoints || o.isSprite ? "particles" : o.isInstancedMesh ? "instances" : "" });
@@ -63,7 +64,7 @@ const SNAP = `(() => { const h = window.__harness, r = x => Math.round(x * 1000)
 
 const OBSERVE = "window.__game?.observe?.() ?? null";
 const dist = (a: number[], b: number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
-/** Entries of one name on one frame are one (the largest jump kept): the meshes of one model respawn together (natural-1, #92). */
+/** Entries of one name on one frame are one (the largest jump kept): the meshes of one model respawn together (#92). */
 const named = (all: Named["at"]): Named => {
   const one = new Map<string, Named["at"][number]>();
   for (const x of all) { const k = `${x.name}@${x.frame}`, y = one.get(k); if (!y || (x.units ?? 0) > (y.units ?? 0)) one.set(k, x); }
@@ -81,13 +82,13 @@ export function feel(game: Game, steps: Step[], frames = 45): Promise<FeelResult
     // a fresh page, so nothing an earlier call left (particles, a moved camera, a sound) counts as this event's; the
     // leading { state } steps and one frame (the game places its camera and applies the setup) come before the baseline
     await game.reload();
-    const k = (i => i < 0 ? steps.length : i)(steps.findIndex(s => !(s && typeof s === "object" && "state" in s)));
+    const k = leadCount(steps as Record<string, unknown>[]); // { action, state } is an action with an arg, not setup
     const pre = await game.page.evaluate(OBSERVE);
     if (k) await act(game, steps.slice(0, k)); // each { state } step runs a frame, so the drawn pose follows it
     else await game.page.evaluate("__clock.step(1)");
     const snaps: Snap[] = [await game.page.evaluate(SNAP) as Snap], state = await game.page.evaluate(OBSERVE);
     // every frame of the cause steps is watched too: a pickup on the 5th frame of a walk, or a respawn on the last step's
-    // frame, read as "at frame 1" or as movement (opinion-3, opinion-4); the last STEPS_MAX frames are kept
+    // frame, read as "at frame 1" or as movement; the last STEPS_MAX frames are kept
     await game.page.evaluate(`(() => { const out = [], tick = () => { if (!window.__harnessFeel) return; out.push(${SNAP}); if (out.length > ${STEPS_MAX}) out.shift(); requestAnimationFrame(tick); };
       window.__harnessFeel = { end: () => { delete window.__harnessFeel; return out; } }; requestAnimationFrame(tick); })()`);
     await act(game, steps.slice(k)).finally(() => game.page.evaluate("window.__harnessFeel?.end()").then(d => { stepped = (d ?? []) as Snap[]; }, () => {}));
@@ -95,7 +96,7 @@ export function feel(game: Game, steps: Step[], frames = 45): Promise<FeelResult
     // every frame in one round trip: step, snapshot, repeat, in the page
     snaps.push(...await game.page.evaluate(`(async () => { const out = []; for (let i = 0; i < ${n}; i++) { await __clock.step(1); out.push(${SNAP}); } return out; })()`) as Snap[]);
     const r = measure(snaps, n, state, await game.page.evaluate(OBSERVE), stepped.length, pre, steps.slice(0, k).map(s => (s as { state: unknown }).state));
-    await game.reload(); // a fresh frame 0, as every reloading call leaves it: feel-2 saved a check on lives feel had spent
+    await game.reload(); // a fresh frame 0, as every reloading call leaves it: one tester's agent saved a check on lives feel had spent
     return r;
   });
 }
@@ -115,12 +116,12 @@ function measure(snaps: Snap[], frames: number, before: unknown = null, after: u
   const key = (a: number[]) => a.join();
   for (const [id, rs] of series) {
     // a pop or flash comes back to the scale or colour from before the steps: one the last step started is already on
-    // the first watched frame (feel-1: a landing squash and a hit flash read as none)
+    // the first watched frame (a landing squash and a hit flash read as none)
     const xs = rs.map(r => r.o), o = xs[0]!, end = xs.at(-1)!, name = o.name, was = visible[0]!.get(id) ?? o;
     if (xs.some((x, i) => i > 1 && new Set([key(x.p), key(xs[i - 1]!.p), key(xs[i - 2]!.p)]).size === 3)) { eased++; smooth.add(name); }
     // a jump is a step over 0.5 units and 4× the steps either side of it: a coin that bobbed every frame hid its respawn
-    // when only an object still on every other frame counted (feel-7, #66)
-    // from the frame before the steps too: a respawn on the steps' first frame read as "No change in: teleports" (opinion-10)
+    // when only an object still on every other frame counted (#66)
+    // from the frame before the steps too: a respawn on the steps' first frame read as "No change in: teleports"
     const ps = [...visible[0]!.has(id) ? [{ f: 0, p: was.p }] : [], ...rs.map(r => ({ f: r.f, p: r.o.p }))];
     const step = ps.map((x, i) => i ? dist(x.p, ps[i - 1]!.p) : 0);
     const j = step.findIndex((d, i) => d > 0.5 && d > 4 * Math.max(step[i - 1] ?? 0, step[i + 1] ?? 0));
@@ -130,16 +131,16 @@ function measure(snaps: Snap[], frames: number, before: unknown = null, after: u
     if (g >= 0 && back) pops.push({ name, frame: rs[g]!.f });
     const c = xs.findIndex(x => x.c !== was.c);
     if (c >= 0 && end.c === was.c) flashes.push({ name, frame: rs[c]!.f });
-    // a squash or flash still easing back when watching ended is no "no pops" (feel-6: 3 of 4 found one with more frames)
+    // a squash or flash still easing back when watching ended is no "no pops" (3 of 4 found one with more frames)
     if (visible[0]!.has(id)) {
       if (xs.some(x => key(x.s) !== key(was.s)) && !back) unsettled.push({ name, what: "scale" });
       // a colour that reached a new value and stayed there is a change, not a flash still fading: a configurator's
-      // swatch read as "Not back by the end", and a cut read the same as a 0.3 s blend (feel-8: 4 of 4 agents)
+      // swatch read as "Not back by the end", and a cut read the same as a 0.3 s blend (4 of 4 agents)
       const to = xs.findLastIndex(x => x.c !== end.c) + 1;
       if (c >= 0 && end.c !== was.c) xs.length - to >= 5 ? held.push({ name, frame: rs[c]!.f, over: rs[to]!.f - rs[c]!.f }) : unsettled.push({ name, what: "colour" });
     }
   }
-  // a page overlay (a div#flash) fading in and out is a flash too: only meshes were watched (natural-1, #89); one absent
+  // a page overlay (a div#flash) fading in and out is a flash too: only meshes were watched (#89); one absent
   // from covers() shows nothing, opacity 0
   const op = (s: Snap, w: string) => s.cov.find(c => c[0] === w)?.[1] ?? 0;
   for (const w of new Set(snaps.flatMap(s => s.cov.map(c => c[0])))) {
@@ -149,7 +150,7 @@ function measure(snaps: Snap[], frames: number, before: unknown = null, after: u
   // what the steps moved, from before them to the first watched frame: a fact about the steps, not a reaction
   const moved = [...visible[Math.max(1, during)]!].flatMap(([id, o]) => { const b = visible[0]!.get(id), d = b ? dist(b.p, o.p) : 0; return d > 0.05 ? [{ name: o.name, units: round(d) }] : []; });
   // pools: one object whose count rises and falls, particles for a Points pool or a Sprite drawn sprite.count times, instances
-  // for an InstancedMesh (a field of rocks drawn near the camera read as particles, dev #280)
+  // for an InstancedMesh (a field of rocks drawn near the camera read as particles)
   const particles: FeelResult["particles"] = [], instances: FeelResult["instances"] = [];
   for (const [id, rs] of series) {
     if (!rs[0]!.o.pool) continue;
@@ -167,11 +168,11 @@ function measure(snaps: Snap[], frames: number, before: unknown = null, after: u
   const gone = [...ever.keys()].filter(id => !lastShown.has(id)).length;
   const removed = [...visible[0]!.keys()].filter(id => !lastShown.has(id)).length;
   // the camera's move, or its move relative to the subject when that is smaller: a follow camera keeping up with a walk
-  // is still, a shake shows either way (opinion-3: 3 of 3 read a chase camera as "moved up to 0.4")
+  // is still, a shake shows either way (3 of 3 read a chase camera as "moved up to 0.4")
   const rel = (s: Snap) => s.cam!.map((v, i) => v - s.sub![i]!);
   const cam = snaps.map(s => !s.cam || !first.cam ? 0 : Math.min(dist(s.cam, first.cam), s.sub && first.sub ? dist(rel(s), rel(first)) : Infinity)), camPeak = cam.indexOf(Math.max(...cam));
   // a shake reverses direction at least twice, in the camera's move and in its offset from the subject; a lerp follow
-  // camera's lag goes out and back once and read as "shook up to 0.9 and came back" (natural-1, #75). Steps under 0.01 are jitter.
+  // camera's lag goes out and back once and read as "shook up to 0.9 and came back" (#75). Steps under 0.01 are jitter.
   // `floor`: steps at or under it are jitter, 0.01 units for a position, 0.002 (0.1°) for a unit direction
   const turns = (xs: number[][], floor = 0.01) => { let n = 0, d0: number[] | undefined;
     for (let i = 1; i < xs.length; i++) { const d = xs[i]!.map((v, j) => v - xs[i - 1]![j]!); if (Math.hypot(...d) <= floor) continue; if (d0 && d.reduce((t, v, j) => t + v * d0![j]!, 0) < 0) n++; d0 = d; }
@@ -187,13 +188,13 @@ function measure(snaps: Snap[], frames: number, before: unknown = null, after: u
   // camera on a zigzagging player turns back and forth too
   const spun = still && turn >= TURN && turns(withDir.map(s => s.dir!), 0.002) >= 2;
   const shook = spun || Math.min(turns(withCam.map(s => s.cam!)), first.sub && withSub.length === withCam.length ? turns(withSub.map(rel)) : Infinity) >= 2;
-  // under 0.01 units is lookAt jitter, not a shake (opinion-8, #68); one excursion out and back is no shake
+  // under 0.01 units is lookAt jitter, not a shake (#68); one excursion out and back is no shake
   const moveShake = top >= 0.01 && (!returned || shook), turnBack = ang.at(-1)! <= Math.max(TURN, turn / 4);
   const shake = { max: moveShake ? Math.round(top * 1000) / 1000 : 0, ...spun ? { turn: +(turn * 180 / Math.PI).toFixed(1) } : {},
     at: moveShake ? camPeak : spun ? ang.indexOf(turn) : camPeak, returned: spun ? returned && turnBack : returned };
   const shaken = !!(shake.max || shake.turn);
   // one move out and back that is no shake is still a reaction when the subject stayed put: a hit's 0.11-unit lurch and
-  // 5° dip read as "No change in: camera" (dev #115). A subject that moved is a follow camera's lag (#75); it must
+  // 5° dip read as "No change in: camera". A subject that moved is a follow camera's lag (#75); it must
   // move 0.01 units or turn 0.5° (jitter is less, #68) and end within a quarter of its peak.
   const out = (i: number) => Math.max(top >= 0.01 ? cam[i]! / top : 0, turn >= TURN ? ang[i]! / turn : 0), apex = top >= 0.01 ? camPeak : ang.indexOf(turn);
   const back = snaps.findIndex((_, i) => i > apex && snaps.slice(i).every((_, j) => out(i + j) <= 0.25));
@@ -216,7 +217,7 @@ function measure(snaps: Snap[], frames: number, before: unknown = null, after: u
     : !shaken ? "no shake" : shake.returned ? `shook up to ${[shake.max && shake.max, shake.turn && `${shake.turn}°`].filter(Boolean).join(" and ")} at frame ${shake.at} and came back`
     : `${far(shake.max, shake.turn)} at frame ${shake.at} and did not come back`;
   const hudLine = !ticks ? "unchanged" : ticks === 1 ? "changed in one frame" : `changed over ${ticks} frames (counted up)`;
-  // the setup line goes first: below it, "HUD text: unchanged" and "Sounds started: 0" read as the result (opinion-14, #182)
+  // the setup line goes first: below it, "HUD text: unchanged" and "Sounds started: 0" read as the result (#182)
   const [state, setup] = stateLine(before, after, pre, set);
   const lines = [
     `Watched ${during ? `the steps' ${during} frames and ` : ""}${frames} frames after them, counted from the first step${r.capped ? `, only the first ${CAP} objects of each frame` : ""}.`,
@@ -233,7 +234,7 @@ function measure(snaps: Snap[], frames: number, before: unknown = null, after: u
     ...instances.length ? [`Instance counts: ${instances.slice(0, 5).map(p => `${p.name} ${p.start} → ${p.peak} at frame ${p.at}, ${p.end} at the end`).join("; ")}.`] : [],
     ...ever.size ? [`Spawned: up to ${peak} new objects at once, ${gone} of ${ever.size} gone by the end (${r.spawned.names.join(", ")}).`] : [],
     ...removed ? [`Removed: ${removed} objects there before the steps are gone.`] : [],
-    // the reactions that did not happen in one line, by name: feel agents read them as a to-do list (opinion-5: 4 of 4 asked to fold the zeros)
+    // the reactions that did not happen in one line, by name: feel agents read them as a to-do list (4 of 4 asked to fold the zeros)
     ...(none => none.length ? [`No change in: ${none.join(", ")}.`] : [])([!shaken && !swing && "camera (no shake)", !r.pops.count && !unsettled.some(u => u.what === "scale") && "scale (no pops)", !r.teleports.count && "teleports",
       !r.flashes.count && !held.length && !unsettled.some(u => u.what === "colour") && "colour (no flashes)", !ever.size && "spawns", !removed && "removals"].filter(Boolean)),
     `HUD text: ${hudLine}.`,
@@ -255,7 +256,7 @@ function measure(snaps: Snap[], frames: number, before: unknown = null, after: u
 }
 
 /** The __game.observe() paths the steps and watched frames changed (`score 0 → 1`), or a line saying none did, so "no
-    reaction" and "the event never happened" read apart (opinion-3: a setup 0.13 short of the coin read as no feedback). */
+    reaction" and "the event never happened" read apart (a setup 0.13 short of the coin read as no feedback). */
 function stateLine(before: unknown, after: unknown, pre?: unknown, set: unknown[] = []): string[] {
   if (!after || typeof after !== "object") return [];
   const at = (o: unknown, path: string[]) => path.reduce<unknown>((x, k) => (x as Record<string, unknown> | null)?.[k], o);
@@ -268,7 +269,7 @@ function stateLine(before: unknown, after: unknown, pre?: unknown, set: unknown[
   const watched = changed(before, after);
   const lines = [watched.length ? `State: ${text(before, after, watched, 5)}.` : "State unchanged by the steps and watched frames: did the event happen?"];
   // a path the setup frame changed that no { state } step set and the watched frames left alone is an event that fired
-  // before them: a win's sound and HUD read as missing (build-review-1, #79)
+  // before them: a win's sound and HUD read as missing (#79)
   const seen = new Set(watched.map(p => p.join(".")));
   const early = pre == null || !set.length ? [] : changed(pre, before).filter(p => !seen.has(p.join(".")) && !set.some(s => at(s, p) !== undefined));
   if (early.length) lines.push(`State changed during setup (${text(pre, before, early, 3)}): the event may have fired before the watched frames.`);

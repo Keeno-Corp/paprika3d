@@ -56,7 +56,7 @@ export const motionStart = (at: [number, number] | null, ready = false) => `(() 
   let rank = NAMES.length;
   if (!subject) scene?.traverse(x => { const i = NAMES.findIndex(n => x.name?.toLowerCase().startsWith(n)); if (i >= 0 && i < rank) { rank = i; subject = x; } });
   // each sample updates the subject's world matrix first: a pose set since the last render is not in it yet
-  let f = 0; // frames from the start of the steps, as trace and until count (opinion-4: 7 of 9 saw two counts)
+  let f = 0; // frames from the start of the steps, as trace and until count (7 of 9 saw two counts)
   const contact = (${CONTACT})(subject);
   const samples = [], screen = [0, 0, 0], sample = () => {
     subject.updateWorldMatrix(true, false); const e = subject.matrixWorld.elements, prev = samples.at(-1);
@@ -137,7 +137,7 @@ export function motionText(m: { name: string; samples: number[][] } | null, rele
   if (Math.abs(turn) >= TURN) out.push(`its direction of travel turned ${Math.abs(turn)}° ${turn > 0 ? "left" : "right"}${only ? ` though only ${only} was held (a wall it slid along, or a camera that moves by itself while the controls follow it)` : ""}`);
   if (stopped !== null) out.push(`it stopped at frame ${stopped} and did not move again`);
   if (!out.length) return;
-  // the path's length and the straight line, apart: a box hopping in place "moved 23 units" (opinion-5, feel-4)
+  // the path's length and the straight line, apart: a box hopping in place "moved 23 units"
   const a = s[0]!, b = s.at(-1)!, net = Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!, b[2]! - a[2]!);
   return `Motion (${m.name}): travelled ${+path.toPrecision(3)} units${+net.toPrecision(3) === +path.toPrecision(3) ? "" : ` (${+net.toPrecision(3)} from start to end)`}, ${out.join("; ")}.`;
 }
@@ -158,7 +158,7 @@ export function diff(before: unknown, after: unknown): Record<string, unknown> {
 
 // sounds the page has started (Web Audio sources and media play(), counted by devtools.js): headless Chrome plays
 // nothing an agent can hear, so the count is how it knows a sound fired (gpu-4x4-5 kart: music added, never heard)
-// with the sfx preset names fx.js pushed to __harness.sounds since, when it played any (build-review-1, #85)
+// with the sfx preset names fx.js pushed to __harness.sounds since, when it played any (#85)
 const AUDIO = "[window.__harness?.audio ?? 0, window.__harness?.sounds?.length ?? 0]";
 /** The Sound line: how many sounds the steps started, and the names of those that have one, only for a page that has started one. */
 export const soundText = (before: number, after: number, names: string[] = []) => !after ? "" : after > before
@@ -166,7 +166,7 @@ export const soundText = (before: number, after: number, names: string[] = []) =
 
 // The trace: each path read from observe() every frame, after the game's own frame callback, as the Motion sampler is;
 // row 0 is the state before the first frame. Numbers, strings, booleans and null are kept, a missing path as {} and
-// anything else as { type } (build-review-1, #76: a null or string state read "a object").
+// anything else as { type } (#76: a null or string state read "a object").
 const TRACE_MAX = 600;
 const traceStart = (paths: string[]) => `(() => {
   const paths = ${JSON.stringify(paths)}, rows = [], get = (o, p) => p.split(".").reduce((v, k) => v?.[k], o);
@@ -182,7 +182,7 @@ const num = (v: number) => +v.toPrecision(4);
 /** One path's Trace and line from its column of samples (frame = index; undefined where the path is missing, { type } for
     an object), or only a line when it cannot be traced; a column of strings or nulls gets its runs alone. */
 export function traceOf(path: string, col: unknown[]): { trace?: Trace; line: string } {
-  // a path that appears later (an item spawned mid-play) is traced from its first frame (feel-3, feel-2)
+  // a path that appears later (an item spawned mid-play) is traced from its first frame
   const f0 = col.findIndex(v => v !== undefined);
   if (f0 > 0 && col.slice(f0).every(v => v !== undefined)) {
     const r = traceOf(path, col.map(v => v === undefined ? col[f0] : v));
@@ -215,6 +215,18 @@ const expectText = (vs: ReturnType<typeof verdicts>) => `Expect: ${vs.map(v => `
 /** `record`: the steps after the leading { state } ones play in real time, recorded as a clip; "video": they play on the
     paused clock, every frame filmed (record.ts). */
 export interface ActOptions { trace?: string[]; expect?: Record<string, Expected>; record?: boolean | "video"; video?: VideoOpts }
+/** The step that does what a guessed step meant, or "": the shapes agents tried before reading the step list. */
+export function stepHint(s: Record<string, any>): string {
+  const n = (v: unknown) => typeof v === "number" ? `, frames: ${v}` : "", f = n(s.frames), xy = (v: unknown) => Array.isArray(v) ? `x: ${v[0]}, y: ${v[1]}` : "x, y";
+  const key = (k: unknown) => JSON.stringify(typeof k === "string" ? k : "a");
+  if ("click" in s) return `a click is { mouse: "click", x, y } in page pixels (look lists each object's box)${typeof s.click === "string" ? "; for a DOM button, eval `document.querySelector(...).click()`" : ""}`;
+  if ("hold" in s || "press" in s) return `a key is { key: ${key(s.hold ?? s.press)}${f} } (held for its frames, then released)`;
+  if ("move" in s) return `a pointer move is { mouse: "move", ${xy(s.move)} }`;
+  if ("keys" in s && Array.isArray(s.keys)) return `keys held together are one step each with down: true and frames: 0, then a wait: ${s.keys.map((k: unknown) => `{ key: ${key(k)}, down: true, frames: 0 }`).join(", ")}, { wait: ${typeof s.frames === "number" ? s.frames : 60} }, then { key, down: false } for each`;
+  if ("act" in s && s.act && typeof s.act === "object") return `an action is { action: ${JSON.stringify(s.act.action ?? "name")}, ...its args } (window.__game.act)`;
+  return "";
+}
+
 export const KINDS = ["key", "mouse", "wheel", "resize", "scroll", "touch", "wait", "clock", "state", "until", "action"];
 // each kind's fields, from Step; an action step passes any field to __game.act
 const FIELDS: Record<string, string[]> = { key: ["key", "down", "frames"], mouse: ["mouse", "x", "y", "button", "relative", "frames"],
@@ -225,16 +237,16 @@ for (const f of Object.values(FIELDS)) f.push("draw");
 export const STEP_FIELDS = [...new Set(["action", ...Object.values(FIELDS).flat()])];
 /** A step's kind, as play() picks it (action first). */
 const kindOf = (s: object) => ["action", ...KINDS].find(k => k in s)!;
-/** A field the step's kind does not take: { key, frame: 20 } played one frame (opinion-7). */
+/** A field the step's kind does not take: { key, frame: 20 } played one frame. */
 const stray = (s: object) => { const k = kindOf(s);
   const f = k === "action" ? undefined : Object.keys(s).find(f => !FIELDS[k]!.includes(f));
   if (f) return `step ${JSON.stringify(s)}: ${k} steps take ${FIELDS[k]!.join(", ")}; "${f}" is not one; nothing was played`;
-  // puppeteer's "Unsupported mouse button: 2" came mid-play and named no button it takes (dev #308)
+  // puppeteer's "Unsupported mouse button: 2" came mid-play and named no button it takes
   if (k === "mouse" && "button" in s && !BUTTONS.includes(s.button as string))
     return `step ${JSON.stringify(s)}: a mouse step's button is "left", "right" or "middle" (also "back", "forward"), not ${JSON.stringify(s.button)}; nothing was played`; };
 const BUTTONS = ["left", "right", "middle", "back", "forward"];
 
-/** An until step, as play() picks it: an action step's own `until` or `wait` arg goes to act() and runs the step's frames (dev #386). */
+/** An until step, as play() picks it: an action step's own `until` or `wait` arg goes to act() and runs the step's frames. */
 const isUntil = (s: Step) => kindOf(s) === "until";
 /** The frames the steps ask for, untils left out (they run to a state). */
 const fixedFrames = (steps: Step[]) => steps.reduce((t, s) => t + (isUntil(s) ? 0 : !("action" in s) && "wait" in s ? Math.max(0, Number(s.wait) || 0) : "frames" in s && s.frames !== undefined ? Math.max(0, Number(s.frames) || 0) : 1), 0);
@@ -262,9 +274,9 @@ function recordable(steps: Step[], video: boolean) {
     { state } steps set the scene up: the Motion line and the trace start after them, so a setup jump is never motion. */
 export function act(game: Game, steps: Step[], { trace, expect, record, video: filming }: ActOptions = {}): Promise<ActResult> {
   return game.queue(async () => {
-    // all checked before any input, so a typo costs no play: an unknown step thrown mid-loop left the earlier ones played (opinion-4)
+    // all checked before any input, so a typo costs no play: an unknown step thrown mid-loop left the earlier ones played
     const bad = Array.isArray(steps) ? steps.find(s => !s || typeof s !== "object" || !KINDS.some(k => k in s)) : undefined;
-    if (bad !== undefined) throw new Error(`unknown step ${JSON.stringify(bad)}: each step has one of ${KINDS.join(", ")}; nothing was played`);
+    if (bad !== undefined) { const hint = bad && typeof bad === "object" ? stepHint(bad as Record<string, any>) : ""; throw new Error(`unknown step ${JSON.stringify(bad)}: ${hint ? `${hint}; ` : ""}each step has one of ${KINDS.join(", ")}; nothing was played`); }
     const wrong = Array.isArray(steps) ? steps.map(stray).find(Boolean) : undefined;
     if (wrong) throw new Error(wrong);
     if (trace !== undefined && !(Array.isArray(trace) && trace.length && trace.length <= 6 && trace.every(p => typeof p === "string" && p)))
@@ -308,13 +320,13 @@ export function act(game: Game, steps: Step[], { trace, expect, record, video: f
       clip = await stop();
       frames = clip.gameFrames;
       // in real time a slow page runs fewer game frames than the steps' 1/60 s each: a held key got a tenth of its frames
-      // on a 274 ms software-rendered page, and the reply read as if every frame had run (dev #280)
+      // on a 274 ms software-rendered page, and the reply read as if every frame had run
       const asked = Array.isArray(played) && !played.some(isUntil) ? fixedFrames(played) : 0;
       if (asked && frames < asked * 0.9) hint = [hint, `The steps asked for ${asked} frames (${(asked / 60).toFixed(1)} s at 60 Hz); the game ran ${frames} of them in that time, ${clip.median} ms apart, so each held key and wait got about ${Math.round(100 * frames / asked)}% of its frames. Leave record out to play every frame on the paused clock.`].filter(Boolean).join("\n");
     } else {
       const t0 = Date.now();
       ({ hint, frames, released } = await run(game, played, undefined, n));
-      // a { wait: 590 } at 280 ms a frame ran for minutes with nothing said of why (dev #406)
+      // a { wait: 590 } at 280 ms a frame ran for minutes with nothing said of why
       const took = Date.now() - t0;
       if (frames >= 30 && took > 10_000) hint = [hint, `These ${frames} frames took ${Math.round(took / 1000)} s of real time (${Math.round(took / frames)} ms a frame here): a wait counts frames, not milliseconds, and about ${Math.max(1, Math.floor(60_000 * frames / took))} fit in a minute${game.software ? " on this software renderer (no GPU)" : ""}. Ask for fewer per call, or set the moment up with a { state } step.`].filter(Boolean).join("\n");
     }
@@ -361,12 +373,14 @@ export const GAME_WAIT_S = 5;
 /** What a wait in vain says: it steps no frame, so a __game the page sets in its animation loop or after awaiting a frame
     is not missing, only not there yet; "has no window.__game.setState 5 s after the reload" blamed the game (batch 3 review).
     compileAsync is named: three polls a GPU's parallel compile on requestAnimationFrame, so a game that awaited it before
-    __game failed every saved check (dev #362). */
+    __game failed every saved check. */
 export const GAME_LATE = `after ${GAME_WAIT_S} s with no frame stepped (a __game set in the animation loop or after awaiting a frame, as renderer.compileAsync does on a GPU, comes only once a frame runs: set it before that await)`;
 /** Waits up to GAME_WAIT_S of real time, no frame stepped, until window.__game has each of `keys`; whether it does. */
 export const gameUp = (game: Game, keys: string[]) => game.page.evaluate(`(async (keys) => { const up = () => keys.every(k => window.__game?.[k]);
   for (const end = __clock.realNow() + ${GAME_WAIT_S * 1000}; !up() && __clock.realNow() < end;) await __clock.realSleep(20); return up(); })(${JSON.stringify(keys)})`)
-  .catch(() => false) as Promise<boolean>;
+  // a navigation under the wait is a lost page, which the caller reloads and reruns: read as `false` it blamed the game ("no
+  // window.__game.act after 5 s", in under a second: 260 calls after an idle Vite reload, each fixed by repeating it)
+  .catch(e => { if (NAV_LOST.test(String((e as Error)?.message))) throw e; return false; }) as Promise<boolean>;
 
 /** Rethrows puppeteer's "Unknown key" with the names it takes, which its own text leaves out. */
 const keyHint = (e: Error): never => { throw e.message.startsWith("Unknown key") ? new Error(`${e.message}; use KeyboardEvent.key names (ArrowRight, a, " " for space, Enter)`) : e; };
@@ -374,7 +388,7 @@ const keyHint = (e: Error): never => { throw e.message.startsWith("Unknown key")
 /** Runs the steps in order on the page's queue, without reading the state around them (a keypoint reads its own:
     two observe() round trips a keypoint saved). Returns a hint when a drawn wait was slow or a pointer step missed the canvas. */
 export const play = (game: Game, steps: Step[]) => run(game, steps).then(r => r.hint);
-/** play(), with the frames the steps ran: an until step runs to its held frame (build-review-1, #77). With `deadline`
+/** play(), with the frames the steps ran: an until step runs to its held frame (#77). With `deadline`
     (real ms, for `record`), the clock is running: each frame a step advances is 1/60 s of real time, an until reads the
     state each 1/60 s, and steps not started by the deadline are not played. A step that sends the page to another URL
     is followed: the steps after it run on the new document; `offset` is the steps before these in the agent's list. With
@@ -422,7 +436,7 @@ function run(game: Game, steps: Step[], deadline?: number, offset = 0, film?: ()
       if (at && !over.has(at.split(" (")[0]!)) over.set(at.split(" (")[0]!, `${kind} at (${x}, ${y}): over ${at}`);
     };
     // a { key, frames: 0 } press stays down until a later step has run a frame, so two keys share one (a diagonal):
-    // released before any frame ran, it moved nothing (opinion-7)
+    // released before any frame ran, it moved nothing
     const pending: KeyInput[] = [];
     const release = async () => { for (const k of pending.splice(0)) { await page.keyboard.up(k); game.held.delete(k); released = frame; } };
     let cut = -1; // the first step a recording's deadline left unplayed
@@ -546,7 +560,7 @@ function run(game: Game, steps: Step[], deadline?: number, offset = 0, film?: ()
       }
     }
     await release();
-    // a heavy software-rendered page (1.7 s a frame) reached the cap before the moment the agent wanted to show (dev #313)
+    // a heavy software-rendered page (1.7 s a frame) reached the cap before the moment the agent wanted to show
     if (cut >= 0) untils.push(`record: ${RECORD_MAX_S} s of real time passed before step ${cut + 1} of ${steps.length}, so it and the steps after it were not played. To show a later moment, play the steps before it in a call without record, then record only the moment${process.env.PAPRIKA3D_CHANNEL !== "stable" ? '; record: "video" films every frame on the paused clock, however slow the page' : ""}.`);
     const hints = [...untils, ...[...missed].map(([on, at]) => `${at} landed on ${on}, not the canvas: listeners on the canvas never got it.`), ...over.values(),
       ...slow ? [`A ${slow}-frame wait took over 20 s drawing every frame: leave draw: true out unless the picture builds up over frames.`] : [],

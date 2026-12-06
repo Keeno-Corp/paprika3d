@@ -28,7 +28,7 @@
 
   // mulberry32. A draw takes its numbers from a stream of its own (drawing > 0, set by devtools.js around each top-level
   // render): three makes uuids from Math.random for what it creates while drawing, so a { wait, draw: false } run gave
-  // the game other numbers and spawned its logs elsewhere (feel-4)
+  // the game other numbers and spawned its logs elsewhere
   let seed = 0, drawSeed = 0x2545f491, drawing = 0;
   const reseed = (n) => { seed = n >>> 0; };
   const mulberry = (s) => {
@@ -118,7 +118,7 @@
   }
   // The server's watchdog hears these on its own session while the main thread is busy (src/browser.ts Game.progress):
   // a frame stepped is progress, and a WebGL link or WebGPU pipeline in flight in the GPU process holds the main thread
-  // for as long as SwiftShader takes (a minute on a TSL page, dev #404) without being a loop.
+  // for as long as SwiftShader takes (a minute on a TSL page) without being a loop.
   const tell = (s) => { try { window.__paprika3dProgress?.(s); } catch {} };
   let gpuCompiles = 0, told = -Infinity;
   const linking = new Set();
@@ -186,7 +186,7 @@
   }
 
   // CSS animations and transitions (and element.animate()) ran on real time while the game was stepped, so a look caught
-  // a loading veil part-way through its fade and a paused page never cleared it (AA-3D full-1: agents patched their
+  // a loading veil part-way through its fade and a paused page never cleared it (AA-3D: agents patched their
   // overlays to display:none). Each frame pauses every running one and moves it on by the frame's time; one that reaches
   // its end is finished, so its transitionend or animationend still fires. One the page paused itself is left alone.
   const mine = new WeakSet();
@@ -214,7 +214,7 @@
   // On a software renderer (cfg.software, set by the harness once it knows) every frame, stepped or real-time, ends with
   // a GPU sync: with --disable-frame-rate-limit and the compositor on SwiftShader nothing paces frames to the GPU, so 60
   // paused steps left 38 s of GPU work for the next call to pay and a running page's screenshot never came (#25). A GPU
-  // pays nothing: there the sync cost 3% and slowed sheets (docs/optimize-log.md).
+  // pays nothing: there the sync cost 3% and slowed sheets.
   const sync = () => cfg.software ? window.__harness?.sync() : undefined;
   // when the main thread last ran a real task, as a step knows it: each step ends by posting one, so back-to-back steps
   // in one evaluate (feel's watch) count their frames together and separate calls start afresh
@@ -269,7 +269,7 @@
         if (cfg.software) await sync();
         // a step is one main-thread task as long as its frames: a real task each second lets guarded()'s ping answer,
         // which reads 30 s of silence as hung. The second counts across calls: feel's one-frame steps in one evaluate,
-        // each just under a second on SwiftShader, never yielded and the page was closed (dev #283)
+        // each just under a second on SwiftShader, never yielded and the page was closed
         if (realNow() - yielded > 1000) { await realTick(); yielded = realNow(); }
       } } finally { stepping--; realTick().then(() => { yielded = realNow(); }); }
       return now;

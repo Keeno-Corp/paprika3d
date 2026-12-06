@@ -3,3 +3,31 @@ Copyright 2026 the paprika3d authors
 
 This product is licensed under the Apache License, Version 2.0 (LICENSE).
 It bundles third-party software, each under its own licence; see THIRD_PARTY_NOTICES.md in each published build.
+
+fx.js's water() follows WaterThreeJS by mohamedachrefelouafi (https://github.com/achrefelouafi/WaterThreeJS), MIT
+licence; the licence is fx/third-party/WaterThreeJS.LICENSE and is carried in fx.js and THIRD_PARTY_NOTICES.md.
+
+skills/papercraft is papercraft by Shikhar (https://github.com/xikhar/papercraft), MIT licence, adapted for paprika3d;
+its licence is skills/papercraft/LICENSE.
+
+skills/pixel-diorama is Diorama by Nehal Kanak (https://github.com/sloemo01/diorama), MIT licence, adapted for paprika3d;
+its licence is skills/pixel-diorama/LICENSE.
+
+skills/inkworks is Inkworks by exploraX (https://github.com/Moh4696/inkworks-skill), MIT licence, adapted for paprika3d;
+its licence is skills/inkworks/LICENSE.
+
+skills/psx-lowpoly is threejs-psx-shader by the psx-shader contributors (https://github.com/lferreira457/threejs-psx-shader), a port of
+Math-Man/URP-PSX-FORKED, and Low-Poly-Modeling-Skill by Parsifal (https://github.com/IAmTheParsifal/Low-Poly-Modeling-Skill), MIT
+licence, adapted for paprika3d; its licences are skills/psx-lowpoly/LICENSE and skills/psx-lowpoly/LICENSE-Low-Poly-Modeling-Skill.
+
+skills/painterly ports the Kuwahara effect from @react-three/postprocessing (https://github.com/pmndrs/react-postprocessing), MIT,
+and the watercolour model from claude-drawing-skill (https://github.com/cloveric/claude-drawing-skill), MIT; its licences are
+skills/painterly/LICENSE-react-postprocessing and skills/painterly/LICENSE-claude-drawing-skill.
+
+skills/ghibli-anime is ghibli-threejs by nicksonthc (https://github.com/nicksonthc/ghibli-threejs), with parts of cel-toon-3d by
+Jasbenben (https://github.com/Jasbenben/cel-toon-3d) and three-anime-style by xymeow (https://github.com/xymeow/three-anime-style),
+MIT licence, adapted for paprika3d; its licences are skills/ghibli-anime/LICENSE, skills/ghibli-anime/LICENSE-cel-toon-3d and
+skills/ghibli-anime/LICENSE-three-anime-style.
+
+skills/pixelcore is pixelcore by Shikhar (https://github.com/xikhar/pixelcore), MIT licence, adapted for paprika3d;
+its licence is skills/pixelcore/LICENSE.

@@ -10,8 +10,9 @@
   "type": "module",
   "main": "./dist/fx.js",
   "types": "./src/index.ts",
-  "exports": { ".": { "types": "./src/index.ts", "default": "./dist/fx.js" } },
+  "exports": { ".": { "types": "./src/index.ts", "default": "./dist/fx.js" }, "./navmesh": { "types": "./src/navmesh.ts", "default": "./dist/navmesh.js" } },
   "files": ["dist", "src"],
   "scripts": { "build": "bun build.ts" },
-  "peerDependencies": { "three": ">=0.159" }
+  "peerDependencies": { "three": ">=0.159" },
+  "dependencies": { "navcat": "0.4.1" }
 }

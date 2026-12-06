@@ -1,24 +1,24 @@
 {
  "slug": "animated-characters",
- "generated": "2026-10-28",
- "catalog": "57732 rows",
+ "generated": "2026-11-30",
+ "catalog": "57676 rows",
  "stats": {
-  "library": 57732,
-  "matched": 3040,
-  "usable": 2764,
-  "ccby": 3040,
+  "library": 57676,
+  "matched": 3035,
+  "usable": 2759,
+  "ccby": 3035,
   "cc0": 0,
   "ai": 0,
-  "animated": 2764,
-  "rigged": 2505,
+  "animated": 2759,
+  "rigged": 2500,
   "styles": [
    [
     "stylized",
-    1319
+    1316
    ],
    [
     "realistic",
-    489
+    487
    ],
    [
     "low-poly",
@@ -28,7 +28,7 @@
   "tris": {
    "p25": 3960,
    "median": 11400,
-   "p75": 27100
+   "p75": 27300
   },
   "mb": {
    "median": 0.38,
@@ -399,24 +399,6 @@
    "rigged": true,
    "ai_generated": false,
    "thumb": "media/assets/6d256677c0ad4d6a8e2d949e31c875a9.webp"
-  },
-  {
-   "uid": "890274ad48944a0689b00930931b987a",
-   "name": "106th Trooper",
-   "author": "garith",
-   "author_url": "https://sketchfab.com/garith",
-   "license": "CC-BY-4.0",
-   "license_url": "https://creativecommons.org/licenses/by/4.0/",
-   "source_url": "https://sketchfab.com/3d-models/890274ad48944a0689b00930931b987a",
-   "attribution": "\"106th Trooper\" by garith (https://sketchfab.com/3d-models/890274ad48944a0689b00930931b987a) is licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Optimized for the web by paprika3D.",
-   "tris": 5219,
-   "mb": 0.85,
-   "style": "stylized",
-   "height_m": 1.8,
-   "animated": true,
-   "rigged": true,
-   "ai_generated": false,
-   "thumb": "media/assets/890274ad48944a0689b00930931b987a.webp"
   },
   {
    "uid": "9aa921dd58764922b5f25649bd178d60",

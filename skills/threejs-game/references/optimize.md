@@ -19,7 +19,7 @@ Tries each switch of `@paprika3d/three-runtime` on the open game, one at a time,
 | `resolution` | Lowers the pixel ratio while frames run over budget, raises it back when there is time | it breaks nothing and is not slower |
 | `defaults` | Caps the pixel ratio at 2, compiles shaders up front, stops redrawing shadow maps while no caster moves | same |
 | `instancing` | Draws many still meshes that share a geometry and material as one instanced mesh | it is measurably faster, or 20% fewer draw calls |
-| `lod` | Simpler versions of meshes over 10,000 triangles when they are far away | measurably faster |
+| `lod` | Simpler versions of meshes over 10,000 triangles when they are far away | same as `instancing` |
 | `dispose` | Frees the GPU memory of objects removed from the scene and never disposed | it breaks nothing and is not slower |
 
 A switch that breaks the page or changes the picture when it must not is reverted, with the reason. The kept switches go to `game-runtime.json` in the project (and in `public/` when there is one, since vite copies only `public/`). The game's single `install()` call reads that file, so the shipped game runs with the same switches.

@@ -6,7 +6,7 @@
 export interface Budget { frameMs: number; assetMB: number; triangles: number; drawCalls: number; textureMax: number; pixelRatioMax: number; firstSceneFrameMs?: number; scriptMB?: number; proxy?: true }
 
 /** Budgets by target; only desktop is measured in v1. Draw calls (a guide, #33): Khronos 3D Commerce's desktop web target
-    is under 100, PlayCanvas puts low-end mobile at 100-200, Meta allows a Quest 500 (docs/research-nightly-web3d-quality-evals-2026-10-16.md). */
+    is under 100, PlayCanvas puts low-end mobile at 100-200, Meta allows a Quest 500. */
 export const BUDGETS = {
   desktop: { frameMs: 16.7, assetMB: 5, triangles: 200_000, drawCalls: 100, textureMax: 2048, pixelRatioMax: 2 },
   mobile: { frameMs: 16.7, assetMB: 3, triangles: 100_000, drawCalls: 100, textureMax: 1024, pixelRatioMax: 2, proxy: true },
@@ -27,7 +27,7 @@ const FELT = new Set<keyof Budget>(["frameMs", "assetMB", "scriptMB", "firstScen
 const UNIT: Partial<Record<keyof Budget, [unit: string, what: string]>> = { frameMs: ["ms", "a frame"], assetMB: ["MB", "of assets"], scriptMB: ["MB", "of script"], firstSceneFrameMs: ["ms", "to the first scene frame"] };
 /** `perf`'s verdict: "over budget: …" for felt keys only, each with what was measured and its limit; guide keys past
     their limit read as within budget, named. A verdict states the limits it judged by: "within budget" at budget:
-    "mobile" named no number, and agents could not tell what a phone was held to (opinion-7). */
+    "mobile" named no number, and agents could not tell what a phone was held to. */
 export function budgetText(over: (keyof Budget)[], budget: Partial<Budget>, measured: Partial<Record<keyof Budget, number>> = {}, name?: string): string {
   const felt = over.filter(k => FELT.has(k)), guide = over.filter(k => !FELT.has(k)), of = name ? `; ${name} budget` : "";
   const item = (k: keyof Budget, v = measured[k]) => v === undefined ? k : Number.isFinite(v) ? `${k} ${+v.toFixed(2)} of ${budget[k]} ${UNIT[k]![0]}` : `${k} never (limit ${budget[k]} ${UNIT[k]![0]})`;

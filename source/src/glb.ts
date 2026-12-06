@@ -2,7 +2,7 @@
 // alone, so a Draco or meshopt file reports without a decoder; then a verdict against a target, and `shrink`, which
 // rewrites a file without its textures or with them capped (gltf-transform's core, bundled; textures resized in Chrome's
 // canvas). In both builds.
-import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import type { Browser } from "puppeteer-core";
 import type { Accessor, Document, Node, TypedArray } from "@gltf-transform/core";
@@ -197,17 +197,23 @@ export async function shrink(file: string, o: { textures?: false | number; trian
     }
     if (webp) doc.createExtension(EXTTextureWebP).setRequired(true);
   }
+  mkdirSync(dirname(out), { recursive: true }); // an out folder named before it exists (as model_run makes its own)
   await io.write(out, doc);
   return { out, before, after: readModel(out) };
 }
 
-/** Removes each node named in `names`, with its children, and a mesh no node uses after; throws on a name no node has. */
+/** A node's name as three.js shows it (PropertyBinding.sanitizeNodeName, which GLTFLoader applies): "Left Eye" is
+    Left_Eye, "Whisker.001" is Whisker001. */
+const threeName = (s: string) => s.replace(/\s/g, "_").replace(/[[\].:/]/g, "");
+
+/** Removes each node named in `names` (its glTF name or the one three.js shows), with its children, and a mesh no node
+    uses after; throws on a name no node has. */
 function dropNodes(doc: Document, names: string[]) {
-  const nodes = doc.getRoot().listNodes();
-  for (const name of names) if (!nodes.some(n => n.getName() === name))
+  const nodes = doc.getRoot().listNodes(), named = (n: Node, name: string) => n.getName() === name || threeName(n.getName()) === name;
+  for (const name of names) if (!nodes.some(n => named(n, name)))
     throw new Error(`model_audit: no node is named ${JSON.stringify(name)}; its nodes: ${[...new Set(nodes.map(n => n.getName()).filter(Boolean))].slice(0, 40).join(", ")}`);
   const gone = (n: Node) => { for (const c of n.listChildren()) gone(c); const m = n.getMesh(); n.dispose(); if (m && !m.listParents().some(p => p.propertyType === "Node")) m.dispose(); };
-  for (const n of nodes) if (!n.isDisposed() && names.includes(n.getName())) gone(n);
+  for (const n of nodes) if (!n.isDisposed() && names.some(name => named(n, name))) gone(n);
 }
 
 /** Cuts each triangle primitive to about `ratio` of its triangles with meshoptimizer: its simplifier on the vertices
@@ -228,12 +234,14 @@ async function decimate(doc: Document, ratio: number) {
     let [kept] = S.simplify(tris, p, 3, target, 0.01);
     if (kept.length > target * 1.2) { const remap = S.generatePositionRemap(p, 3); [kept] = S.simplify(tris.map(i => remap[i]!), p, 3, target, 0.05); }
     if (kept.length > target * 1.2) [kept] = S.simplifySloppy(kept, p, 3, null, target, 1);
+    if (!kept.length) continue; // a small part the sloppy pass cut to nothing stays as it was: an empty accessor breaks the meshopt writer
     // the vertices still used, in first-use order, and each attribute and morph target cut to them
     const used = new Map<number, number>(), order: number[] = [];
     const out = kept.map(i => { let j = used.get(i); if (j === undefined) { used.set(i, j = order.length); order.push(i); } return j; });
+    // raw elements: getElement decodes a normalized (quantized) value to [-1, 1], which an integer array stores as 0 or ±1
     const cut = (a: Accessor) => {
-      const C = a.getArray()!.constructor as new (n: number) => TypedArray, n = a.getElementSize(), arr = new C(order.length * n), e: number[] = [];
-      order.forEach((v, i) => arr.set(a.getElement(v, e), i * n));
+      const src = a.getArray()!, C = src.constructor as new (n: number) => TypedArray, n = a.getElementSize(), arr = new C(order.length * n);
+      order.forEach((v, i) => arr.set(src.subarray(v * n, v * n + n), i * n));
       return doc.createAccessor().setType(a.getType()).setArray(arr).setNormalized(a.getNormalized()).setBuffer(a.getBuffer() ?? buffer);
     };
     const old = [...prim.listAttributes(), ...prim.listTargets().flatMap(t => t.listAttributes()), ...idx ? [idx] : []];

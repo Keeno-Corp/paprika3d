@@ -22,8 +22,15 @@ export interface State {
   url: string | null;
   command: string | null;
   server: { port: number; token: string } | null;
+  /** Every game `open` opened here, by its `game` name ("main" too, whose url, command and server also stay at the top
+      level): the after-edit hook checks the one this session opened (`run`, its run folder when opened), through its
+      server. A game whose server is gone keeps its url, as the top-level fields do. */
+  games?: Record<string, GameEntry>;
   runs: RunEntry[];
 }
+
+/** One open game in state.json: how to load its page, the server it is open in and its run folder. */
+export interface GameEntry { url: string | null; command: string | null; server: { port: number; token: string } | null; run?: string; at?: string }
 
 /** $PAPRIKA3D_HOME, else ~/.paprika3d: issued contracts, the asset catalog and the model cache. */
 export function harnessHome(): string {

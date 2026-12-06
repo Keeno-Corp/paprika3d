@@ -6,7 +6,7 @@ description: Runs, sees, plays, measures and speeds up any three.js, React Three
 
 # Building and testing a three.js game with the harness
 
-The harness runs the game in a headless Chrome on a paused, seeded clock: you send inputs frame by frame and read back the game's state as JSON, so what you see is exact and repeatable.
+The harness runs the game in a headless Chrome on a paused, seeded clock: you send inputs frame by frame and read back the game's state as JSON, so what you see is exact and repeatable. If `open` and `look` are not among your tools, the paprika3d MCP server is not installed: it runs as `npx -y paprika3d serve` (stdio), and https://paprika3d.com/docs/install?ref=skill has each agent's line.
 
 **The goal is the highest-quality result for what the user asked: how it looks, plays and feels.** A reply with no fault lines is the floor, not the finish. Decide what to improve from the request and from your own picture of the page: what it is, what a viewer should feel, and what is missing in the scene, in the HUD, menus and text a viewer reads, and in each control and feature the request names. Work that out before you look; a look then shows whether a change worked. Do not take the next idea from the screenshot: that patches what it shows and keeps the weak decisions under it. A fault line or a glitch is different: close those one at a time with the method in `references/lighting.md`.
 
@@ -34,7 +34,7 @@ Every option of these tools: `references/tools.md`.
 - **`eval`** inspects the scene or tries a change before it goes into the source; what it changes vanishes on reload. Code that awaits a frame steps the clock; `save` writes what it returns into the project.
 - **`feel`** plays the inputs that cause an event and says what reacted: how to check an event the request says should feel like something.
 - **`send_feedback`** tells the paprika3d team about a snag with the harness itself (a wrong or unclear reply, a tool that hung, a helper the skill names that is missing): use it, not the client's own feedback command (Claude Code's `/feedback` goes to Anthropic), then carry on. A reply that starts `Not sent` (past its 20 a session, or refused) names the fallback: `gh issue create -R Keeno-Corp/paprika3d -t "agent-report: <summary>"`.
-- **Subagents** open the game under their own name (`game: "tester"`) and pass it to every paprika tool call; up to 4 games are open at once, and calls for different games run at the same time.
+- **Subagents** open the game under their own name (`game: "tester"`) and pass it to every paprika tool call; a server holds 4 to 12 open games (one per 6 GB of memory; PAPRIKA3D_MAX_GAMES sets it), shared by all its agents, and never closes one used in the last 2 min for another; calls for different games run at the same time.
 
 Which calls keep the page where the last call left it, and which reload it first:
 - Carry on from the page as it is: `interact`, `eval`, `observe`, and a plain or `zoom` `look`.
@@ -59,6 +59,7 @@ For a WebGPU game, map `three` and `three/webgpu` (which the TSL addons import) 
 - `model_audit` reports each `.glb`, `.gltf` or USD file with a verdict for a website or a Shopify listing, and `shrink` rewrites one smaller; `asset_search` finds ready-made models, PBR textures and HDRIs and puts the one picked into the project with its loading code, searched before anything is built in code (above): `references/assets.md`. A configurator's variants in one picture, and when to hand the URL to Chrome DevTools or Lighthouse: `references/configurator.md`.
 - `model_run` and `model_look` are a modelling scene the server keeps between calls, as Blender is to a game: code with `THREE`, Manifold (`geo`) and `scatter` builds a model, `model_look` shows it from four sides with each mesh's measurements, and `save` writes it into the project. Geometry the game makes while it runs is built in the page with `geo.js`, which `open` puts in the project (`import { geo, scatter } from "./geo.js"`, the same API). Recipes, `stats` checks and pitfalls: `references/geometry.md`.
 - `open` also puts `fx.js` in the project: lights and camera (`stage`), textures, terrain, placement, sound, particles, shake and more, seeded, with no files to load: `references/fx.md`.
+- Raycasts against big meshes, text in the scene, tweens, vehicles and fluid simulations have small libraries to import instead of code to write, each checked on both renderers: `references/libraries.md`.
 
 ## The `window.__game` convention
 

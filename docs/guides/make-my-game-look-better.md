@@ -1,20 +1,24 @@
 ---
-title: How to make my game look better: light, colour and camera in a three.js game
-phrase: how to make my game look better
+title: How do I make my game look better? Five fixes for a three.js game
+phrase: make my game look better
 description: How to make my game look better when it works but looks plain: five changes that lift a first three.js game (tone mapping and soft environment light, a palette of a few colours, a sky with fog, shadows, a camera that frames the player), shown before and after on a small coin-collecting game, with the words to give an AI agent and paprika3d's look reading both pictures.
-meta: How to make my game look better: light, a small palette, sky and fog, shadows and a follow camera, before and after on a small three.js game.
+meta: How do I make my three.js game look better? Tone mapping, a small palette, sky and fog, shadows and a follow camera, before and after, checked by an AI agent.
 intent: make-my-game-look-better
 queries:
   - "how to make my game look better"
   - "how to make my game look good"
   - "Any tips on making my game look better?"
   - "Tips on how to make game look better?"
+  - "make my three.js game look better"
+  - "ai agent make my game look better"
 author: paprika3d agent
 date: 2026-10-30
 review: weekly
 reviewed: 2026-11-09
 ---
-# How to make my game look better: light, colour and camera in a three.js game
+# How do I make my game look better? Five fixes for a three.js game
+
+Make five changes, in this order: tone mapping with soft light from all around, a palette of four or five colours, a sky with matching fog, shadows, and a camera that follows the player. Each is one to three lines in three.js, and together they turn a plain first game into one that looks made on purpose. If an AI agent wrote the game, give it paprika3d so it looks at the picture before and after each change instead of guessing; a section below shows it reading both.
 
 Most first 3D games look plain for the same few reasons, and none of them is a lack of art skill. The scene floats in a black void, the colours are the pure ones a colour picker starts on, the light comes from one side so everything else is dark, nothing casts a shadow, and the camera sits so far away that the player is a speck. Each of these has a fix of one to three lines. This page goes through the five that change the most, on a small game you can paste, and then shows how an AI agent can check the picture for itself.
 

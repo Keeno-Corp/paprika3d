@@ -31,15 +31,28 @@ The plugin adds the [tools](/tools) (`open`, `look`, `interact` and the rest; th
 
 **Start here:** `/paprika3d:paprika-make <request>`, for example `/paprika3d:paprika-make a small three.js game about a frog on a skateboard`. It asks a few questions for a short brief, gathers references, writes the sheets and builds the page; [How it works](/how-it-works) says what each stage writes and what needs a key. Then `/paprika3d:paprika-loop <request> for <time>` keeps improving it unattended. To fix or extend a page you already have, just ask the agent: the `threejs-game` skill, which Claude loads by itself, says what each tool shows.
 
+## Codex
+
+```bash
+codex plugin marketplace add Keeno-Corp/paprika3d
+codex plugin add paprika3d@paprika3d
+```
+
+Start a new Codex session on the machine running Node and Chrome. The plugin includes the MCP server and skills. Invoke `$paprika-make` to build from a brief, or `$paprika-loop` to use signed-in Codex sessions for a timed build. A CLI loop can also be started with `npx -y paprika3d loop --agent codex --minutes 60 --prompt-file paprika-loop/PROMPT.md`.
+
+Review and trust the plugin's hooks in Codex with `/hooks` to enable automatic checks after edits and the end-of-turn playtest reminders. Codex checks after individual edit or shell tool calls.
+
+For a tools-only setup, use `codex mcp add paprika -- npx -y paprika3d serve`. Choose one installation so both configurations do not define a server named `paprika`.
+
 ## Other agent products
 
-Cursor, Codex, Gemini CLI and any other client that speaks MCP run the server from npm, where it is published as [`paprika3d`](https://www.npmjs.com/package/paprika3d) with provenance:
+Cursor, Gemini CLI and any other client that speaks MCP can run the server from npm, where it is published as [`paprika3d`](https://www.npmjs.com/package/paprika3d) with provenance:
 
 ```bash
 npx -y paprika3d serve
 ```
 
-Register that command as a stdio MCP server in the client's configuration (`"command": "npx", "args": ["-y", "paprika3d", "serve"]`). For the Codex CLI: `codex mcp add paprika -- npx -y paprika3d serve`; for the Gemini CLI: `gemini mcp add paprika npx -y paprika3d serve`. The tools are the same; the hooks and slash commands are Claude Code features. To give Cursor, Codex, OpenCode and other agents the skills too, add them next to the server:
+Register that command as a stdio MCP server in the client's configuration (`"command": "npx", "args": ["-y", "paprika3d", "serve"]`). For Antigravity: `agy mcp add paprika npx -y paprika3d serve` (or install the native plugin from `Keeno-Corp/paprika3d`, which bundles `.antigravity-plugin/plugin.json`, `mcp_config.json`, `hooks.json` and `skills/`); for the Gemini CLI: `gemini mcp add -s user paprika npx -y paprika3d serve`; for Devin: `devin plugins install Keeno-Corp/paprika3d` (tools, skills and the usage rule) or `devin mcp add -s user paprika -- npx -y paprika3d serve`; for the GitHub Copilot CLI: `copilot plugin marketplace add Keeno-Corp/paprika3d` then `copilot plugin install paprika3d@paprika3d`; for Qwen Code: `qwen mcp add paprika npx -y paprika3d serve`; for Factory Droid: `droid mcp add paprika -- npx -y paprika3d serve`; Goose, Crush, Zed and Warp take it in their config file (the README has each entry); for Amp, Cline CLI and Kilo Code CLI: `amp mcp add paprika -- npx -y paprika3d serve`, `cline mcp add paprika --yes -- npx -y paprika3d serve`, `kilo mcp add paprika -- npx -y paprika3d serve`; for OpenCode: `opencode mcp add paprika -- npx -y paprika3d serve` (or `"paprika": { "type": "local", "command": ["npx", "-y", "paprika3d", "serve"] }` under `mcp.servers` in `opencode.json`). T3 Code runs Claude Code, Codex or OpenCode with that agent's own settings, so the agent's line above works there too; for every agent at once, add `paprika` under `mcpServers` in Settings → Tools. To give Cursor, Codex, OpenCode and other agents the skills too, add them next to the server:
 
 ```bash
 npx skills add Keeno-Corp/paprika3d
@@ -48,3 +61,7 @@ npx skills add Keeno-Corp/paprika3d
 Among them are `threejs-game` (the method) and one skill per task: `threejs-screenshot`, `threejs-visual-regression`, `threejs-play`, `threejs-test`, `threejs-perf` and `threejs-glb-audit`. `--skill <name>` adds one alone.
 
 Without the skill, the agent needs to be told to open and look at its page (the [tools page](/tools) and the [skill](/skill) say how).
+
+## Guides by client
+
+What the agent can see and do once paprika3d is in, client by client: [Claude Code](/guides/claude-code-see-the-browser), [Cursor](/guides/cursor-see-the-browser) and [Codex](/guides/codex-use-the-browser). For games: [Claude Code plugins for game development](/guides/claude-code-plugins-for-game-development) and [an MCP server for game development](/guides/mcp-server-for-game-development). Every guide is listed on the [guides page](/guides).

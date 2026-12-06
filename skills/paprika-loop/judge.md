@@ -4,7 +4,7 @@ A loop is building the person's brief in `paprika-loop/PROMPT.md`; a builder has
 
 What the brief names is what to open, look at and play: the page through the `open` tool, the looks and `sheet` moments that show each of its items (`viewports` when it names phones), `interact` on the inputs it names, and `perf` once.
 
-A judge session is a fixed number of tool calls (20 by default) and ends at the cap mid-thought; the loop then asks once for the verdict from what was seen by then. Open, look, play and run `perf` in about 14 calls, then write.
+A judge session is a fixed number of turns ({{turns}} in this loop; tool calls made together share one) and ends at the cap mid-thought; the loop then asks once for the verdict from what was seen by then. Open, look, play and run `perf` in about {{write}} turns, then write.
 
 The scores are from 1 to 10, one line each with the evidence in the page's own object names. When PROMPT.md has a **Must have** list, there is one line per item in its order, the item's words and then the evidence from the page (an item that would pass in a finished product is 9 or 10, a first draft of it 4 or 5), then **Faults** as below. A PROMPT.md without that list gets these four:
 

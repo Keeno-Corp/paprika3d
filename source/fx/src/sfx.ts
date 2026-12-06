@@ -110,7 +110,7 @@ export const sfx = {
       src.connect(gain).connect(ctx.destination);
       src.start(ctx.currentTime + when);
       entry.audible = true;
-      // the harness's Sound lines name the presets, beside its count of started sources (build-review-1, #85)
+      // the harness's Sound lines name the presets, beside its count of started sources (#85)
       (globalThis as { __harness?: { sounds?: string[] } }).__harness?.sounds?.push(name);
       return src;
     } catch { return undefined; }

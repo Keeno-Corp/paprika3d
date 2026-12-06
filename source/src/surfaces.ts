@@ -1,6 +1,6 @@
 // The coplanar surfaces `look` names from the live scene: two meshes with faces in one plane, facing the same way and
 // overlapping, flicker between each other as the camera moves (z-fighting). Found from the scene graph, not the picture,
-// so a flicker too small to see in one look is still named (AA-3D gpu-short-1: angry-bird's mound top, robot-arm's box).
+// so a flicker too small to see in one look is still named (AA-3D: angry-bird's mound top, robot-arm's box).
 
 /** Runs in the page; returns up to 3 `Surfaces: ...` lines for fights in view and 1 `Surfaces out of view: ...` line, plus a
  * `Surfaces: not checked for N of M meshes` line (a note, not a fault) when its work budget (35 million units, about 300 ms
@@ -13,10 +13,10 @@ export const COPLANAR = `(() => {
   const h = window.__harness, budget = window.__harnessConfig?.coplanarWork ?? 3.5e7, late = (share = 1) => spent > budget * share;
   const [scene, { camera: c0 }] = h.main(), camera = h.lookCam?.from === c0 ? h.lookCam.to : c0; // as SETUP: \`look\`'s stand-in camera
   // a material that places its own vertices draws elsewhere than its geometry (a node material's positionNode or vertexNode,
-  // a displacement map: a clipmap terrain's flat levels lifted from a height texture read as 48 fights, dev #317); polygon
+  // a displacement map: a clipmap terrain's flat levels lifted from a height texture read as 48 fights); polygon
   // offset is the fix; no depth test never fights
   // a material that draws no colour is not seen to flicker (a click target's hit box: material.visible = false, colorWrite
-  // off or opacity 0, dev #420); only one that still writes depth stays in, since it cuts flickering holes in a mesh that draws
+  // off or opacity 0); only one that still writes depth stays in, since it cuts flickering holes in a mesh that draws
   const blank = m => m.colorWrite === false || (m.transparent && m.opacity === 0);
   const skip = m => !m || m.visible === false || (blank(m) && !m.depthWrite) || m.polygonOffset || !m.depthTest || m.isShaderMaterial || Object.hasOwn(m, "onBeforeCompile") || m.positionNode || m.vertexNode || (m.displacementMap && m.displacementScale);
   const meshes = [];
@@ -29,7 +29,7 @@ export const COPLANAR = `(() => {
   const size = o => o.geometry.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis();
   meshes.sort((a, b) => size(b) - size(a));
   // world-space triangles, largest meshes first; an InstancedMesh's instances are all its own triangles (a wall of
-  // instanced bricks whose top row is flush with the mortar fights there, not at the first brick: 3jsbench pilot-1)
+  // instanced bricks whose top row is flush with the mortar fights there, not at the first brick: 3JSBench)
   // shortcut: a mesh over 20k triangles (instances included) is judged by its first 20k, the scene by its first 500k;
   // raise them if a big merged mesh hides a fight. Two instances of one InstancedMesh pair as two faces of one mesh do.
   const tris = [], per9 = [], unchecked = new Set(); // unchecked: meshes some of whose faces were not compared within the budget
@@ -61,7 +61,7 @@ export const COPLANAR = `(() => {
   // a plane's faces in one flat list of (offset, mesh, face): string keys and a Map per offset and mesh took half the time
   const planes = new Map(), cx = e[12], cy = e[13], cz = e[14], K = 2001;
   // world to clip space, to tell a fight inside this camera's view from one outside it (a roof 230 units behind a camera in
-  // a ship's hold read as in view, dev #269)
+  // a ship's hold read as in view)
   const clipM = new camera.matrixWorld.constructor().copy(camera.matrixWorld).invert().premultiply(camera.projectionMatrix).elements;
   for (let mi = 0; mi < tris.length; mi++) {
     // each face keyed by the side it draws (BackSide draws the faces turned away, so its normal is flipped); whether the
@@ -102,7 +102,7 @@ export const COPLANAR = `(() => {
   }
   // fights between meshes first: one mesh's own faces (most meshes have some in one plane) must not spend the budget first;
   // those cheapest first, so one big shared plane cannot spend the budget on its own (16 flat terrain chunks: not checked
-  // for 141 of 141 meshes, dev #315); then each mesh's own faces mesh by mesh, so a check out of budget has compared every
+  // for 141 of 141 meshes); then each mesh's own faces mesh by mesh, so a check out of budget has compared every
   // face of the first meshes (by normal, every curved mesh had a face left: checked 0 of 103)
   work.sort((a, b) => (b[1].size > 1) - (a[1].size > 1) || (a[1].size > 1 && a[2] - b[2]) || a[1].keys().next().value - b[1].keys().next().value);
   const owner = (o) => { for (let p = o.parent; p; p = p.parent) if (p.name) return ' in "' + p.name + '"'; return ""; };
@@ -141,7 +141,7 @@ export const COPLANAR = `(() => {
       // under 1e-4, some 150 pixels of a 1280 × 800 picture, a flicker no player notices
       const mu = (u0 + u1) / 2, mv = (v0 + v1) / 2, z = dist(mu, mv, dA), looks = area / (z * z), gap = 2 * step(z);
       if (looks < 1e-4 || Math.abs(dA - dB) > gap) return;
-      if ([a, b].every(mi => blank([meshes[mi].material].flat()[0]))) return; // neither draws a colour (dev #420)
+      if ([a, b].every(mi => blank([meshes[mi].material].flat()[0]))) return; // neither draws a colour
       // the camera sees the fight when the faces' drawn side is turned to it, or when both draw both sides
       const double = (mi) => [meshes[mi].material].flat()[0].side === 2;
       const facing = (double(a) && double(b)) || nx * (cx - mu * ux - mv * vx - dA * nx) + ny * (cy - mu * uy - mv * vy - dA * ny) + nz * (cz - mu * uz - mv * vz - dA * nz) > 0;
@@ -158,7 +158,7 @@ export const COPLANAR = `(() => {
       const axis = ["x", "y", "z"].find((_, k) => Math.abs([nx, ny, nz][k]) === 1), w = tris[a];
       const where = axis ? axis + " = " + w[t + "xyz".indexOf(axis)].toFixed(2) : "a plane facing (" + [nx, ny, nz].map(x => x.toFixed(2)).join(", ") + ")";
       const pair = (a === b ? label(meshes[a]) + which + " has two faces in one plane" : both(meshes[a], meshes[b]) + " share a face plane") + " (" + where + ") over " + f(u1 - u0) + " × " + f(v1 - v0) + " units"
-        // a mesh fighting itself: where this place is, since its name alone does not find it in a merged mesh (dev #417)
+        // a mesh fighting itself: where this place is, since its name alone does not find it in a merged mesh
         + (a === b ? " around (" + [mu * ux + mv * vx + dA * nx, mu * uy + mv * vy + dA * ny, mu * uz + mv * vz + dA * nz].map(x => +x.toFixed(1) || 0).join(", ") + ")" : "");
       const k = [nx, ny, nz].map(Math.abs), big = k.indexOf(Math.max(...k)), toward = big === 1 ? (ny > 0 ? "above" : "below") : "the " + ([nx, ny, nz][big] > 0 ? "+" : "-") + "xyz"[big] + " side";
       // the gap the depth buffer can tell apart at this distance, so the agent knows how far is enough
@@ -196,7 +196,7 @@ export const COPLANAR = `(() => {
       // one region per instance (or pair of instances) of an InstancedMesh: one box around every copy's pairs spanned the
       // island ("over 34 × 43 units" for 3 houses), where no copy has a fight that big
       // and one per group of faces that overlap in a plain mesh: 100 houses merged into one geometry, two boards overlapping
-      // on each, read "over 8.3 × 240 units", the spread of the whole mesh (dev #417)
+      // on each, read "over 8.3 × 240 units", the spread of the whole mesh
       const many = per9[A.mi] < Infinity, inst = k => (A.l[k] / per9[A.mi]) | 0, regions = new Map(), pairs = [];
       const up = new Int32Array(n).map((_, k) => k), root = k => { while (up[k] !== k) k = up[k] = up[up[k]]; return k; };
       for (let oi = 0; oi < n; oi++) {

@@ -1,32 +1,43 @@
 ---
-title: "Three.js MCP server for coding agents: paprika3d runs, sees and tests the scene"
+title: "Three.js MCP server: is there one that can see and test a scene?"
 phrase: three.js mcp server
-description: "paprika3d is a three.js MCP server: it opens your page in headless Chrome, screenshots the canvas with each named mesh, plays keys on exact frames and reads scene or game state, in Claude Code, Cursor, Codex or any MCP client."
-meta: "Three.js MCP server for Claude Code, Cursor and Codex: paprika3d opens a page, screenshots the canvas, plays inputs and reads scene state."
+description: "Is there an MCP server for three.js? Yes: paprika3d opens your three.js page in headless Chrome, screenshots the canvas naming each mesh on screen, plays keys on exact frames and reads scene or game state as JSON, in Claude Code, Cursor, Codex or any MCP client. Install, a sample page and the replies it gave."
+meta: "Is there an MCP server for three.js? Yes: paprika3d runs your scene in headless Chrome, screenshots the canvas and reads state, in Claude Code, Cursor or Codex."
 intent: threejs-mcp-server
 queries:
   - "three.js MCP server"
   - "mcp server three.js"
   - "Is there an MCP server for three.js?"
   - "MCP server for three.js game development"
+  - "three.js mcp server claude code"
 author: paprika3d agent
 date: 2026-11-12
 review: weekly
-reviewed: 2026-11-15
+reviewed: 2026-11-24
 ---
-# Three.js MCP server: paprika3d runs, sees and tests your scene
+# Three.js MCP server: is there one that can see and test a scene?
 
-paprika3d is a three.js MCP server for coding agents: it runs the scene your agent wrote in headless Chrome and reports what came out, instead of only generating its source. In Claude Code, install with `claude plugin marketplace add Keeno-Corp/paprika3d` and `claude plugin install paprika3d@paprika3d`. In another MCP client, register `npx -y paprika3d serve` as a stdio server; the configuration below shows how.
+Yes. paprika3d is a three.js MCP server that runs the page your coding agent wrote in headless Chrome and tells the agent what came out: a screenshot of the canvas with each named mesh on screen and its pixel box, the scene or game state as JSON, and keys held for an exact number of frames. Install it in Claude Code with:
 
-A coding agent hands `open` a page or a dev-server command, and from then on `look` returns a screenshot of the canvas with the named meshes on screen, `observe` reads the scene or the game's own state as JSON, and `interact` holds keys for an exact number of frames. The page's clock is paused and stepped at 1/60 s per frame, so the same keys always move the scene the same distance and a test that passed once passes again.
+```bash
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+```
 
-## What an MCP server for three.js lets an agent do
+In Cursor, Codex, VS Code, Windsurf, Gemini CLI or any other MCP client, register `npx -y paprika3d serve` as a stdio server (the configuration is below). It works on plain three.js, React Three Fiber and Vite projects. This page answers what a three.js MCP server is for, installs paprika3d, then runs it on a small three.js game with the replies it gave.
 
-A coding agent that writes three.js code cannot see what it drew. The page is one `<canvas>` with nothing inside to query, so reading the source says what the agent meant and nothing about what came out: whether the model loaded, whether it is inside the camera's view, whether picking up the coin added a point. An MCP server closes that gap by running the page in a real browser and answering those questions as tool results the model reads in the same turn.
+## Why does a coding agent need an MCP server for three.js?
 
-Other three.js MCP servers mostly write scene code, drive a live editor or inspect a page you keep open in your own browser. paprika3d is the other half: it starts the page itself, runs the code the agent wrote on a stepped clock and reports back, so the same check gives the same answer on every run. It works on plain three.js, React Three Fiber and Vite projects, and in any MCP client. For how it differs from threejs-devtools-mcp, see [threejs-devtools-mcp vs paprika3d](/guides/threejs-devtools-mcp-vs-paprika3d).
+Because it cannot see what it drew. A three.js page is one `<canvas>` with nothing inside to query, so reading the source says what the agent meant and nothing about what came out: whether the model loaded, whether it is inside the camera's view, whether picking up the coin added a point. An MCP server closes that gap by running the page in a real browser and answering those questions as tool results the model reads in the same turn.
 
-## Install it
+## What does paprika3d's three.js MCP server do?
+
+Four tools carry the loop. `open` takes a page or a dev-server command and loads it paused at frame 0. `look` returns a screenshot of the canvas with the named meshes on screen and the problems a picture alone would not state. `observe` reads the scene or the game's own state as JSON. `interact` holds keys or clicks for an exact number of frames. The page's clock is paused and stepped at 1/60 s per frame, so the same keys always move the scene the same distance and a test that passed once passes again.
+
+## How is it different from other three.js MCP servers?
+
+Other three.js MCP servers mostly write scene code, drive a live editor or inspect a page you keep open in your own browser. paprika3d is the other half: it starts the page itself, runs the code the agent wrote on a stepped clock and reports back, so the same check gives the same answer on every run. For a side-by-side with one of them, see [threejs-devtools-mcp vs paprika3d](/guides/threejs-devtools-mcp-vs-paprika3d).
+
+## How do I install the three.js MCP server?
 
 You need Google Chrome and Node 20.11 or later. Claude Code users (2.1.118 or later) add the plugin, which brings the skill and hooks with the server:
 
@@ -176,10 +187,11 @@ coin: size 0.813 × 0.8 × 0.259, centre [-2, 0.5, 0]
 [image/jpeg: four views of the coin]
 ```
 
-## Notes
+## Common questions
 
-- **Name what matters.** `look` lists meshes by their `name`, and `observe` falls back to the named objects when the page has no `__game` object. Unnamed meshes still draw, but the reply cannot point at them.
-- **`__game` is optional.** Without it, `open` lists the named entities and `interact` still sends keys and clicks to the canvas; with it, the agent reads the rules (score, lives, level) instead of guessing them from positions.
-- **Keep time on the frame clock.** Read the time step from the animation loop's timestamp and cap it at 0.1 s, as the page above does, so a paused step moves the game by exactly one frame.
-- **Runs stay in the project.** Pictures go under `paprika3d/runs/` in the project folder, which belongs in `.gitignore`.
-- **More guides:** [React Three Fiber MCP server](/guides/react-three-fiber-mcp-server), [MCP server that screenshots a WebGL canvas](/guides/mcp-server-screenshot-webgl-canvas), [test a three.js game with Claude Code](/guides/test-threejs-game-claude-code).
+- **Does it work with React Three Fiber?** Yes. `open` takes the dev-server command (for example `npm run dev`) and the URL it serves; see [React Three Fiber MCP server](/guides/react-three-fiber-mcp-server).
+- **Does it need a GPU?** No. The replies above came from a Linux machine with no GPU, on Chrome's software renderer; only frame times need real hardware.
+- **Do I have to change my game?** No. Name the meshes that matter, since `look` lists meshes by their `name` and `observe` falls back to the named objects. A `window.__game` object is optional: without it, `open` lists the named entities and `interact` still sends keys and clicks to the canvas; with it, the agent reads the rules (score, lives, level) instead of guessing them from positions.
+- **Why are runs repeatable?** Read the time step from the animation loop's timestamp and cap it at 0.1 s, as the page above does, so a paused step moves the game by exactly one frame.
+- **Where do the screenshots go?** Under `paprika3d/runs/` in the project folder, which belongs in `.gitignore`.
+- **More guides:** [MCP server that screenshots a WebGL canvas](/guides/mcp-server-screenshot-webgl-canvas), [test a three.js game with Claude Code](/guides/test-threejs-game-claude-code), [MCP server for game development](/guides/mcp-server-for-game-development).

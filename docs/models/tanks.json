@@ -1,12 +1,12 @@
 {
  "slug": "tanks",
- "generated": "2026-10-28",
- "catalog": "57732 rows",
+ "generated": "2026-11-30",
+ "catalog": "57676 rows",
  "stats": {
-  "library": 57732,
-  "matched": 441,
-  "usable": 383,
-  "ccby": 441,
+  "library": 57676,
+  "matched": 440,
+  "usable": 382,
+  "ccby": 440,
   "cc0": 0,
   "ai": 4,
   "animated": 24,
@@ -14,7 +14,7 @@
   "styles": [
    [
     "realistic",
-    134
+    133
    ],
    [
     "low-poly",
@@ -26,7 +26,7 @@
    ]
   ],
   "tris": {
-   "p25": 4160,
+   "p25": 4040,
    "median": 16400,
    "p75": 49000
   },

@@ -1,24 +1,24 @@
 {
  "slug": "soldiers",
- "generated": "2026-10-28",
- "catalog": "57732 rows",
+ "generated": "2026-11-30",
+ "catalog": "57676 rows",
  "stats": {
-  "library": 57732,
-  "matched": 1232,
-  "usable": 1194,
-  "ccby": 1232,
+  "library": 57676,
+  "matched": 1211,
+  "usable": 1173,
+  "ccby": 1211,
   "cc0": 0,
   "ai": 46,
-  "animated": 270,
-  "rigged": 371,
+  "animated": 268,
+  "rigged": 350,
   "styles": [
    [
     "stylized",
-    474
+    473
    ],
    [
     "realistic",
-    267
+    248
    ],
    [
     "low-poly",
@@ -26,9 +26,9 @@
    ]
   ],
   "tris": {
-   "p25": 3590,
-   "median": 12200,
-   "p75": 27500
+   "p25": 3530,
+   "median": 12600,
+   "p75": 27800
   },
   "mb": {
    "median": 0.41,

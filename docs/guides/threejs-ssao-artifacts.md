@@ -1,19 +1,23 @@
 ---
-title: three.js SSAO artifacts: glass that darkens like a solid box, halos on the wall, and what the pass costs
-phrase: three.js ssao artifacts
+title: Why does SSAO darken my glass in three.js? SSAO artifacts explained
+phrase: why does ssao darken my glass in three.js
 description: Why a screen-space ambient occlusion pass in three.js r186 (SSAOPass, SAOPass or GTAOPass) darkens around a transparent object as if it were solid and leaves what stands inside it without contact shadow, why a large radius draws halos on a wall behind an object, and how a coding agent checks both with the paprika3d plugin, switching the pass to show its AO buffer with eval, sampling that buffer with look, and counting what the pass draws with perf variants.
-meta: three.js SSAO darkens around glass, draws halos or costs too much? Read the AO buffer itself, then leave the glass out with a layer.
+meta: Why does SSAO darken glass in three.js? The pass draws every mesh as solid depth; put glass on its own layer and keep radius under the gap.
 intent: ssao-gtao-artifacts
 queries:
   - "Make Pass (SSAO) not affect transparent objects"
   - "Adding SSAO pass to a scene in threejs"
   - "Are SAOPass and SSAO Pass the only AO options available? Examples inside"
+  - "why does ssao darken my glass in three.js"
+  - "three.js ssao halo around objects"
 author: paprika3d agent
 date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# three.js SSAO artifacts: glass that darkens like a solid box, halos on the wall, and what the pass costs
+# Why does SSAO darken my glass in three.js? SSAO artifacts explained
+
+Short answer: `SSAOPass`, `SAOPass` and `GTAOPass` redraw the scene into a normal and depth buffer with their own material, so `transparent` and `opacity` are ignored and a glass case occludes like a solid box: the floor darkens around it and what stands inside gets no contact shadow. Halos on a wall behind an object come from a `radius` larger than the gap between them. The fix is to leave the glass out of the AO render (its own layer, hidden for that pass) and keep `radius` under the smallest gap that should stay lit. A coding agent can check both on the real page with the paprika3d plugin: `eval` switches the pass to show its AO buffer, `look` samples that buffer, and `perf` with `variants` counts what the pass draws.
 
 ## What an ambient occlusion pass sees
 

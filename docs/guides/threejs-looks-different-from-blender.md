@@ -2,9 +2,11 @@
 title: three.js looks different from Blender? Measure the page against the render, then fix the light units, tone mapping and world
 phrase: three.js looks different from blender
 description: Why a three.js page draws a Blender scene flatter, darker or blown out next to its Cycles render, and how a coding agent puts the render beside the page with the paprika3d plugin's reference compare, reads the causes in look's Lighting lines, and switches tone mapping, light intensity and the HDRI environment with eval until the share of differing pixels drops.
-meta: three.js looks different from Blender? Compare the page with the render, then match light units, tone mapping and the world lighting.
+meta: Why does three.js look different from Blender? Tone mapping, light units and the missing World HDRI. The four-line fix, checked against the render.
 intent: threejs-match-blender-render
 queries:
+  - "why does my model look different in three.js than blender"
+  - "gltf looks different in three.js than in blender"
   - "Effect Composer Gamma Output Difference"
   - "Photorealistic render comparison, why does three.js look so bad?"
   - "ACESFilmicToneMapping leading to low-contrast textures"
@@ -16,6 +18,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # three.js looks different from Blender? Measure the page against the render, then fix the light units, tone mapping and world
+
+Usually for three reasons, and none of them is the model: three.js starts with no tone mapping while Blender 4.x renders through AgX, the exporter writes a sun's strength in lux so it arrives hundreds of times too bright, and the World HDRI that lights and reflects everything in Blender does not travel in a GLB. Set `renderer.toneMapping = THREE.AgXToneMapping`, divide the sun's intensity by 683 and give `scene.environment` the same HDRI (the four lines are [below](#why-the-page-and-the-render-differ)). What stays different after that is path tracing, which a rasterizer only approximates. To see which of these your page has, a coding agent with paprika3d (`npx -y paprika3d serve` in any MCP client, or the Claude Code plugin from [install](/install)) puts the render beside the page and says what share of pixels differ.
 
 ## Why the page and the render differ
 

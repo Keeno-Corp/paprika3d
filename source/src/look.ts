@@ -68,7 +68,7 @@ export interface Look { picture: string; ids: string; onScreen: OnScreen[]; neve
   /** fault lines the last look printed that this one lacks, in the last look's words: only after an edit, at the same frame and camera */ closed?: string[];
   /** the page's frame (FRAME) this look pictured */ frame?: number;
   /** the sizes of the render targets the last frame drew into when none of its calls drew to the screen (#130) */ offscreen?: string[];
-  /** with `offscreen`: the page has drawn no scene to the screen yet, so it is a game still loading, not a target left bound (dev #429) */ loading?: true;
+  /** with `offscreen`: the page has drawn no scene to the screen yet, so it is a game still loading, not a target left bound */ loading?: true;
   /** no part of the picture changed since the last look, though these keys of observe() did, top-level numbers aside (#130) */ unchanged?: string[];
   /** the Pixels, Hues and Stands out numbers are within 5 points of the last look's: the reply folds them unless one flags something */ numbersSame?: boolean;
   /** mean [brightness, saturation] of the nearest and farthest third of named objects (9 or more on screen), and whether the scene has fog */
@@ -133,7 +133,7 @@ const DRAW = `(() => { const h = window.__harness, saved = new Map(), nodes = ne
 })()`;
 
 // In the page, for PIXELS (the frame) and PASS (the objects): hue buckets at the colours' names (yellow 45-70°, green 70-165°: even
-// 45° bands put pure yellow in orange and yellow-green grass in yellow, opinion-5, opinion-6); grey is saturation under 25% or brightness under 10%.
+// 45° bands put pure yellow in orange and yellow-green grass in yellow); grey is saturation under 25% or brightness under 10%.
 // Runs in the page: a PNG's bytes from its base64, natively where the browser can (Chrome 140, Firefox 133). A data: URL
 // fetch echoed the whole picture over CDP in Network events, and a per-character callback costs tens of ms a picture.
 const PNG_BLOB = `(s => new Blob([Uint8Array.fromBase64?.(s) ?? Uint8Array.from(atob(s), c => c.charCodeAt(0))], { type: "image/png" }))`;
@@ -143,7 +143,7 @@ const HUE = `const HUES = ["red", "orange", "yellow", "green", "cyan", "blue", "
 // Runs in the page with the fallback three URL. window.__harnessLook keeps the material between looks of one page load.
 const PASS = `(async (url, shot, cell) => { ${HUE}
   ${VIEW} const L = window.__harnessLook ??= {};
-  // a mesh or sprite seen through: transparent below half opacity, or additive (an engine glow adds light over what is behind it, dev #330)
+  // a mesh or sprite seen through: transparent below half opacity, or additive (an engine glow adds light over what is behind it)
   L.see = o => { const m = [o.material].flat()[0]; return !!((o.isMesh || o.isSprite) && m && (m.transparent && m.opacity < 0.5 || m.blending === 2)); };
   if (!L.mat && r.isWebGPURenderer) { // a node material: WebGPURenderer draws no GLSL, on either of its backends
     const R = window.__threeRuntime?.THREE, T = R?.MeshBasicNodeMaterial ? R : await import(url);
@@ -156,7 +156,7 @@ const PASS = `(async (url, shot, cell) => { ${HUE}
     // builds the shader, so a second copy's (Vite prebundles the game's) dropped instancing (#137) and threw in setupFog (#134)
     L.Basic = r.library?.getMaterialNodeClass?.("MeshBasicMaterial") ?? T.MeshBasicNodeMaterial;
     // each copy of three numbers its nodes from 0 and a shader build shares nodes by Node.getHash (that number), so beside
-    // the game's copy a pass node took the place of a game node of the same id: "i32(mat4x4<f32>)" in the id shader (dev #331)
+    // the game's copy a pass node took the place of a game node of the same id: "i32(mat4x4<f32>)" in the id shader
     if (T.Node && !(new L.Basic() instanceof T.NodeMaterial)) T.Node.prototype.getHash = function () { return "harness:" + this.id; };
     L.mat = new L.Basic();
     L.mat.fog = false; // fog would mix the ids with its colour
@@ -165,25 +165,25 @@ const PASS = `(async (url, shot, cell) => { ${HUE}
     L.idOne = vec4(one(0), one(8), one(16), 1); // a Sprite drawn sprite.count times is one object, every copy its one id
     L.Sprite = r.library?.getMaterialNodeClass?.("SpriteMaterial") ?? T.SpriteNodeMaterial;
     L.Points = r.library?.getMaterialNodeClass?.("PointsMaterial") ?? T.PointsNodeMaterial;
-    // a cut-out card (alphaTest: grass, leaves), a mesh drawn from its back or both sides (a BackSide sky sphere, dev #280)
-    // and a Sprite (its own vertex code places it, and a SpriteNodeMaterial's positionNode each copy of it, dev #280) draw
+    // a cut-out card (alphaTest: grass, leaves), a mesh drawn from its back or both sides (a BackSide sky sphere)
+    // and a Sprite (its own vertex code places it, and a SpriteNodeMaterial's positionNode each copy of it) draw
     // in a second pass in a material of their own that drops the texels their material drops (three's own map, alphaMap,
     // opacity and alphaTest) and keeps its side, its output the id; one per source material
     L.cuts = new WeakMap();
-    // an InstancedMesh in a SpriteNodeMaterial (a bullet batch, dev #307) is placed by the sprite's vertex code too: a mesh
+    // an InstancedMesh in a SpriteNodeMaterial (a bullet batch) is placed by the sprite's vertex code too: a mesh
     // material takes its positionNode as every vertex's position, so each quad shrank to a point
     L.sprite = o => !!(o.isSprite || o.material?.isSpriteNodeMaterial);
     L.cut = (m, o) => {
       let c = L.cuts.get(m);
       // a Sprite in a PointsNodeMaterial is a point of its size in pixels (three's GPU particles): as a plain sprite each copy
-      // drew a unit quad, unattenuated the whole frame, and hid every object behind it (dev #436)
+      // drew a unit quad, unattenuated the whole frame, and hid every object behind it
       const spr = L.sprite(o), pts = spr && !o.isPoints && m.isPointsNodeMaterial;
       if (!c) { c = pts ? new L.Points() : spr ? new L.Sprite() : new L.Basic(); c.fog = false; c.toneMapped = false; c.transparent = false; c.depthWrite = true; L.cuts.set(m, c); }
-      // a Sprite's copies, and a mesh's instances whose count its indirect buffer holds (a GPU-culled forest, dev #322), are one object: every copy its one id
+      // a Sprite's copies, and a mesh's instances whose count its indirect buffer holds (a GPU-culled forest), are one object: every copy its one id
       const out = o.isSprite || o.geometry?.indirect ? L.idOne : L.idColor;
       if (c.outputNode !== out) { c.outputNode = out; c.needsUpdate = true; }
       if (c.map !== m.map || c.alphaMap !== m.alphaMap || c.positionNode !== (m.positionNode ?? null) || c.maskNode !== (m.maskNode ?? null) || (spr && (c.scaleNode !== m.scaleNode || c.rotationNode !== m.rotationNode))) c.needsUpdate = true;
-      // its positionNode and maskNode too: a clipmap terrain's levels drew flat at y = 0 and unmasked, covering the rider (dev #317)
+      // its positionNode and maskNode too: a clipmap terrain's levels drew flat at y = 0 and unmasked, covering the rider
       Object.assign(c, { map: m.map ?? null, alphaMap: m.alphaMap ?? null, alphaTest: m.alphaTest, opacity: m.opacity, side: m.side ?? 0, positionNode: m.positionNode ?? null, maskNode: m.maskNode ?? null });
       if (pts) { if (c.sizeNode !== (m.sizeNode ?? null)) c.needsUpdate = true; Object.assign(c, { size: m.size ?? 1, sizeNode: m.sizeNode ?? null }); }
       if (spr) Object.assign(c, { scaleNode: m.scaleNode ?? null, rotationNode: m.rotationNode ?? null, rotation: m.rotation ?? 0, sizeAttenuation: m.sizeAttenuation ?? true });
@@ -240,7 +240,7 @@ const PASS = `(async (url, shot, cell) => { ${HUE}
       L.mat.uniformsNeedUpdate = true;
       // each draw culls and writes depth as its own material does (three r186 reads side and depthWrite in state.setMaterial,
       // after this call, and neither recompiles): a BackSide sky was culled (blender-pilot-2, #60) and a see-through beam hid the
-      // flag behind it (natural-1, #91); a see-through mesh draws nothing here
+      // flag behind it (#91); a see-through mesh draws nothing here
       const see = L.see(o);
       L.mat.side = m0?.side ?? 0; L.mat.depthWrite = !see && m0?.depthWrite !== false; L.mat.colorWrite = !see;
     };
@@ -249,9 +249,9 @@ const PASS = `(async (url, shot, cell) => { ${HUE}
   // Ids from 1 (0 is the cleared background); an InstancedMesh takes one per instance. A material that refuses the
   // override (allowOverride false) would draw itself into the image, so its object is hidden for the pass. So is a shadow
   // catcher (ShadowMaterial, stage()'s default ground): it draws only shadows, and as an object it read as a flat floor
-  // with a world's edge on every product page (feel-5, four of four).
+  // with a world's edge on every product page (four of four).
   const objs = [], hidden = [], names = new Set(), seenNames = new Set();
-  // an unnamed part goes by its nearest named ancestor below the scene: "Mesh" was most lines of every look (natural-1, #93)
+  // an unnamed part goes by its nearest named ancestor below the scene: "Mesh" was most lines of every look (#93)
   const named = o => { for (let a = o; a && a !== scene; a = a.parent) if (a.name) return a.name; return ""; };
   L.ids = new Map();
   let next = 1;
@@ -272,7 +272,7 @@ const PASS = `(async (url, shot, cell) => { ${HUE}
     clear: r.getClearColor(new L.T.Color()), alpha: r.getClearAlpha(), info: { ...r.info.render } };
   // WebGPU's pass has no per-draw hook, so its cut-out cards, masked (maskNode, which the override material drops) back- and
   // double-sided meshes, indirect-drawn meshes and sprites draw after the rest (see L.cut)
-  // WebGPU's node material has no per-draw hook either, so a see-through object is hidden for the pass there (dev #330)
+  // WebGPU's node material has no per-draw hook either, so a see-through object is hidden for the pass there
   const sees = r.isWebGPURenderer ? objs.filter(o => o.visible && L.see(o)) : [];
   const cuts = r.isWebGPURenderer ? objs.filter(o => o.visible && !sees.includes(o) && !Array.isArray(o.material) && (L.sprite(o) || o.isMesh && (o.material?.alphaTest > 0 || o.material?.side || o.material?.maskNode || o.geometry?.indirect))) : [];
   const swapped = new Map(), drawnFirst = cuts.length ? objs.filter(o => o.visible && !cuts.includes(o) && !sees.includes(o)) : [];
@@ -282,7 +282,7 @@ const PASS = `(async (url, shot, cell) => { ${HUE}
     for (const o of [...hidden, ...sees, ...cuts]) o.visible = false;
     scene.overrideMaterial = L.mat;
     scene.background = null;
-    // a WebGPU scene's backgroundNode (a TSL sky) draws a mesh with no depth test, and the cut pass below draws without the override material, so it painted over every id the first draw wrote (dev #323)
+    // a WebGPU scene's backgroundNode (a TSL sky) draws a mesh with no depth test, and the cut pass below draws without the override material, so it painted over every id the first draw wrote
     if (prev.bgNode) scene.backgroundNode = null;
     r.setRenderTarget(rt);
     r.setClearColor(0x000000, 1);
@@ -344,7 +344,7 @@ const PASS = `(async (url, shot, cell) => { ${HUE}
   // seen in first-drawn order after it; a stray id past next (a shader that ignored the override) counts at next, which no object owns
   const B = new Float64Array(next), S = new Float64Array(next), O = new Float64Array(13), H = new Int32Array(9 * next + 9), cnt = new Int32Array(next + 1), bx = new Int32Array(4 * next + 4), first = [];
   // background below the horizon's row is past the world's edge (above it is sky): three of three reviewers walked the
-  // template's player to where the void showed, and no line said so (opinion-3, opinion-4); a scene with fog may hide it.
+  // template's player to where the void showed, and no line said so; a scene with fog may hide it.
   // Only with ground under the camera (most of the bottom row drawn): a product on a plain backdrop has no ground to end
   const fwd = camera.getWorldDirection(camera.position.clone()); fwd.y = 0;
   let horizon = -1; // looking straight down: all of it is below
@@ -376,7 +376,7 @@ const PASS = `(async (url, shot, cell) => { ${HUE}
   const XM = camera.matrixWorld.clone(), XV = camera.position.clone(), UP = camera.up.clone().normalize(), GF = camera.getWorldDirection(camera.position.clone());
   GF.addScaledVector(UP, -GF.dot(UP));
   // A skinned mesh's box in its own frame, as its skin draws it now: its geometry's box is the file's, not the drawn
-  // shape (a library horse 2.15 units tall read 0.09, dev #418). At most 4,096 vertices are posed, evenly spread.
+  // shape (a library horse 2.15 units tall read 0.09). At most 4,096 vertices are posed, evenly spread.
   const skins = new Map();
   const skinned = o => {
     if (!o.isSkinnedMesh || !o.skeleton || !o.getVertexPosition || !o.geometry?.attributes?.position) return null;
@@ -444,16 +444,16 @@ const PASS = `(async (url, shot, cell) => { ${HUE}
     if (!o.name || seenNames.has(o.name) || missing.has(o.name)) continue;
     const g = groupOf(o);
     // hidden by the game (culled around its own camera, hidden for a pass) or drawn where the pass cannot follow: not
-    // "never visible in view", which sent agents looking for objects that were fine (AA-3D full-1, excavator and aurora)
+    // "never visible in view", which sent agents looking for objects that were fine (AA-3D excavator and aurora)
     let shown = true;
     for (let x = o; x; x = x.parent) if (!x.visible) { shown = false; break; }
     if (!shown || own(o)) { missing.set(o.name, [0, shown ? "own shader" : "hidden", null, g?.name]); continue; }
     // an InstancedMesh keeps the box it had when first asked (a forest at count 0, before its streamer filled it), so measure its instances now
-    // and a skinned mesh is measured as its skin draws it, whatever box the mesh or its geometry keeps (dev #418)
+    // and a skinned mesh is measured as its skin draws it, whatever box the mesh or its geometry keeps
     const kept = o.boundingBox, skin = skinned(o); if (o.isInstancedMesh) o.boundingBox = null;
     const box = skin && !o.children.length ? skin.clone().applyMatrix4(o.matrixWorld) : new Box3().setFromObject(o);
     if (o.isInstancedMesh) o.boundingBox = kept;
-    // an empty particle pool (burst() before its first emit) is not missing: "sparks (0 units, no geometry)" on every look (opinion-3, opinion-4)
+    // an empty particle pool (burst before its first emit) is not missing: "sparks (0 units, no geometry)" on every look
     if (box.isEmpty()) { if (o.isPoints) names.delete(o.name); else missing.set(o.name, [0, "no geometry", null, g?.name]); continue; }
     const size = box.getSize(camera.position.clone()), v = camera.position.clone();
     let behind = 0, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -488,7 +488,7 @@ const PASS = `(async (url, shot, cell) => { ${HUE}
   }
   // Surface: the largest object over 15% of the picture (its pieces counted together by name, as a chunked terrain is),
   // inside its own pixels on a half-size copy of the screenshot: its fine detail (mean absolute Laplacian of brightness,
-  // of 255; AA-3D sailboat's sea JC called bad read 45, the one he called excellent 11) and how strongly its pattern
+  // of 255; AA-3D sailboat's sea a reviewer called bad read 45, the one called excellent 11) and how strongly its pattern
   // repeats (the highest autocorrelation peak of its high-passed brightness at 8 to 128 px, after the first dip below
   // zero), which a tiling texture shows. A sky dome (BackSide) is left out: it is meant to be smooth.
   let surface = null;
@@ -559,7 +559,7 @@ const PASS = `(async (url, shot, cell) => { ${HUE}
             if (c[k] >= c[k - 1] && c[k] >= c[k + 1] && c[k] > 0 && (!peak || c[k] > peak.corr + 0.05)) peak = { corr: c[k], px: 2 * (k + 3), across: !dy };
         }
         // plain: no piece's material draws a pattern of its own (a texture, a node, a shader, vertex colours), so a repeat
-        // is the lights' or the layout's, which no texture scale changes (dev #319: a plaza under rows of point lights)
+        // is the lights' or the layout's, which no texture scale changes (a plaza under rows of point lights)
         const patterned = m => !m || m.isShaderMaterial || m.vertexColors || Object.hasOwn(m, "onBeforeCompile")
           || Object.entries(m).some(([k, v]) => v?.isTexture || (v && k.endsWith("Node")));
         const o = top.o, plain = !top.ids.some(id => [objs[owner[id]]?.material].flat().some(patterned));
@@ -628,7 +628,7 @@ const PASS = `(async (url, shot, cell) => { ${HUE}
   const r3 = (v) => +v.toFixed(3), objects = O[0] ? { share: +(O[0] / (w * ht)).toPrecision(3), brightness: r3(O[1] / O[0]), saturation: r3(O[2] / O[0]), black: r3(O[3] / O[0]),
     hues: Object.fromEntries(HUES.map((k, i) => [k, r3(O[4 + i] / O[0])])) } : null;
   // one object over half the frame (plain.html's ground, 96%) made the objects' hues the frame's, and no look gave the
-  // coin's or the player's colour (#178, opinion-12): the hues of everything else, with that object's name
+  // coin's or the player's colour (#178): the hues of everything else, with that object's name
   const big = first.filter(id => id < next && objs[owner[id]]).sort((a, b) => cnt[b] - cnt[a])[0], others = big === undefined ? 0 : O[0] - cnt[big];
   if (objects && cnt[big] > w * ht / 2 && others) { const o = objs[owner[big]]; objects.rest = { name: named(o) || o.type, share: +(others / (w * ht)).toPrecision(2), hues: Object.fromEntries(HUES.map((k, i) => [k, r3((O[4 + i] - H[9 * big + i]) / others)])) }; }
   return { png: cell ? "" : c.toDataURL("image/png").split(",")[1], pixels: w * ht, entries, objects, edge: V[0] / (w * ht) > 0.02 && V[5] > w / 2 ? [V[0] / (w * ht), V[1], V[2], V[3], V[4]] : null, names: [...names], seen: [...seenNames], missing: [...missing], subject: subj, depth, surface,
@@ -700,14 +700,14 @@ const VIEWS = `((name) => { ${VIEW}
 // The 5 s is real time, not a frame count: 100 frames of a game building its world at 1.8 s a frame on a software
 // renderer passed the 180 s protocol timeout (AA-3D P2/#25).
 // Drawn means a scene or quad rendered to the screen: a clear of the canvas and an environment bake (which fills `views`)
-// are a game still awaiting its models or shaders, and a look then pictured the cleared canvas (dev #429).
+// are a game still awaiting its models or shaders, and a look then pictured the cleared canvas.
 export const FIRST = `(async () => { __clock.pause(); const drawn = () => __harness.views.size && __harness.shown; if (drawn()) return;
   await __clock.step(1);
   const raw = () => __harness.gl.size && !__harness.renderers.length; // raw WebGL never fills views: don't wait for it
   for (const end = __clock.realNow() + 5000; !drawn() && !raw() && __clock.realNow() < end;) { await __clock.realSleep(50); await __clock.step(1); } })()`;
 const NOT_DRAWN = "look: the game has not drawn a three.js scene after 5 s of stepping frames; if it is still loading or building, step it with `interact` { steps: [{ wait: frames }] } and look again";
 /** NOT_DRAWN, or the errors the page threw since `from` (game.errors' length before FIRST stepped it): a render loop that
-    throws on every frame never draws, and waiting longer will not help (dev #298). */
+    throws on every frame never draws, and waiting longer will not help. */
 function notDrawn(game: Game, from: number) {
   const thrown = uniq(game.errors.slice(from).map(e => e.split("\n")[0]!.slice(0, 300)), 3);
   return new Error(thrown.length ? `look: the game has not drawn a three.js scene after 5 s of stepping frames, and its frames threw:\n${thrown.join("\n")}\nFix the error: a frame that throws before it renders draws nothing` : NOT_DRAWN);
@@ -725,7 +725,7 @@ const runs = new WeakMap<Game, { n: number; all: Set<string>; seen: Set<string>;
 export async function threeUrl(game: Game, revision: string, webgpu = false) {
   const build = webgpu ? "three.webgpu.js" : "three.module.js";
   // the page's own three first, when its import map resolves it at the renderer's revision: another URL is a second
-  // copy, and three warns "Multiple instances of Three.js being imported" on a page that loads one (dev #423)
+  // copy, and three warns "Multiple instances of Three.js being imported" on a page that loads one
   const own = await game.page.evaluate(`(async () => { for (const s of ${JSON.stringify(webgpu ? ["three/webgpu", "three"] : ["three"])}) {
     const T = await import(s).catch(() => null);
     if (T && T.REVISION === ${JSON.stringify(revision)} && (${webgpu} ? T.MeshBasicNodeMaterial && T.TSL : T.ShaderMaterial) && T.Raycaster) return s;
@@ -748,7 +748,7 @@ export async function threeUrl(game: Game, revision: string, webgpu = false) {
     and where it is now (a name this look did not find keeps what the last look said of it). */
 // peek: a look the agent never sees (hover's), so it must not become the "last look" the next reply is compared with
 /** Runs fn and puts the page's seeded Math.random back as it was: three gives every material, texture and camera a look
-    builds a uuid from Math.random, so a look moved what the game drew next (opinion-2: a coin's respawn). */
+    builds a uuid from Math.random, so a look moved what the game drew next (a coin's respawn). */
 async function keepSeed<T>(game: Game, fn: () => Promise<T>): Promise<T> {
   const seed = await game.page.evaluate("window.__clock?.seed?.() ?? null") as number | null;
   try { return await fn(); } finally { if (seed !== null) await game.page.evaluate(`__clock.reseed(${seed})`).catch(() => {}); }
@@ -783,7 +783,7 @@ async function knownOf(page: HarnessPage): Promise<Known> {
 }
 
 // edited: the sources changed since the last look (the caller reloaded the page for them), so a fault line gone since can be closed.
-// For grid cells, whose reply never prints Surfaces lines: `surfaces` false skips the z-fighting check (up to 21% of a sheet)
+// For grid cells (a cameras grid runs it in its first cell and prints those Surfaces lines; other sheets print none): `surfaces` false skips the z-fighting check (up to 21% of a sheet)
 // and the ID pass's parts no cell line prints (Surface, Depth, Stands out, the look-N-ids.png picture, which is not written), and `probed` carries the resize probe's answer across the cells' reloads of one page (resizeProbe)
 export function look(game: Game, { moved = false, peek = false, edited = false, hint = true, surfaces: fights = true, probed }: { moved?: boolean; peek?: boolean; edited?: boolean; hint?: boolean; surfaces?: boolean; probed?: Probed } = {}): Promise<Look> {
   return game.queue(() => keepSeed(game, async () => {
@@ -827,7 +827,7 @@ export function look(game: Game, { moved = false, peek = false, edited = false, 
     if (!views || (c && !(c.buffer[0] && c.buffer[1]))) return { picture, ids: "", onScreen: [], neverVisible: [], covers: [], subject: null, pixels, canvas, canvasSame, frame: c?.frame, ...stale };
     const covers = await page.evaluate("__harness.covers()") as Cover[];
     // an opaque element over the whole canvas (a loader, a click-to-start screen): the picture's pixels are its, while the ID pass draws
-    // the scene behind it, so every line read from the pixels at the scene's objects would judge the overlay (dev #125, #129, #130).
+    // the scene behind it, so every line read from the pixels at the scene's objects would judge the overlay (#129, #130).
     // Only a solid colour counts: covers() says "an image" for an opaque gradient and a see-through vignette PNG alike
     const veil = covers.find(c => c.over >= 0.9 && c.opacity >= 0.95 && /^rgb\(/.test(c.background ?? ""));
     // the PNG goes as an argument, not pasted into the code (puppeteer scans every code string), and only when PIXELS failed
@@ -858,7 +858,7 @@ export function look(game: Game, { moved = false, peek = false, edited = false, 
       name, coverage: +(count / r.pixels).toPrecision(3), bbox: [px(x0), py(y0), px(x1 + 1) - 1, py(y1 + 1) - 1], ...(approx ? { approximate: true as const } : {}),
       ...(ext ? { extent: [ext[0], ext[1]] as [number, number], ...(ext[2] ? { runs: ext[2] } : {}) } : {}),
     }));
-    // a coin respawned below the frame dropped out of the list without a word (opinion-3, 3 of 3 reviewers)
+    // a coin respawned below the frame dropped out of the list without a word (3 of 3 reviewers)
     const gone = [...r.missing].filter(([name, [, where]]) => run.seen.has(name) && (where === "behind the camera" || where === "outside the view")).map(([name, [, where, , group]]) => ({ name, where, ...(group ? { group } : {}) }));
     for (const name of r.names) run.all.add(name);
     for (const name of r.seen) run.seen.add(name);
@@ -870,7 +870,7 @@ export function look(game: Game, { moved = false, peek = false, edited = false, 
     });
     const s = r.subject, subject = !s || "absent" in s ? s : { name: s.name, set: s.set, share: +(s.n / r.pixels).toPrecision(3),
       bbox: s.box && [px(s.box[0]), py(s.box[1]), px(s.box[2] + 1) - 1, py(s.box[3] + 1) - 1] as OnScreen["bbox"], ...s.asked ? { asked: s.asked } : {}, parts: s.parts, drew: s.drew, covered: s.covered, edge: s.edge, contrast: s.contrast, ...s.unseen ? { unseen: s.unseen } : {} };
-    // the camera hint is said once per game and subject: four of four feel-4 agents skimmed it after a wide camera chosen on
+    // the camera hint is said once per game and subject: four of four testers' agents skimmed it after a wide camera chosen on
     // purpose, and a chase camera moving between "little" and "hiding" got it again every few looks (1c17107f)
     if (subject && !("absent" in subject) && hintOf(subject)) {
       const said = lastHint.get(game) ?? new Set<string>();
@@ -924,9 +924,11 @@ export function cameras(game: Game, cwd: string, cams: (Cam & { label?: string }
     if (!Array.isArray(cams) || !cams.length || cams.length > SHEET_MAX) throw new Error(`look: cameras takes 1 to ${SHEET_MAX} cameras`);
     const cells: { label: string; look: Look }[] = [], said = new Set(lastHint.get(game));
     try {
-      for (const c of cams) {
-        // `left` is dropped: between two angles of one moment, nothing left the view
-        const { left, ...l } = await lookFrom(game, c, { surfaces: false }); // sheetText prints no Surfaces lines
+      for (const [i, c] of cams.entries()) {
+        // `left` is dropped: between two angles of one moment, nothing left the view. The z-fighting check covers the whole
+        // scene, so the first cell runs it and sheetText prints its Surfaces lines once (with every cell skipping
+        // it, a grid-first look never named a fight, and Sonnet's flicker recall fell from 79% to 46%)
+        const { left, ...l } = await lookFrom(game, c, { surfaces: i === 0 });
         cells.push({ label: c.label ?? `[${c.position.join(", ")}]${c.lookAt ? ` at [${c.lookAt.join(", ")}]` : ""}`, look: l });
       }
     } finally { lastFaults.delete(game); lastHint.set(game, said); lastNumbers.delete(game); } // as a sheet
@@ -1027,6 +1029,15 @@ const SHRINK_FN = new Function(`return async (b64, w, h) => {
   const i = await createImageBitmap(${PNG_BLOB}(b64)), c = document.createElement("canvas"), x = c.getContext("2d");
   c.width = w; c.height = h; x.imageSmoothingQuality = "high"; x.drawImage(i, 0, 0, w, h);
   return c.toDataURL("image/png").split(",")[1]; }`)();
+// zoom()'s crop and enlarge in the page when the last frame drew into a render target (or raw WebGL): puppeteer's clip
+// with scale captures beyond the viewport by resizing the page to 1 × 1 and back, which fires resize handlers and clears
+// a canvas whose multi-pass frame REDRAW cannot replay (#338, #474's sibling).
+const CROP_FN = new Function(`return async (b64, vw, vh, bx, by, bw, bh, dw, dh) => {
+  const i = await createImageBitmap(${PNG_BLOB}(b64)), sx = i.width / vw, sy = i.height / vh;
+  const c = document.createElement("canvas"), x = c.getContext("2d");
+  c.width = dw; c.height = dh; x.imageSmoothingQuality = "high";
+  x.drawImage(i, bx * sx, by * sy, bw * sx, bh * sy, 0, 0, dw, dh);
+  return c.toDataURL("image/png").split(",")[1]; }`)();
 const lastState = new WeakMap<Game, string | null>(), lastGrid = new WeakMap<Game, { grid: number[]; frame: number }>(), lastCanvas = new WeakMap<Game, string>(), lastHint = new WeakMap<Game, Set<string>>();
 const lastNumbers = new WeakMap<Game, ReturnType<typeof numbersOf>>();
 /** The last look's fault lines' faultKeys joined, the lines the next look's closed ones are read against (faultDiff's
@@ -1034,7 +1045,7 @@ const lastNumbers = new WeakMap<Game, ReturnType<typeof numbersOf>>();
 const lastFaults = new WeakMap<Game, { key: string; lines: string[]; frame?: number; moved: boolean }>();
 
 /** Page code for the frame number every tool reports: frames of the virtual clock since the page loaded (frame 0 at
-    60 s). three's info.render.frame counts render calls, an environment bake's too, so a fresh reload read frame 34 (opinion-7). */
+    60 s). three's info.render.frame counts render calls, an environment bake's too, so a fresh reload read frame 34. */
 export const FRAME = "Math.max(0, Math.round((__clock.now() - 60000) * 0.06))";
 
 // The canvas's sizes, plus the frame and whether the page asks for reduced motion, for the Canvas and Pixels lines.
@@ -1043,13 +1054,25 @@ const CANVAS = `(() => { const h = window.__harness, c = h.canvas(), r = h.main(
   return { buffer: [c.width, c.height], css: [Math.round(b.width), Math.round(b.height)], dpr: devicePixelRatio, ratio: r?.getPixelRatio?.() ?? null, pixelated: /pixelated|crisp-edges/.test(getComputedStyle(c).imageRendering),
     frame: ${FRAME}, reduce: matchMedia("(prefers-reduced-motion: reduce)").matches }; })()`;
 
+/** One screenshot, capped at `ms` and retaken once: Page.captureScreenshot hung 180 s eight times in the 2026-11-29..30
+    sessions, silent until the call's limit, and a second take is what an agent did next. */
+export async function capture(page: Pick<HarnessPage, "screenshot">, path?: string, ms = 20_000): Promise<Uint8Array> {
+  for (let i = 0; i < 2; i++) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>(r => { timer = setTimeout(() => r(null), ms); });
+    const png = await Promise.race([page.screenshot({ path }) as Promise<Uint8Array>, late]).finally(() => clearTimeout(timer));
+    if (png) return png;
+  }
+  throw new Error(`the page's screenshot did not come in ${ms / 1000} s, twice: Chrome's compositor is stuck (a busy host or a GPU process that stopped answering); call \`open\` again before the next look`);
+}
+
 /** A screenshot of the page in CSS pixels at any DPR, so boxes in it are the page coordinates mouse steps take (#32). */
 // Scaled down in the page: puppeteer drops a clip's scale when it keeps the capture inside the viewport, and capturing
 // beyond it can resize the page.
 async function screenshot(page: HarnessPage, path?: string): Promise<Uint8Array> {
   const v = page.viewport(), dpr = v?.deviceScaleFactor ?? 1;
-  if (!v || dpr === 1) return page.screenshot({ path });
-  const png = Buffer.from(await page.evaluate(SHRINK_FN, await page.screenshot({ encoding: "base64" }), v.width, v.height) as string, "base64");
+  if (!v || dpr === 1) return capture(page, path);
+  const png = Buffer.from(await page.evaluate(SHRINK_FN, Buffer.from(await capture(page)).toString("base64"), v.width, v.height) as string, "base64");
   if (path) writeFileSync(path, png);
   return png;
 }
@@ -1062,7 +1085,7 @@ type Probed = Map<string, Canvas["resized"]>;
     the canvas, so it is tried before a look's redraw, and not on a game that already drew a frame in passes, which no
     redraw can replay: one whose last frame drew a quad or scene to the screen (`shown`) and something into a target. Its
     main scene's view need not be the screen: under an EffectComposer the scene goes only into targets and the screen
-    gets the last pass's quad, a Mesh, so the probe ran and every look pictured the cleared canvas (dev #474). "fixed": the buffer kept its size, but the canvas still fit the smaller page at the buffer's own
+    gets the last pass's quad, a Mesh, so the probe ran and every look pictured the cleared canvas. "fixed": the buffer kept its size, but the canvas still fit the smaller page at the buffer's own
     shape (or under object-fit contain), so CSS scales a fixed buffer, not a missing handler (#138: a 960x720 tape format
     read "resize handler did not run" on every look). Both sides shrink, so a handler sized from either one changes the
     buffer, and by different shares, so a window-filling canvas under CSS 100% changes shape and is still caught. */
@@ -1099,7 +1122,7 @@ async function resizeProbe(game: Game, probed?: Probed): Promise<Canvas["resized
 export function canvasText(c: Canvas | undefined): string[] {
   if (!c) return [];
   const [bw, bh] = c.buffer, [cw, ch] = c.css, r = c.ratio;
-  // at DPR 1 or 2 a cap of 2 (stage()'s) cannot show, so "no cap" there was a guess (opinion-7)
+  // at DPR 1 or 2 a cap of 2 (stage's) cannot show, so "no cap" there was a guess
   const cap = r !== null && (r < c.dpr ? `capped below DPR ${c.dpr}` : c.dpr > 2 ? "no cap" : "");
   const ratio = r === null ? "no three.js renderer" : `renderer pixel ratio ${+r.toFixed(3)}${cap ? `, ${cap}` : ""}`;
   const resize = c.resized === null ? "" : c.resized === "fixed" ? "; a fixed buffer CSS scales at its own shape (or a resize handler that waits for frames)" : c.resized ? "; resize handler ran" : "; resize handler did not run: the canvas kept its size when the page shrank (a debounced one waits for frames)";
@@ -1121,7 +1144,7 @@ function pixelNotes(p: Pixels): string[] {
 /** The subject blends into what is around it: brightness, colour and edge all within a first-guess step (not yet checked against a benchmark). */
 const blends = ({ bright: [b, bo], sat: [c, co], edge }: NonNullable<Subject["contrast"]>) => Math.abs(b - bo) < 0.1 && Math.abs(c - co) < 0.1 && edge < 0.08;
 
-// Pixels, Hues and Stands out reprinted the same numbers on every look, and 6 of 9 opinion-7 agents called them noise; they
+// Pixels, Hues and Stands out reprinted the same numbers on every look, and 6 of 9 testers' agents called them noise; they
 // stay because no-plugin agents scripted these checks themselves (#92), so a look prints them when one flags something or moved
 const MOVED = 0.05; // a first guess: 5 points of brightness, saturation, near black, blown out or contrast
 const topHues = (h: Record<string, number> = {}) => Object.entries(h).filter(([, v]) => v >= 0.05).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k]) => k).join();
@@ -1186,7 +1209,7 @@ export function seamText(s: Seam | undefined): string[] {
 
 /** The Surface line, at most one: the largest object's surface as a repeating pattern (only where its material draws one), as noise, or with no detail. */
 export function surfaceText(s: Look["surface"]): string[] {
-  const REPEAT = 0.5, FLAT = 1, BUSY = 35; // first guesses, set against AA-3D gpu-short-1's 65 largest surfaces (sailboat's seas read 45 and 39; the next, 28)
+  const REPEAT = 0.5, FLAT = 1, BUSY = 35; // first guesses, set against AA-3D's 65 largest surfaces (sailboat's seas read 45 and 39; the next, 28)
   if (!s) return [];
   const pct = Math.round(s.share * 100);
   if ((s.repeat ?? 0) >= REPEAT && !s.plain) return [`Surface: "${s.name}" covers ${pct}% and repeats every ${s.every} px ${s.across ? "across" : "down"}: the pattern shows. Unless the user asked for a pattern, vary the scale with distance or blend two scales.`];
@@ -1231,7 +1254,7 @@ export function faultDiff(before: string[], now: string[], partial = false): { c
 }
 
 // Names sharing a stem from 2 copies are one line: `cube* ×300` for numbered ones, `spike ×3` and `Mesh ×40` for the same
-// name repeated (three spikes and two eyes each got a line, and sheets listed spike0 … spike9: build-review-1, #81)
+// name repeated (three spikes and two eyes each got a line, and sheets listed spike0 … spike9: #81)
 const group = <T extends { name: string }>(xs: T[]) => {
   const stem = (n: string) => n.replace(/\[\d+\]$|\d+$/, ""), count = new Map<string, number>(), by = new Map<string, T[]>();
   for (const x of xs) count.set(stem(x.name), (count.get(stem(x.name)) ?? 0) + 1);
@@ -1303,7 +1326,7 @@ export const SHEET_MAX = 9;
 export const COMPOSE = `(async (shots, labels) => {
   const imgs = await Promise.all(shots.map(s => createImageBitmap(${PNG_BLOB}(s))));
   // up to 3 in one row (3 in a 2 × 2 grid left a black quarter), and each label in a strip above its picture, never over
-  // it (labels covered the game's own score: opinion-4, feel-3)
+  // it (labels covered the game's own score)
   const cols = imgs.length <= 3 ? imgs.length : Math.ceil(Math.sqrt(imgs.length)), rows = Math.ceil(imgs.length / cols);
   const w = Math.round(Math.max(...imgs.map(i => i.width)) / 2), h = Math.round(Math.max(...imgs.map(i => i.height)) / 2), c = document.createElement("canvas");
   const fs = Math.max(12, Math.round(h / 22)), lh = fs + 12;
@@ -1341,7 +1364,7 @@ export function sheet(game: Game, items: SheetItem[], { reload = true } = {}): P
         if (it.steps?.length) await act(game, it.steps);
         // at least one frame, so the state is drawn; ten per evaluate, as act() steps them
         for (let left = Math.max(1, Math.floor(it.frames ?? 1)); left > 0; left -= 10) await game.page.evaluate(`__clock.step(${Math.min(left, 10)})`);
-        // a look, not a bare screenshot, so each moment gets its lines (sheet returned a picture and nothing else: opinion-3, opinion-4)
+        // a look, not a bare screenshot, so each moment gets its lines (sheet returned a picture and nothing else)
         const l = await look(game, { surfaces: false, probed }); // sheetText prints no Surfaces lines
         shots.push(readFileSync(l.picture).toString("base64"));
         labels.push(label); cells.push({ label, look: l });
@@ -1353,7 +1376,7 @@ export function sheet(game: Game, items: SheetItem[], { reload = true } = {}): P
     if (!shots.length) throw failed;
     if (reload) await game.reload();
     // only their Lighting lines are in the reply, so the next look prints its fault lines in full; their camera hints are not either,
-    // so the hint said before the sheet stays the one said (a sheet cleared it and the hint repeated: build-review-1, #80)
+    // so the hint said before the sheet stays the one said (a sheet cleared it and the hint repeated: #80)
     lastFaults.delete(game); lastHint.set(game, said); lastNumbers.delete(game);
     const run = runs.get(game) ?? { n: 0, all: new Set<string>(), seen: new Set<string>(), where: new Map() };
     runs.set(game, run);
@@ -1378,7 +1401,7 @@ export function viewports(game: Game, items: (string | number[])[]): Promise<{ p
   return game.queue(async () => {
     if (!Array.isArray(items) || !items.length || items.length > SHEET_MAX) throw new Error(`look: viewports takes 1 to ${SHEET_MAX} viewports`);
     const sizes = items.map(toViewport), r = game.resized, own = { ...game.page.viewport()!, ...r?.back }, cells: { label: string; look: Look }[] = [], said = new Set(lastHint.get(game));
-    game.resized = undefined; // an interact resize is undone here, by hand: reload() would put a cell of the same width and height back to the opened size (dev #116)
+    game.resized = undefined; // an interact resize is undone here, by hand: reload would put a cell of the same width and height back to the opened size
     try {
       for (const [i, v] of sizes.entries()) {
         await game.page.setViewport({ ...own, ...v });
@@ -1405,15 +1428,15 @@ export function sheetText(cells: { label: string; look: Look }[]): string[] {
   return cells.flatMap(({ label, look: l }) => {
     const s = l.subject && !("absent" in l.subject) ? `subject ${l.subject.name} ${+(l.subject.share * 100).toPrecision(2)}%; ` : "";
     const names = group(l.onScreen).map(g => g.name), p = l.pixels, notes = p ? pixelNotes(p) : [], left = byObject(l.left ?? []);
-    const lighting = (l.setup ?? []).filter(f => { const k = faultKey(f); return !said.has(k) && !!said.add(k); });
+    const lighting = [...l.setup ?? [], ...l.surfaces ?? []].filter(f => { const k = faultKey(f); return !said.has(k) && !!said.add(k); });
     return [`${label}: ${s}on screen: ${names.slice(0, 8).join(", ") || "nothing"}${names.length > 8 ? `, … ${names.length - 8} more` : ""}${l.edge ? `; world's edge ${Math.round(l.edge.share * 100)}% of the picture` : ""}${l.left?.length ? `; left the view: ${[...group(left.rest).map(g => g.name), ...left.objects.map(o => `${o.name}: ${o.all.length} parts`)].join(", ")}` : ""}` +
       (p ? `; pixels: brightness ${pc(p.brightness)}, colour saturation ${pc(p.saturation)}, ${pc(p.black)} near black, ${pc(p.blown)} blown out${notes.length ? `. ${notes.join(" ")}` : ""}` : ""),
       ...lighting.map(f => `  ${f}`)];
   });
 }
 
-// The short reply (PAPRIKA3D_REPLY=short, plan .planning/plans/reply-trim-2026-10-28.md T6): the lines the replay eval found
-// agents do not act on (docs/optimize-log.md, "2026-10-29: which reply lines agents use"), cut from the finished text, so
+// The short reply (PAPRIKA3D_REPLY=short): the lines the replay eval found
+// agents do not act on, cut from the finished text, so
 // bench/replay cuts a recorded reply with this same function. Pixels and Hues only with a pixel note, the folded line never
 // (it comes only when no note fires), a sheet cell's pixels clause only with a note, On screen at 20 entries; an interact's
 // look also without On screen, HTML over the canvas, Subject, Stands out and the camera hint.
@@ -1448,7 +1471,7 @@ export function shortText(tool: "look" | "interact", text: string): string {
 /** One line per viewports cell: its label, the subject's share, how many objects are on screen and which ones another
     cell shows that this one does not, and its Canvas line. */
 export function viewportsText(cells: { label: string; look: Look }[]): string[] {
-  // a count alone hid which object a phone cut off (opinion-7: 4 of 5 found the template's coin off a portrait phone)
+  // a count alone hid which object a phone cut off (4 of 5 found the template's coin off a portrait phone)
   const all = new Set(cells.flatMap(c => c.look.onScreen.map(o => o.name)));
   return cells.map(({ label, look: l }) => {
     const s = l.subject && !("absent" in l.subject) ? `subject ${l.subject.name} ${+(l.subject.share * 100).toPrecision(2)}%` : "no subject";
@@ -1491,16 +1514,16 @@ export const zoomOutside = ([x, y, right, bottom]: number[], view: { width: numb
     ? "" : `look: zoom is [left, top, right, bottom] inside the ${view.width} × ${view.height} page`;
 
 /** Saves `look-<n>-zoom.png`: the box [left, top, right, bottom] of the page (in the picture's pixels, as look lists
-    boxes, so one pastes straight in: opinion-3 read width and height, #54) enlarged up to 4× to fit 1280 × 800, after
+    boxes, so one pastes straight in: an agent read width and height, #54) enlarged up to 4× to fit 1280 × 800, after
     look()'s first frame and redraw, for detail a whole picture shows too small: AA-3D agents wrote crop scripts of their
     own for it (21 crops in one aurora cell). With `cam`, the page is drawn from there first, as look's camera (#125). `frame`
-    is the live page's, which the reply names: an agent zoomed boxes read off a sheet into a crop of wall (dev #117). */
+    is the live page's, which the reply names: an agent zoomed boxes read off a sheet into a crop of wall. */
 export function zoom(game: Game, [x, y, right, bottom]: number[], cam?: Cam): Promise<{ picture: string; scale: number; frame: number }> {
   return game.queue(() => keepSeed(game, async () => {
     const { page } = game;
     const view = page.viewport() ?? { width: 1280, height: 800 }, width = right! - x!, height = bottom! - y!, outside = zoomOutside([x!, y!, right!, bottom!], view);
     if (outside) throw new Error(outside);
-    await page.evaluate(FIRST); // before the game's first frame only stage()'s bake has drawn: a blank zoom (opinion-3, #50)
+    await page.evaluate(FIRST); // before the game's first frame only stage's bake has drawn: a blank zoom (#50)
     const scale = +Math.max(1, Math.min(4, 1280 / width, 800 / height)).toFixed(2);
     const run = runs.get(game) ?? { n: 0, all: new Set<string>(), seen: new Set<string>(), where: new Map() };
     runs.set(game, run);
@@ -1508,13 +1531,20 @@ export function zoom(game: Game, [x, y, right, bottom]: number[], cam?: Cam): Pr
     const restore = cam && await placeCam(game, cam);
     let frame: number;
     try {
-      frame = await page.evaluate(`${REDRAW(!!cam)}\n${FRAME}`) as number;
-      // a clip is in the document's coordinates, the box in the picture's (#193). puppeteer's default captureBeyondViewport
-      // stays, as false ignores the scale: it re-renders HTML at the scale (sharp HUD text) through a resize of the page to
-      // 1 × 1 and back, which moves a scrolled page's scroll, put back after
-      const [left, top] = await page.evaluate("[scrollX, scrollY]") as number[];
-      await page.screenshot({ path: picture, clip: { x: x! + left!, y: y! + top!, width, height, scale: scale / (view.deviceScaleFactor ?? 1) } }); // enlarged from the picture, not the device pixels
-      await page.evaluate(`scrollTo(${left}, ${top})`);
+      const { frame: f, noResize } = await page.evaluate(`${REDRAW(!!cam)}
+        ({ frame: ${FRAME}, noResize: !__harness.views.size || __harness.frame.some(e => e.target) })`) as { frame: number; noResize: boolean };
+      frame = f;
+      if (noResize) {
+        const shot = Buffer.from(await capture(page)).toString("base64");
+        writeFileSync(picture, Buffer.from(await page.evaluate(CROP_FN, shot, view.width, view.height, x!, y!, width, height, Math.round(width * scale), Math.round(height * scale)) as string, "base64"));
+      } else {
+        // a clip is in the document's coordinates, the box in the picture's (#193). puppeteer's default captureBeyondViewport
+        // stays, as false ignores the scale: it re-renders HTML at the scale (sharp HUD text) through a resize of the page to
+        // 1 × 1 and back, which moves a scrolled page's scroll, put back after
+        const [left, top] = await page.evaluate("[scrollX, scrollY]") as number[];
+        await page.screenshot({ path: picture, clip: { x: x! + left!, y: y! + top!, width, height, scale: scale / (view.deviceScaleFactor ?? 1) } }); // enlarged from the picture, not the device pixels
+        await page.evaluate(`scrollTo(${left}, ${top})`);
+      }
     } finally { await restore?.(); }
     return { picture, scale, frame };
   }));
@@ -1663,8 +1693,8 @@ export function probe(game: Game, points: number[][], cam?: Cam): Promise<string
 /** Saves `look-<n>-opening.png`: what a player sees in the first seconds, in real time (the page reloaded unpaused, its
     clock running from navigation), at about `at` seconds after load in one labelled grid; then reloads it paused at its
     first frame. `open` pauses at frame 0, so agents never saw a loading screen or a dim intro a player meets first,
-    and in AA-3D full-1 a first frame behind one tended to lose the vote (4 votes against 1). `msPerFrame` is the real
-    time per frame drawn from the first picture to the last (a software renderer took 730 ms a frame: report 7b22b0d6). */
+    and in AA-3D a first frame behind one tended to lose the vote (4 votes against 1). `msPerFrame` is the real
+    time per frame drawn from the first picture to the last (a software renderer took 730 ms a frame). */
 export function opening(game: Game, at = [0.5, 2, 5]): Promise<{ picture: string; labels: string[]; msPerFrame: number }> {
   return game.queue(async () => {
     const shots: string[] = [], labels: string[] = [], t0 = Date.now(), drawn: [number, number][] = [];
@@ -1852,7 +1882,7 @@ export function compareBaseline(game: Game, cwd: string, name: string, camera?: 
       }
     }
     const now = await game.page.evaluate(AT) as Baseline;
-    // a baseline saved after `interact` steps is that play's scene: stepping to its frame number alone compared another (dev #178)
+    // a baseline saved after `interact` steps is that play's scene: stepping to its frame number alone compared another
     if (b.steps?.length) {
       await game.reload();
       await play(game, b.steps);

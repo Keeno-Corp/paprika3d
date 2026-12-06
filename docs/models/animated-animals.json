@@ -1,20 +1,20 @@
 {
  "slug": "animated-animals",
- "generated": "2026-10-28",
- "catalog": "57732 rows",
+ "generated": "2026-11-30",
+ "catalog": "57676 rows",
  "stats": {
-  "library": 57732,
-  "matched": 872,
-  "usable": 834,
-  "ccby": 872,
+  "library": 57676,
+  "matched": 871,
+  "usable": 833,
+  "ccby": 871,
   "cc0": 0,
   "ai": 1,
-  "animated": 834,
-  "rigged": 683,
+  "animated": 833,
+  "rigged": 682,
   "styles": [
    [
     "stylized",
-    410
+    409
    ],
    [
     "realistic",
@@ -27,8 +27,8 @@
   ],
   "tris": {
    "p25": 2850,
-   "median": 8020,
-   "p75": 23700
+   "median": 8000,
+   "p75": 23300
   },
   "mb": {
    "median": 0.3,

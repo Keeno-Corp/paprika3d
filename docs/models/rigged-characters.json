@@ -1,24 +1,24 @@
 {
  "slug": "rigged-characters",
- "generated": "2026-10-28",
- "catalog": "57732 rows",
+ "generated": "2026-11-30",
+ "catalog": "57676 rows",
  "stats": {
-  "library": 57732,
-  "matched": 3958,
-  "usable": 3622,
-  "ccby": 3958,
+  "library": 57676,
+  "matched": 3920,
+  "usable": 3586,
+  "ccby": 3920,
   "cc0": 0,
   "ai": 0,
-  "animated": 2505,
-  "rigged": 3622,
+  "animated": 2500,
+  "rigged": 3586,
   "styles": [
    [
     "stylized",
-    1728
+    1716
    ],
    [
     "realistic",
-    771
+    749
    ],
    [
     "low-poly",
@@ -27,8 +27,8 @@
   ],
   "tris": {
    "p25": 4750,
-   "median": 13400,
-   "p75": 27500
+   "median": 13500,
+   "p75": 27700
   },
   "mb": {
    "median": 0.42,
@@ -183,24 +183,6 @@
    "rigged": true,
    "ai_generated": false,
    "thumb": "media/assets/eb60f51f70454756bea95cb989f9ef3b.webp"
-  },
-  {
-   "uid": "2715e0b8dbfb44f48d4cdef742ee66a9",
-   "name": "Belle",
-   "author": "IZZ08",
-   "author_url": "https://sketchfab.com/faizmikey333",
-   "license": "CC-BY-4.0",
-   "license_url": "https://creativecommons.org/licenses/by/4.0/",
-   "source_url": "https://sketchfab.com/3d-models/2715e0b8dbfb44f48d4cdef742ee66a9",
-   "attribution": "\"Belle\" by IZZ08 (https://sketchfab.com/3d-models/2715e0b8dbfb44f48d4cdef742ee66a9) is licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Optimized for the web by paprika3D.",
-   "tris": 16157,
-   "mb": 0.232,
-   "style": "stylized",
-   "height_m": 1.7,
-   "animated": false,
-   "rigged": true,
-   "ai_generated": false,
-   "thumb": "media/assets/2715e0b8dbfb44f48d4cdef742ee66a9.webp"
   },
   {
    "uid": "42f57dea4ba34f7b8fe3cd126503fb23",

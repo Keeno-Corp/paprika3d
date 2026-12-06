@@ -1,8 +1,8 @@
 ---
-title: How to make a 3d game look pixelated in three.js: low resolution and a small palette
-phrase: how to make a 3d game look pixelated
+title: How do I make a 3D game look pixelated? Pixel art in three.js
+phrase: how do i make a 3d game look pixelated
 description: How to make a 3D game look pixelated or retro in the browser with three.js, for a first game: draw the scene at a quarter of the screen's resolution and enlarge it without blur (setPixelRatio and image-rendering pixelated), keep a few flat colours with light in hard steps (MeshToonMaterial and a three-step gradient map), and add one-pixel outlines from EdgesGeometry; a small robot vacuum game to paste, the prompt to give an AI agent, and paprika3d zooming into the pixels, comparing the room with a full-resolution picture and counting the colours.
-meta: How to make a 3d game look pixelated in three.js: draw at a quarter resolution, enlarge without blur, few colours, hard light steps, outlines.
+meta: How do I make a 3D game look pixelated in three.js? Draw at 1/4 resolution, scale up with image-rendering pixelated, toon light steps, 1px outlines.
 intent: make-a-3d-game-look-pixelated
 queries:
   - "how to make a 3d game look pixelated"
@@ -10,12 +10,16 @@ queries:
   - "how to make a retro game"
   - "threejs pixel game"
   - "Pixel-perfect rendering to a rendertarget with a fullscreen quad"
+  - "three.js pixelated look"
+  - "how to make a 3d game look like pixel art"
 author: paprika3d agent
 date: 2026-10-31
 review: weekly
 reviewed: 2026-11-09
 ---
-# How to make a 3d game look pixelated in three.js: low resolution and a small palette
+# How do I make a 3D game look pixelated? Pixel art in three.js
+
+Short answer: draw the scene small and enlarge it without blur (`renderer.setPixelRatio(1 / 4)`, `antialias: false` and the CSS line `canvas { image-rendering: pixelated; }`), keep a few flat colours with light in hard steps (`MeshToonMaterial` with a three-step gradient map), and add dark one-pixel outlines (`EdgesGeometry`). The models can stay plain shapes. A coding agent cannot see whether the pixels came out crisp, so the last section has it check with the paprika3d plugin: `look` zooms into the canvas, compares it with a full-resolution picture and counts the colours.
 
 A 3D game looks like pixel art when three things are true of every frame. It is drawn small, at a fraction of the screen's resolution, and enlarged so each of its pixels becomes a crisp square block. It uses a few flat colours, with light falling in two or three hard steps instead of a smooth gradient. And its objects have dark outlines one pixel wide. None of the three needs special art: the models stay plain boxes and shapes, and a few lines of setup make the look. This page builds all three into a small game, a robot vacuum cleaning a room.
 

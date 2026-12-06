@@ -3,39 +3,48 @@
 // casters outside the shadow camera). Each check has its own try, so one odd material never drops the rest; on either
 // renderer (WebGL or WebGPU), which share toneMapping, texture colorSpace and LightShadow.
 
-/** A page function from a set of materials to the colour-space `Lighting: ...` lines; needs no frame drawn, so `open`
-    runs it too (COLOUR_SPACES). */
-const COLOUR = `(mats) => {
-  const out = [], colour = new Set(), data = new Set();
-  for (const m of mats) {
-    for (const k of ["map", "emissiveMap"]) { const t = m[k]; if (t?.isTexture && !t.isRenderTargetTexture && t.colorSpace !== "srgb") colour.add(t); }
+/** A page function from the objects that hold materials to the colour-space `Lighting: ...` lines; needs no frame drawn,
+    so `open` runs it too (COLOUR_SPACES). The colour line names up to 3 textures by where they are, `<mesh>
+    (<material>.map, <image>)`: a count alone left the agent to search a scene of loaded models for them. */
+const COLOUR = `(objs) => {
+  const out = [], colour = new Map(), data = new Set();
+  const named = o => { let n = o; while (n && !n.isScene && !n.name) n = n.parent; return n && !n.isScene ? n.name : o.type; };
+  const image = t => { const src = String(t.image?.currentSrc || t.image?.src || t.source?.data?.src || "");
+    return src && !/^(data|blob):/.test(src) ? src.split(/[?#]/)[0].split("/").pop() : t.name || ""; };
+  for (const o of objs) for (const m of [o.material].flat()) {
+    if (!m) continue;
+    for (const k of ["map", "emissiveMap"]) { const t = m[k]; if (t?.isTexture && !t.isRenderTargetTexture && t.colorSpace !== "srgb" && !colour.has(t))
+      colour.set(t, \`\${named(o)} (\${m.name || m.type}.\${k}\${image(t) ? \`, \${image(t)}\` : ""})\`); }
     for (const k of ["normalMap", "roughnessMap", "metalnessMap", "aoMap"]) { const t = m[k]; if (t?.isTexture && t.colorSpace === "srgb") data.add(t); }
   }
-  if (colour.size) out.push(\`Lighting: \${colour.size} colour textures not tagged sRGB (texture.colorSpace = SRGBColorSpace): they draw washed out.\`);
+  const where = [...colour.values()], some = where.slice(0, 3), more = where.length - some.length;
+  const on = more ? \`\${some.join(", ")} and \${more} more\` : some.length > 1 ? \`\${some.slice(0, -1).join(", ")} and \${some.at(-1)}\` : some[0];
+  if (colour.size) out.push(\`Lighting: \${colour.size} colour textures not tagged sRGB (texture.colorSpace = SRGBColorSpace), on \${on}: they draw washed out.\`);
   if (data.size) out.push(\`Lighting: \${data.size} data textures (normal, roughness, metalness, ao) tagged sRGB: set texture.colorSpace = NoColorSpace.\`);
   return out;
 }`;
 
 /** Runs in the page; the colour-space lines for the main scene's visible materials. */
 export const COLOUR_SPACES = `(() => {
-  const mats = new Set();
-  window.__harness.mainScene()?.traverseVisible(o => { for (const m of [o.material].flat()) if (m) mats.add(m); });
-  return (${COLOUR})(mats);
+  const objs = [];
+  window.__harness.mainScene()?.traverseVisible(o => { if (o.material) objs.push(o); });
+  return (${COLOUR})(objs);
 })()`;
 
 /** Runs in the page; returns up to 4 `Lighting: ...` lines, none for a scene set up as fx.js stage() sets one up. */
 export const SETUP = `(() => {
   // the same as VIEW in look.ts: the game's scene, the renderer and camera that last drew it, or \`look\`'s stand-in camera
   const h = window.__harness, [scene, { renderer: r, camera: c0 }] = h.main(), camera = h.lookCam?.from === c0 ? h.lookCam.to : c0;
-  const out = [], mats = new Set(), meshes = [], lights = [];
+  const out = [], mats = new Set(), objs = [], meshes = [], lights = [];
   scene.traverseVisible(o => {
+    if (o.material) objs.push(o);
     for (const m of [o.material].flat()) if (m) mats.add(m);
     if (o.isLight && o.castShadow && o.shadow?.camera && !o.isPointLight) lights.push(o); // a point light's shadow is a cube, not one camera
     if (o.castShadow && o.geometry) meshes.push(o);
   });
   // only lit materials go past 1 and clip; a frame drawn into a render target is a post chain, whose OutputPass
   // tone-maps (\`open\` checks the source for it), and so is a RenderPipeline with outputColorTransform false whose
-  // output has no renderOutput() left to the renderer's tone mapping: the page's own curve (dev #114). renderOutput(x)
+  // output has no renderOutput left to the renderer's tone mapping: the page's own curve. renderOutput(x)
   // with no tone mapping of its own, three's documented form, reads renderer.toneMapping, so that frame keeps the line.
   const lit = m => m.isMeshStandardMaterial || m.isMeshStandardNodeMaterial || m.isMeshPhongMaterial || m.isMeshLambertMaterial || m.isMeshToonMaterial;
   const defers = node => { const seen = new Set(), walk = n => { if (!n || seen.has(n)) return false; seen.add(n);
@@ -45,7 +54,7 @@ export const SETUP = `(() => {
     return m?.contextNode?.value?.renderPipeline?.outputColorTransform === false && !defers(m.fragmentNode); };
   try { if (r.toneMapping === 0 && !h.frame.some(own) && [...mats].some(lit))
     out.push("Lighting: no tone mapping (renderer.toneMapping is NoToneMapping): bright colours clip to white; ACESFilmicToneMapping, AgXToneMapping or NeutralToneMapping avoid it, and ACES also mutes saturated colours, which a bright stylised look may not want."); } catch {}
-  try { out.push(...(${COLOUR})(mats)); } catch {}
+  try { out.push(...(${COLOUR})(objs)); } catch {}
   try { if (!scene.environment && !scene.environmentNode) {
     const n = [...mats].filter(m => (m.isMeshStandardMaterial || m.isMeshStandardNodeMaterial) && !m.envMap && m.metalness >= 0.5).length;
     if (n) out.push(\`Lighting: \${n} metallic materials with no environment map (scene.environment unset): metal reflects nothing and draws black. Bake a RoomEnvironment through PMREMGenerator, or call stage() from fx.js.\`);
@@ -59,7 +68,7 @@ export const SETUP = `(() => {
     // area. A shadow camera that follows the player (gpu-4x4-5 kart: "67 of 181") leaves distant scenery out, as it should.
     camera.updateMatrixWorld();
     // distances across the light only, with mid at the eye's own light depth: the box centre (NDC z 0) sat 18-20 units
-    // under the ground and stretched reach to ~87 units for a ±34 box (natural-1, #88)
+    // under the ground and stretched reach to ~87 units for a ±34 box (#88)
     const eye = v.clone().setFromMatrixPosition(camera.matrixWorld), dir = sc.getWorldDirection(v.clone());
     const UP = camera.up.clone().normalize(), ground = p => { const d = p.clone().sub(eye); return d.sub(UP.clone().multiplyScalar(d.dot(UP))).length(); }; // camera.up: a z-up game too
     const across = p => { p.sub(eye); return p.sub(dir.clone().multiplyScalar(p.dot(dir))).length(); }; // changes p
@@ -72,7 +81,7 @@ export const SETUP = `(() => {
     for (const o of meshes) {
       const box = new Box3().setFromObject(o);
       // and along the ground: under a low sun behind a chase camera, "across" drops the distance down the road, and a
-      // billboard 152 units ahead of a 110-unit box counted (report 6ea6c65f)
+      // billboard 152 units ahead of a 110-unit box counted
       const c = box.isEmpty() ? null : box.clampPoint(eye, v.clone());
       if (!c || ground(c) > reach || across(c) > reach) continue;
       let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, far = 0, a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity, front = 0;

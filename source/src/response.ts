@@ -1,6 +1,7 @@
 import { rmSync } from "node:fs";
 import type { Browser, KeyInput, MouseButton } from "puppeteer-core";
 import { openGame, type Game } from "./browser.ts";
+import { probesReplay } from "./engines.ts";
 import { fingerprint } from "./fingerprint.ts";
 import { act, motionStart, statePos, type Step } from "./input.ts";
 
@@ -80,7 +81,7 @@ const tried = new WeakMap<Game, { print: string; tries: number }>();
 
 /** A held direction, replayed on a probe once per source fingerprint. Never fails the play. */
 export async function response(game: Game, steps: Step[] | undefined, chrome: () => Promise<Browser>, cwd: string): Promise<string | undefined> {
-  if (game.engine.name !== "chromium" || !Array.isArray(steps)) return;
+  if (!probesReplay(game.engine) || !Array.isArray(steps)) return;
   const first = steps.findIndex(holds);
   if (first < 0) return;
   const print = fingerprint(cwd), was = tried.get(game), tries = was?.print === print ? was.tries : 0;

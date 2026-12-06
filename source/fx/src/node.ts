@@ -11,9 +11,9 @@ const CARRY = ["name", "color", "roughness", "metalness", "map", "emissive", "em
   "side", "transparent", "opacity", "alphaTest", "depthTest", "depthWrite", "visible", "wireframe", "flatShading"] as const;
 
 let tsl: Promise<any> | undefined;
-const loadTSL = () => tsl ??= import("three/webgpu" as string).then((m: any) => m.TSL ?? m)
+export const loadTSL = () => tsl ??= import("three/webgpu" as string).then((m: any) => m.TSL ?? m)
   .catch(() => import("three/tsl" as string))
-  .catch(() => { console.error(`fx: this WebGPU page's "three" is three.module.js and its import map has neither "three/webgpu" nor "three/tsl", so water() and foliage() keep their WebGL shaders, which WebGPURenderer draws flat; map "three/webgpu" (or "three") to three.webgpu.js`); return null; });
+  .catch(() => { console.error(`fx: this WebGPU page's "three" is three.module.js and its import map has neither "three/webgpu" nor "three/tsl", so water() and foliage() keep their WebGL shaders, which WebGPURenderer draws flat, and burst() draws one-pixel points; map "three/webgpu" (or "three") to three.webgpu.js`); return null; });
 
 /** The node classes when bare `three` is three.webgpu.js, else null (see the file's header). */
 export const ownNodes = (THREE: any): { NodeMaterial: any; T: any } | null =>

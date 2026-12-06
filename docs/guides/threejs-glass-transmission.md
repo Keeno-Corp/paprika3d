@@ -1,10 +1,12 @@
 ---
-title: three.js glass transmission: why glass behind glass vanishes or goes black, and the extra render it costs
-phrase: three.js glass transmission
+title: Why is my three.js glass black or invisible? Transmission explained
+phrase: why is my three.js glass black
 description: How MeshPhysicalMaterial transmission draws glass in three.js r186 (a second render of every opaque object into a texture the glass samples), why a glass object behind another glass object disappears, why a bottle can turn near black, and how a coding agent checks each with the paprika3d plugin, reading every glass material with eval, sampling the drawn colours with look, and counting the extra draw calls with perf variants.
-meta: three.js glass with transmission hides other glass, turns black or costs a second render? Check each case with real samples and draw calls.
+meta: Why is my three.js glass black, invisible behind other glass, or slow? Transmission re-renders the opaque scene; here is how to check each case.
 intent: glass-transmission-black-or-slow
 queries:
+  - "why is my three.js glass black"
+  - "three.js glass behind glass invisible"
   - "MeshTransmissionMaterial: more realistic glas/epoxy/gelatin"
   - "Adding meshPhysicalMatreial to create a glass like semi transparent material drops the the performance"
   - "MeshTransmissionMaterial poor performances URGENT"
@@ -15,7 +17,9 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# three.js glass transmission: why glass behind glass vanishes or goes black, and the extra render it costs
+# Why is my three.js glass black or invisible? Transmission explained
+
+Short answer: three.js transmission glass samples a second render of the opaque scene only. So glass behind other glass is missing from that picture and vanishes, glass goes black when its `color`, `metalness` or the scene behind it is dark, and every opaque mesh draws twice while any glass is in view. A coding agent can check all three on the real page with the paprika3d plugin: `eval` reads each glass material, `look` samples the drawn colours, and `perf` counts the extra draw calls.
 
 ## How three.js draws a transmission material
 

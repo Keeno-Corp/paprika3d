@@ -1,0 +1,22 @@
+{
+  "mcpServers": {
+    "paprika": {
+      "command": "node",
+      "args": [
+        "./hooks/start.js",
+        "./src/cli.js",
+        "serve"
+      ],
+      "cwd": ".",
+      "tool_timeout_sec": 180,
+      "env_vars": [
+        "PAPRIKA3D_CHROME",
+        "PAPRIKA3D_FIREFOX",
+        "PAPRIKA3D_IMAGE_PROVIDER",
+        "PAPRIKA3D_IMAGE_KEY",
+        "PAPRIKA3D_PUBLISH_KEY",
+        "PAPRIKA3D_HOME"
+      ]
+    }
+  }
+}

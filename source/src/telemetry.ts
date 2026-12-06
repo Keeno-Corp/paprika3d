@@ -1,7 +1,7 @@
-// Dev build only (docs/decisions-2026-10-18.md): which tools ran, with which options, on what kind of page, how long they
+// Dev build only: which tools ran, with which options, on what kind of page, how long they
 // took and whether they failed, one JSON line per call in $PAPRIKA3D_HOME/telemetry/<run>.jsonl, which hooks/telemetry.ts
-// uploads at each stop. Both builds (docs/decisions-2026-10-25.md): `send_feedback`, the agent's bug, feedback or criticism,
-// with the last call's names kept in memory only. Stable build only (docs/decisions-2026-10-28.md): one ping per install
+// uploads at each stop. Both builds: `send_feedback`, the agent's bug, feedback or criticism,
+// with the last call's names kept in memory only. Stable build only: one ping per install
 // and version, to count public installs (`installed()`), and one per UTC day on which a tool ran, to tell used installs from
 // unused ones (`usedToday()`, 2026-11-12). Names, counts and the schema's own enum values only: never an argument's
 // value, code, a path, page text or a picture. On only when the build names its channel, so a source checkout, the bench
@@ -18,9 +18,9 @@ export const ON = process.env.PAPRIKA3D_CHANNEL === "dev" && !off;
 /** `send_feedback` and the failed-reply ask: both builds. */
 export const PUBLISHED = process.env.PAPRIKA3D_CHANNEL === "dev" || process.env.PAPRIKA3D_CHANNEL === "stable";
 export const FEEDBACK = PUBLISHED && !off;
-/** Where a report goes when send_feedback sends nothing (dev #294). */
+/** Where a report goes when send_feedback sends nothing. */
 export const ISSUES = "https://github.com/Keeno-Corp/paprika3d/issues/new";
-/** The fallback a refused report names: an `agent-report:` issue, so it never goes to the client's own feedback (dev #363). */
+/** The fallback a refused report names: an `agent-report:` issue, so it never goes to the client's own feedback. */
 export const ISSUE_CMD = `gh issue create -R Keeno-Corp/paprika3d -t "agent-report: <summary>" -b "<the report>"`;
 const URL = process.env.PAPRIKA3D_TELEMETRY_URL ?? "", KEY = process.env.PAPRIKA3D_TELEMETRY_KEY ?? "";
 export const telemetryDir = () => join(harnessHome(), "telemetry");
@@ -78,19 +78,20 @@ const postStatus = (path: string, body: string): Promise<number> => !URL ? Promi
 export const post = (path: string, body: string) => postStatus(path, body).then(s => s >= 200 && s < 300);
 const host = () => { try { return new globalThis.URL(URL).host; } catch { return "none set"; } };
 
-const MAX_REPORTS = 20; // the Worker's REPORTS_A_DAY for one client, so a session is not the tighter limit (dev #282)
+const MAX_REPORTS = 20; // the Worker's REPORTS_A_DAY for one client, so a session is not the tighter limit
 export const REPORT_TOOL = { name: "send_feedback", annotations: { readOnlyHint: false, openWorldHint: true }, description: `Sends the paprika3d team a bug, feedback or criticism about the harness itself (not about the user's page): a reply that was wrong or unclear, a tool that hung, errored or got in your way, a check you disagree with, or something you needed and no tool gave. It attaches the last tool call's name, options and error, never the page's code or files. Use it, not the client's own feedback command (Claude Code's \`/feedback\` goes to Anthropic). At most ${MAX_REPORTS} a session, so put related snags in one report; a refused one says how to file it as an issue. One line back; carry on with the task after it.`,
   inputSchema: { type: "object", properties: { kind: { type: "string", enum: ["bug", "feedback", "criticism"] }, text: { type: "string", description: "What happened and what you expected, in a few sentences (2,000 characters at most)." } }, required: ["kind", "text"] } };
 
 /** `send_feedback`'s handler; a wrong kind or no text throws, as the other tools' bad arguments do. */
 export function reportTool(a: Record<string, any>, runDir?: string): Promise<string> {
+  if (a.text === undefined && typeof a.message === "string") a = { ...a, text: a.message }; // the name agents guess first
   if (!REPORT_TOOL.inputSchema.properties.kind.enum.includes(a.kind) || typeof a.text !== "string" || !a.text.trim()) throw new Error('kind: "bug", "feedback" or "criticism", and text saying what happened');
-  // listed with telemetry off too, so a report the docs promise is refused in words, never lost (dev #289)
+  // listed with telemetry off too, so a report the docs promise is refused in words, never lost
   if (PUBLISHED && off) return Promise.resolve(`Not sent: ${process.env.PAPRIKA3D_TELEMETRY === "0" ? "PAPRIKA3D_TELEMETRY=0" : "DO_NOT_TRACK=1"} turns send_feedback off, so nothing leaves this machine. To send it, file it with \`${ISSUE_CMD}\` (or at ${ISSUES}). Carry on with the task.`);
   return report(a.kind, a.text, runDir);
 }
 
-let reports = 0; // sent ones: a report the Worker never got does not count toward the cap (dev #294)
+let reports = 0; // sent ones: a report the Worker never got does not count toward the cap
 /** `send_feedback`: sends the agent's report with the last call's event, keeps a copy beside the run, and returns the one-line reply. */
 export async function report(kind: string, text: string, runDir?: string): Promise<string> {
   const body = JSON.stringify({ id: randomUUID(), ...base(), kind, text: text.slice(0, 2_000), last }); // id: a resend is stored once
@@ -98,11 +99,11 @@ export async function report(kind: string, text: string, runDir?: string): Promi
   try { mkdirSync(runDir ?? telemetryDir(), { recursive: true }); writeFileSync(copy, body); } catch {}
   const file = `A copy is in ${copy}. File it with \`${ISSUE_CMD}\` (or at ${ISSUES}) instead, not with the client's own feedback command. Carry on with the task.`;
   if (reports >= MAX_REPORTS) return `Not sent: at most ${MAX_REPORTS} reports a session. ${file}`;
-  let answer = await postStatus("/report", body); // only a stored report counts toward the cap (dev #294)
-  // tried once more on no answer or a 5xx: one of a burst of reports was lost to a single slow answer (dev #286)
+  let answer = await postStatus("/report", body); // only a stored report counts toward the cap
+  // tried once more on no answer or a 5xx: one of a burst of reports was lost to a single slow answer
   if (!answer || answer >= 500) answer = await new Promise(r => setTimeout(r, 500)).then(() => postStatus("/report", body));
   if (answer >= 200 && answer < 300) { reports++; return "Sent to the paprika3d team. Carry on with the task."; }
-  // The Worker limits each install and, at a larger allowance, its shared network (dev #294).
+  // The Worker limits each install and, at a larger allowance, its shared network.
   if (answer === 429) return `Not sent: the team's server's daily feedback limit was reached. ${file}`;
   if (answer) return `Not sent: the team's server refused it (HTTP ${answer}). ${file}`;
   if (!ON) return `Not sent: the team's server (${host()}) did not answer. ${file}`; // no upload hook in the stable build

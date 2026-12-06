@@ -11,7 +11,7 @@ const MAX_ENTITIES = 25;
 
 // Runs in the page. Inferred entities read world positions; getWorldPosition updates the world matrix itself, so it
 // is right before the first render too. Counts are the game's: the scenes drawn to the screen (not an environment
-// bake's room) and the whole last frame's calls (frameInfo), not three's last render call (opinion-7).
+// bake's room) and the whole last frame's calls (frameInfo), not three's last render call.
 const OBSERVE = `(() => {
   const g = window.__game, h = window.__harness, r = h.renderers[0];
   const scene = { objects: 0, meshes: 0, lights: 0, cameras: 0 }, shown = [...h.views].filter(([, v]) => v.screen).map(([s]) => s);
@@ -57,7 +57,7 @@ export function observe(game: Game): Promise<Record<string, any>> {
     delete now.harness.frame; // moves on every step; the diff is for what the game did
     const prev = previous.get(game);
     previous.set(game, { state: now, errors: game.errors.length });
-    // first lines, as interact gives them: a WGSL error's multi-line dump got the whole list cut (dev #332)
+    // first lines, as interact gives them: a WGSL error's multi-line dump got the whole list cut
     o.harness.errors = uniq(game.errors.slice(prev?.errors ?? 0).map(e => e.split("\n")[0]!.slice(0, 300)), 5, true);
     o.harness.changed = prev ? diffPairs(prev.state, now) : null;
     cap(o);

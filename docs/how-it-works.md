@@ -30,7 +30,7 @@ On a yes to the web search, the study subagent looks at how the look, the camera
 
 ## 2. The look and character sheets
 
-- **`LOOK.md`**, one screen: the palette as hexes sampled from your pictures with `reference` (never from memory), lighting, materials, shape language, camera, UI and type, sound mood, the asset style and what to avoid. Every line ends with the picture or note it came from. It ends with three to five **Checks**, each one a `look` or an `interact` can verify, which the critic and a loop's judge hold the page to.
+- **`LOOK.md`**, one screen: the palette as hexes sampled from your pictures with `reference` (never from memory), lighting, materials, shape language, camera, UI and type, sound mood, the asset style and what to avoid. Every line ends with the picture or note it came from. When your request asks for a matching art style (papercraft, 3D pixel/toon diorama, ink engineering drawing, PS1 low-poly, painterly/watercolour, Ghibli/anime or 2D lit pixel art), `LOOK.md` starts from that bundled style skill's rules and kit. It ends with three to five **Checks**, each one a `look` or an `interact` can verify, which the critic and a loop's judge hold the page to.
 - **`CHARACTERS.md`**, when there are characters, creatures, vehicles or hero props: one section each with silhouette, sizes, colours, animation and a **Source** line saying where it comes from.
 - **`refs/sheets/LOOK.png`**: your pictures cropped side by side with the sampled swatches, composed by `sheet` in Chrome. Free; nothing is sent anywhere.
 - **With your key and a yes to picture sheets**: `refs/sheets/LOOK-board.png`, a look board drawn by the image model, and one turnaround per character.
@@ -94,3 +94,7 @@ The web search uses your agent's own search tools. `publish` (preview, invite-on
 ## In other MCP clients
 
 The questions, the subagents, the critic, the slash commands and the loop's `claude -p` sessions are Claude Code features, so the full flow is Claude Code. Cursor, Codex, Gemini CLI and any other MCP client get the same 17 tools, `reference` and `sheet` included: an agent there can sample a palette, compose a free `LOOK.png`, search the library and make boards or models with your key when you ask it to, then see, play and measure the page. The method is in `AGENTS.md` and the [threejs-game skill](/skill). [Install](/install) covers both.
+
+## Guides on the same flow
+
+Each step above on a real page, client by client: [can Claude Code see the browser](/guides/claude-code-see-the-browser), [can Cursor see the browser](/guides/cursor-see-the-browser) and [can Codex use the browser](/guides/codex-use-the-browser) on a three.js canvas. For games: [Claude Code plugins for game development](/guides/claude-code-plugins-for-game-development) walks paprika-make and paprika-loop stage by stage, and [an MCP server for game development](/guides/mcp-server-for-game-development) sets paprika3d beside the Unity, Godot and Blender servers. When a model never shows up, [find out why a three.js model is not visible](/guides/threejs-model-not-visible) with look, eval and open.

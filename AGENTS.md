@@ -15,7 +15,7 @@ When the user says "use paprika3d to playtest" (or "playtest it", "look at it", 
 1. **Open:** `open` with `cwd` (the project folder) and `url: "index.html"` (the folder is served) or
    `command: "bunx vite"`. Read the `Loaded:` and `Failed to load:` lines.
 2. **Look:** `look`. Read `Never visible:`: an object of 0.07 units in a scene 8 units wide is at the wrong scale;
-   `behind the camera` or `outside the view` is a framing problem. Open the picture it saves.
+   `behind the camera` or `outside the view` is a framing problem. The picture comes in the reply.
 3. **Interact:** for each interaction the request names, `interact` (keys, mouse, touch or `__game.act` actions, frame by
    frame) and read the state before and after; a `{ wait: n }` step steps n frames (`{ wait: 60 }` is one second).
 4. **Eval:** `eval` runs JavaScript in the page with `scene`, `camera`, `renderer`, `find(name)` and
@@ -42,9 +42,10 @@ match `event.code`.
 
 ## More
 
-- The full method, its reference files (plain three.js, React Three Fiber, Rapier) and rules: `skills/threejs-game/SKILL.md`,
-  with `references/geometry.md` and `references/optimize.md` beside it. One task each: `skills/threejs-screenshot/`, `threejs-visual-regression/`,
-  `threejs-play/`, `threejs-test/`, `threejs-perf/`, `threejs-glb-audit/`, `threejs-to-unity/` and `threejs-to-unreal/`.
+- The full method and rules: `skills/threejs-game/SKILL.md`, with its starter templates (plain three.js, React Three
+  Fiber, Rapier) in `templates/` and its references (`references/geometry.md`, `references/optimize.md` and more) beside it. One task each: `skills/threejs-screenshot/`, `threejs-visual-regression/`,
+  `threejs-play/`, `threejs-test/`, `threejs-perf/`, `threejs-glb-audit/`, `threejs-to-unity/` and `threejs-to-unreal/`. A pop-up paper look:
+  `skills/papercraft/` (by Shikhar, github.com/xikhar/papercraft, MIT).
 - The `open` tool puts `geo.js` (booleans, hull, extrude, revolve, seeded scatter) and `fx.js` (sound effects, canvas
   textures, particle bursts, a first-load stage, texture coordinates, placement rules, Gerstner water, wind-swayed grass, leaf and conifer cards, an engine handoff GLB
   and its Unreal import script) in the project; `unity_export` writes the open page's scene as a Unity 6 project.

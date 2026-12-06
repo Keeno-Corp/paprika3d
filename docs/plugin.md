@@ -5,7 +5,7 @@ meta: The three.js Claude Code plugin for making games: paprika3d's 17 MCP tools
 ---
 # paprika3d, the three.js Claude Code plugin
 
-Is there a Claude Code plugin for making games with three.js? paprika3d is one: a Claude Code plugin and MCP server that lets Claude Code (and Cursor, Codex or any MCP client) run your three.js game in headless Chrome, see it, playtest it and check what it built. Install it with `/plugin marketplace add Keeno-Corp/paprika3d` then `/plugin install paprika3d@paprika3d` ([Install](/install) has every client). The stable build lists 17 tools (from 0.4.3; `unity_export` is the new one), twelve skills, two Claude Code hooks, and a few files in your project. This page lists them all; the [tools page](/tools) has each tool's full description, as the server registers it, and [How it works](/how-it-works) shows how `paprika-make` and `paprika-loop` use them.
+Is there a Claude Code plugin for making games with three.js? paprika3d is one: a Claude Code plugin and MCP server that lets Claude Code (and Cursor, Codex or any MCP client) run your three.js game in headless Chrome, see it, playtest it and check what it built. Install it with `/plugin marketplace add Keeno-Corp/paprika3d` then `/plugin install paprika3d@paprika3d` ([Install](/install) has every client). The stable build lists 17 tools, nineteen skills (nine `threejs-*`, three `paprika-*` and seven style skills), two Claude Code hooks, and a few files in your project. This page lists them all; the [tools page](/tools) has each tool's full description, as the server registers it, and [How it works](/how-it-works) shows how `paprika-make` and `paprika-loop` use them.
 
 ## The 17 tools, by stage
 
@@ -27,7 +27,7 @@ Models for the page: found, built in code, seen and checked.
 | Tool | Reach for it when | What it does |
 |---|---|---|
 | `asset_search` | The page needs a ready-made model, PBR texture or HDRI sky | Finds one by words or by a crop of a picture, with a contact sheet; `save` writes that sheet to a file under the project (`refs/assets/fox.jpg`), as the picking round does. `pick` downloads one into the project with its loading code and its credit line. Model searches are logged to `paprika3d/sourcing.json` (preview) |
-| `model_run` | A model is faster to build in code than to find | Builds it in a modelling scene kept between calls (three.js and Manifold: booleans, hull, extrude, revolve) and saves a .glb the page loads; `load` also reads .obj and .fbx, so a web download becomes a GLB. `searched` logs why a thing is built in code ("by design: terrain") to `paprika3d/sourcing.json`, which the critic and a loop's judge read. The first run that adds geometry in a project with no model search on record says so in one line (preview) |
+| `model_run` | A model is faster to build in code than to find | Builds it in a modelling scene kept between calls (three.js and Manifold: booleans, hull, extrude, revolve), takes `file` for a script to run, keeps a modelling page per project and loaded animation clips, and saves a .glb the page loads; `load` also reads .obj and .fbx, so a web download becomes a GLB. `searched` logs why a thing is built in code ("by design: terrain") to `paprika3d/sourcing.json`, which the critic and a loop's judge read. The first run that adds geometry in a project with no model search on record says so in one line (preview) |
 | `model_look` | You need to see that model true to size | Shows the modelling scene from the front, right, top and three-quarter against a grid, with each object's size, triangles, closed or open edges, volume and genus (preview) |
 | `model_audit` | The page loads .glb, .gltf or USD files | Checks each file's size, triangles, textures and compression, with a site or Shopify verdict; `shrink` rewrites a .glb or .gltf smaller |
 
@@ -36,9 +36,9 @@ Models for the page: found, built in code, seen and checked.
 | Tool | Reach for it when | What it does |
 |---|---|---|
 | `open` | A three.js, R3F or WebGL page has been written or changed | Runs the page (a file or folder, an http URL or a dev-server command) in headless Chrome on a paused, seeded clock, and reports the files that loaded and failed, dev-server errors, an unsized canvas and old or removed three.js APIs. Up to 4 pages at once; `browser: "firefox"` uses the installed Firefox (preview) |
-| `look` | You need to see what a viewer sees | Shows a screenshot and names every object on screen and every one never seen, with its size and where it is, plus the lighting, z-fighting, canvas and HTML-overlay faults. Modes: `target`, `cameras`, `sheet`, `viewports`, `scroll`, `zoom`, `sample`, `at`, `opening`, `save`, `compare` |
+| `look` | You need to see what a viewer sees | Shows a screenshot and names every object on screen and every one never seen, with its size and where it is, plus the lighting, z-fighting, canvas and HTML-overlay faults. Modes: `target`, `cameras`, `sheet`, `viewports`, `scroll`, `zoom`, `sample`, `at`, `opening`, `save`, `compare`; `file` copies the picture to a `.png` path in the project |
 | `observe` | You need the state without acting | Reads the state as JSON (`window.__game.observe()`, or the named three.js objects), with renderer counts, new console errors and what changed |
-| `eval` | You need a number the other tools do not give, or to try a change before writing it | Runs any JavaScript in the page with `scene`, `camera`, `renderer`, `find` and `stats` in scope; `save` writes what it returns to a file |
+| `eval` | You need a number the other tools do not give, or to try a change before writing it | Runs any JavaScript in the page with `scene`, `camera`, `renderer`, `find` and `stats` in scope; `import()` gets the page's own modules (`import('three')` the page's three); `save` writes text or JSON to a `.json`, `.txt`, `.md` or `.csv` path |
 
 ### Play and test
 
@@ -46,7 +46,7 @@ Models for the page: found, built in code, seen and checked.
 |---|---|---|
 | `interact` | You need to play an interaction the request names | Plays keys, mouse, touch, wheel, scroll, resize and clock steps on exact frames, and reports what changed in the state. `{ state }` and `until` steps; `trace` and `expect` options beside `steps`; `save` keeps the play as a check; `record: true` makes a real-time GIF |
 | `feel` | You need to know whether a hit, pickup or win lands on screen | Measures camera shake, scale pops, eased moves versus teleports, flashes, particles, spawns, HUD ticks and sounds after the steps |
-| `test` | After an edit that could break an earlier feature | Reruns every saved check from a fresh reload, one pass or fail line each |
+| `test` | After an edit that could break an earlier feature | Reruns every saved check from a fresh reload, reporting each check as it finishes; `only` runs the named checks |
 
 ### Measure
 
@@ -78,6 +78,7 @@ For Unreal Engine 5, `fx.js`'s `handoff` and `unrealScript`, run through `eval`,
 | `/paprika3d:paprika-loop <request> for <time>` | Starts only when you type it. Builds from the same brief, unattended until the time is up: fresh `claude -p` sessions, a builder then a read-only judge each round, a commit per round and the best tagged `paprika-loop/best`. Edit `paprika-loop/PROMPT.md` while it runs to change the request. Each round is two Claude Code sessions, billed as such; needs `claude` and `git` on PATH |
 | `paprika-publish` | Tells the agent when to publish and what to tell you |
 | `threejs-screenshot`, `threejs-visual-regression`, `threejs-play`, `threejs-test`, `threejs-perf`, `threejs-glb-audit`, `threejs-to-unity`, `threejs-to-unreal` | One task each, for an agent that searches for it: which tool sees the scene (`open`, `look`), plays it (`interact`), keeps and reruns checks (`interact` `save`, `test`), times the frame (`perf`) or checks model files (`model_audit`), with `threejs-game` for the method |
+| `papercraft`, `pixel-diorama`, `inkworks`, `psx-lowpoly`, `painterly`, `ghibli-anime`, `pixelcore` | Seven MIT-licensed art-style skills, each adapted with `window.__game` bridges and `paprika-make` look hooks: pop-up papercraft, 3D pixel/toon dioramas, ink engineering sketches, PS1 retro low-poly, Kuwahara watercolour/painterly, hand-painted Ghibli/anime worlds, and layered deferred-lit 2D pixel art |
 
 The slash commands, automatic skill loading and the hooks are Claude Code features; other agents get the same method from `AGENTS.md` and `skills/threejs-game/SKILL.md`.
 
@@ -93,8 +94,8 @@ The slash commands, automatic skill loading and the hooks are Claude Code featur
 | File | Written by | What it is |
 |---|---|---|
 | `geo.js` | `open` | Procedural geometry with Manifold built in: booleans, hull, extrude, revolve, seeded scatter |
-| `fx.js` | `open` | Sound effects made in code, canvas textures, particle bursts, a first-load stage (tone mapping, environment, shadowed light, resize), metre-scale texture coordinates, placement rules, a reference picture's camera, Gerstner water that things float on, wind-swayed grass, leaf and conifer-needle cards (WebGPU or WebGL), `post` (bloom, depth of field, ambient occlusion, motion blur, grading, vignette on WebGL or WebGPU), and `handoff` / `unrealScript` for Unreal Engine 5 |
-| `game-state.js`, `physics-worker.js` | the agent, as the skill says | Game state in typed arrays with a generated `window.__game`, rewind, and Rapier physics in a worker |
+| `fx.js`, `navmesh.js` | `open` | Sound effects made in code, canvas textures, particle bursts with colour/size/opacity curves, sprite looks, streams, presets and `trail()` (sized on WebGPU), a first-load stage (tone mapping, environment, shadowed light, resize), metre-scale texture coordinates, placement rules, a reference picture's camera, Gerstner water with opt-in ripples and `disturb()` that things float on, wind-swayed grass, leaf and conifer-needle cards (WebGPU or WebGL), `post` (bloom, depth of field, ambient occlusion, motion blur, grading, vignette, outline, SMAA/FXAA, pixelate, toon and LUT on WebGL or WebGPU), `navmesh.js` walkable mesh baking and pathfinding with navcat, and `handoff` / `unrealScript` for Unreal Engine 5 |
+| `game-state.js`, `physics-worker.js` | the agent, as the skill says | Game state in typed arrays with a generated `window.__game`, rewind, and Rapier physics in a worker (trimesh, heightfield and convex hull colliders, character controller, and hinge, weld and ball joints) |
 | `three-runtime.js` | `perf` with `optimize: true` | The switches it keeps, read from `game-runtime.json` |
 
 `geo.js` and `fx.js` are written on the first open and replaced only when the plugin's copy changes; leave them in place.

@@ -1,5 +1,5 @@
 // `asset_search`: a client of the hosted asset library (asset-cdn/api/search_api.py, reached through the Worker at
-// assets.keeno.dev): 84,249 models (CC BY or CC0, meshopt + WebP .glb; a row may also or instead carry a USD file, `usd_url`), CC0 PBR textures and HDRIs, all files on R2. A search
+// assets.keeno.dev): the models in library.ts (CC BY or CC0, meshopt + WebP .glb; a row may also or instead carry a USD file, `usd_url`), CC0 PBR textures and HDRIs, all files on R2. A search
 // answers one numbered line per hit and a contact sheet of their thumbnails, ranked by text or, with an image (a crop of a reference picture), by how alike they look; `pick` downloads one into the project with its loading code, and for a model reports the
 // choice and credits it in CREDITS.md. The API logs model searches, picks and rejections with the agent's name (sent as
 // x-agent-model) so its ranking can learn; texture and HDRI searches are not logged.
@@ -32,7 +32,7 @@ const shown = new Map<string, string[]>();
 const idOf = (h: Hit) => h.kind === "model" ? h.m.uid : h.kind === "texture" ? h.m.tid : h.m.hid;
 /** Every id a project's searches showed, any session's, with its kind and the search that showed it, in
     `<cwd>/paprika3d/asset-hits.json`: a loop's judge named ids it was shown by their first 8 characters, and the builder's
-    later session, whose server had shown nothing, got the API's 404 for them (bloom/opus-1, skull/opus-2). The row
+    later session, whose server had shown nothing, got the API's 404 for them. The row
     itself is fetched again, so a pick after a catalog repair gets the repaired one. */
 type Shown = { kind: Kind; sid?: string };
 const HITS = "asset-hits.json";
@@ -120,6 +120,20 @@ async function contactSheet(chrome: Promise<Browser>, urls: (string | undefined)
 /** One numbered line per hit, then how to pick, reject or page, and with `chrome` a contact sheet of the hits (JPEG, base64).
     Ids in q.not are reported as rejected (models only: the API logs no texture or HDRI search) and left out of a fresh
     search; q.more leaves out everything this query has shown. With `cwd`, the hits are kept in the project's asset-hits.json. */
+/** The style words the library filters models by (asset_search's `style` enum). */
+export const STYLES = ["stylized", "realistic", "low-poly", "sci-fi", "scanned", "toon", "voxel"] as const;
+
+/** The model filters a project's LOOK.md `## Assets` line sets for every search (paprika-make's sheets.md, "The Assets
+ *  line": `style: low-poly · maxTris 5000 · asked · sources: ...`): its style when the library knows the word, and its
+ *  maxTris. "a mix", or no line, sets none. */
+export function lookFilters(cwd: string): { style?: string; maxTris?: number } {
+  const file = join(cwd, "LOOK.md");
+  if (!existsSync(file)) return {};
+  const line = readFileSync(file, "utf8").match(/^## Assets[ \t]*\n([^\n]*)/m)?.[1] ?? "";
+  const style = line.match(/\bstyle:\s*([a-z-]+)/i)?.[1]?.toLowerCase(), tris = Number(line.match(/\bmaxTris:?\s*([\d,]+)/i)?.[1]?.replace(/,/g, ""));
+  return { ...style && (STYLES as readonly string[]).includes(style) ? { style } : {}, ...tris > 0 ? { maxTris: tris } : {} };
+}
+
 export async function search(q: Query, agent: string, cwd?: string, chrome?: () => Promise<Browser>): Promise<{ text: string; sheet?: string }> {
   const kind = q.kind ?? "model", not = q.not ?? [], key = `${kind}:${q.query}:${q.image ? createHash("sha1").update(q.image).digest("hex") : ""}`;
   if (!q.query && !q.image) throw new Error("query is needed: what you want, e.g. \"wooden barrel\"; or an image of it");
@@ -129,7 +143,10 @@ export async function search(q: Query, agent: string, cwd?: string, chrome?: () 
   for (const id of not) { const h = seen.get(id); if (h?.kind === "model" && h.sid) await report("/feedback", agent, { search_id: h.sid, uid: id, verdict: "rejected" }); }
   const skip = q.more ? [...new Set([...not, ...shown.get(key) ?? []])] : not;
   let hits: Hit[];
-  const filters = { type: q.type, style: q.style, max_tris: q.maxTris && Math.round(q.maxTris), animated: q.animated, rigged: q.rigged, format: q.format };
+  // a model search takes LOOK.md's Assets filters for whatever the call leaves out, and says so
+  const look = kind === "model" && cwd ? lookFilters(cwd) : {}, style = q.style ?? look.style, maxTris = q.maxTris ?? look.maxTris;
+  const fromLook = [q.style === undefined && look.style ? `style ${look.style}` : "", q.maxTris === undefined && look.maxTris ? `maxTris ${look.maxTris}` : ""].filter(Boolean);
+  const filters = { type: q.type, style, max_tris: maxTris && Math.round(maxTris), animated: q.animated, rigged: q.rigged, format: q.format };
   if (q.image) {
     const r = await (await get(`${API}/similar?${qs({ q: q.query, k: Math.min(100, 5 + skip.length), ...filters })}`,
       { method: "POST", headers: { "x-agent-model": agent, "content-type": "image/jpeg" }, body: Buffer.from(q.image, "base64") })).json() as any;
@@ -142,17 +159,18 @@ export async function search(q: Query, agent: string, cwd?: string, chrome?: () 
     hits = (r.hits as (Texture & Hdri)[]).map(m => ({ kind, m }) as Hit);
   }
   hits = hits.filter(h => !skip.includes(idOf(h))).slice(0, 5);
-  if (!hits.length) throw new Error(`No ${kind} matches ${q.query ? `"${q.query}"` : "the image"}${skip.length ? " beyond the ones shown" : ""}. Try other words or fewer filters.`);
+  const lookLine = fromLook.length ? `Filtered by LOOK.md's Assets line: ${fromLook.join(", ")} (a call's own style or maxTris replaces it).` : "";
+  if (!hits.length) throw new Error(`No ${kind} matches ${q.query ? `"${q.query}"` : "the image"}${skip.length ? " beyond the ones shown" : ""}. Try other words or fewer filters.${lookLine ? ` ${lookLine}` : ""}`);
   for (const h of hits) seen.set(idOf(h), h);
   // a cache: a project folder it cannot be written to costs only a later session's short-id pick
   try { if (cwd) writeFileSync(join(harnessDir(cwd), HITS), JSON.stringify({ ...projectHits(cwd), ...Object.fromEntries(hits.map(h => [idOf(h), { kind: h.kind, sid: h.kind === "model" ? h.sid : undefined }])) })); } catch {}
   shown.set(key, [...shown.get(key) ?? [], ...hits.map(idOf)]);
   if (cwd && kind === "model") logSourcing(cwd, s => { s.searches.push({ at: new Date().toISOString(), kind, query: q.query, image: q.image ? true : undefined, hits: hits.length }); });
   const text = [...hits.map((h, i) => `${i + 1}. ${line(h).filter(Boolean).join(" · ")}`),
-    `Pick one with { pick: "<id>" }${kind === "model" ? " (real size, or height: units tall)" : ""}, search again with not: [ids] to reject these, or add more: true for the next ones.`].join("\n");
+    `Pick one with { pick: "<id>" }${kind === "model" ? " (real size, or height: units tall)" : ""}, search again with not: [ids] to reject these, or add more: true for the next ones.`,
+    ...lookLine ? [lookLine] : []].join("\n");
   if (!chrome) return { text };
-  // in all eight 2026-10-24 scene loops the agents fetched the thumbnail URLs with curl and tiled them by hand (paprika/opus-2:
-  // 22 Bash blocks in 6 sessions), and picks made blind were removed later (skull/opus-1: 13 of 23)
+  // in all eight 2026-10-24 scene loops the agents fetched the thumbnail URLs with curl and tiled them by hand (22 Bash blocks in 6 sessions), and picks made blind were removed later (13 of 23)
   let sheet: string;
   try { sheet = await contactSheet(chrome(), hits.map(h => h.kind === "model" ? h.m.thumb_url : h.m.preview_url)); }
   catch (e) { return { text: `${text}\nNo contact sheet: ${reason(e)}` }; } // the search stands without it

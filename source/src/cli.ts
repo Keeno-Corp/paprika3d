@@ -23,7 +23,7 @@ function selfInstall() {
   if (!existsSync(join(root, "node_modules", "puppeteer-core"))) run([process.execPath, "install", "--frozen-lockfile"]);
   if (!existsSync(join(root, "runtime", "dist", "index.js"))) run([process.execPath, "runtime/build.ts"]);
   if (!existsSync(join(root, "geo", "dist", "studio.js"))) run([process.execPath, "geo/build.ts"]); // writes geo.js too
-  if (!existsSync(join(root, "fx", "dist", "fx.js"))) run([process.execPath, "fx/build.ts"]);
+  if (["fx.js", "fx.d.ts", "navmesh.js"].some(f => !existsSync(join(root, "fx", "dist", f)))) run([process.execPath, "fx/build.ts"]);
   if (!existsSync(join(root, "state", "dist", "physics-worker.js"))) run([process.execPath, "state/build.ts"]);
 }
 // the Node build (src/cli.js) is bundled with its dependencies and ships the built runtime, geo, fx and store
@@ -43,20 +43,21 @@ ${REPO ? `  contract-lint <files...>   check game contract files against the for
   bench --tasks a,b [--runs 1] [--models opus] [--conditions with,without,lean,feel,store] [--parallel 1] [--run-id ID] [--demand TEXT]
                              run the benchmark grid in /tmp/paprika3d-bench and write bench/out/results-<run-id>.md;
                              --demand adds TEXT to the plugin arms' prompt (with, lean, feel), for models that never pick the plugin up by themselves
-` : ""}  loop --minutes N (--prompt TEXT | --prompt-file PATH) [--cwd DIR] [--model ID] [--builder-turns 40] [--judge-turns 20]
+` : ""}  loop --minutes N (--prompt TEXT | --prompt-file PATH) [--cwd DIR] [--model ID] [--agent claude|agy|codex] [--builder-turns 150] [--judge-turns 20]
        [--builder-prompt FILE] [--judge-prompt FILE] [--idle-stop] [--builder-no-plugin] [--claude CMD] [--builder-claude CMD]
-                             build the request over N minutes in fresh claude -p sessions, one improvement each, judged and
+                             build the request over N minutes in fresh agent sessions, judged and
                              committed; the agents' notes land in paprika-loop/PROGRESS.md (the paprika-loop skill).
+                             --agent agy (auto-selected for gemini-* models) runs Antigravity CLI sessions instead of Claude Code.
                              The request is kept as paprika-loop/PROMPT.md: edited while the loop runs, the running session
-                             gets the changed lines at its next tool call and later sessions start from the new text.
+                             gets the changed lines at its next tool call, or rereads the brief between improvements in Codex.
+                             Codex sessions use the wall-clock budget in place of turn caps and Claude command overrides.
                              --builder-prompt and --judge-prompt replace skills/paprika-loop/builder.md and judge.md
                              (builder-scene.md and judge-scene.md rebuild the scene in the pictures in refs/); --idle-stop
                              stops after two sessions in a row that change nothing; by default the loop runs to its time
                              limit; --builder-no-plugin runs the builder without paprika3d (the judge keeps it), the no-plugin arm of an A/B; --claude runs each session through
                              a command ("bun bench/pool.ts claude --" for the bench account pool), and --builder-claude the builder's sessions
-                             alone (a sandboxed one, the judge outside it). With
-                             CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=30 in the environment a session compacts at 30% of its
-                             window, for --builder-turns above 40.
+                             alone (a sandboxed one, the judge outside it). A session over 40 turns compacts at 30%
+                             of its window (CLAUDE_AUTOCOMPACT_PCT_OVERRIDE, unless set).
 `;
 
 const [cmd, ...args] = process.argv.slice(2);
@@ -76,7 +77,7 @@ switch (REPO || !["contract-lint", "bench"].includes(cmd!) ? cmd : undefined) {
       // the opt-in "Tested with paprika3d" footer (src/tested-with.ts), loaded only when the switch is set
       const footer = process.env.PAPRIKA3D_TESTED_WITH ? (await import("./tested-with.ts")).testedWith(process.env, json) : "";
       const print = (r: CheckReply) => console.log(json ? JSON.stringify({ passed: r.passed, failed: r.failed, changed: r.changed, text: r.text }) : r.text + (r.drew ? `\n${r.drew}` : "") + footer);
-      // nothing saved to rerun: say so, with no Chrome opened (the contract the plugin never lists is asked for only in its arm, dev #359)
+      // nothing saved to rerun: say so, with no Chrome opened (the contract the plugin never lists is asked for only in its arm)
       if (process.env.PAPRIKA3D_LOOP !== "contract" && !existsSync(join(dir, "game-tests.json")) && !existsSync(join(dir, "game-contract.json"))) {
         print({ passed: 0, failed: 0, changed: false, text: `No saved checks in ${dir}: no game-tests.json to rerun. \`interact\` with \`expect\` and \`save\` keeps a play as a check that this reruns.` });
         process.exit(0);
@@ -124,10 +125,17 @@ switch (REPO || !["contract-lint", "bench"].includes(cmd!) ? cmd : undefined) {
   case "loop": {
     const file = value("--prompt-file"), prompt = value("--prompt") ?? (file ? readFileSync(file, "utf8") : undefined), minutes = Number(value("--minutes"));
     if (!prompt || !(minutes > 0)) { console.error(USAGE); process.exit(1); }
+    const agent = value("--agent");
+    if (agent !== undefined && agent !== "claude" && agent !== "agy" && agent !== "codex") {
+      console.error(`paprika3d loop: --agent must be claude, agy or codex, not ${agent}`); process.exit(1);
+    }
+    if (agent === "codex" && ["--builder-turns", "--judge-turns", "--claude", "--builder-claude"].some(name => flag(name))) {
+      console.error("paprika3d loop: turn caps and Claude command overrides are unavailable with --agent codex"); process.exit(1);
+    }
     const { loop } = await import("./loop.ts");
     const path = (name: string) => { const v = value(name); return v ? resolve(v) : undefined; };
     // a flag left out is a key left out: loop() spreads these over its defaults, and an undefined value would replace one
-    const opts: LoopOptions = { cwd: resolve(value("--cwd") ?? "."), prompt, minutes, model: value("--model"), builderTurns: Number(value("--builder-turns") ?? 40), judgeTurns: Number(value("--judge-turns") ?? 20),
+    const opts: LoopOptions = { cwd: resolve(value("--cwd") ?? "."), prompt, minutes, model: value("--model"), agent, builderTurns: Number(value("--builder-turns") ?? 150), judgeTurns: Number(value("--judge-turns") ?? 20),
       builderPrompt: path("--builder-prompt"), judgePrompt: path("--judge-prompt"), idleStop: flag("--idle-stop") || undefined, builderPlugin: !flag("--builder-no-plugin"), claude: value("--claude"), builderClaude: value("--builder-claude") };
     for (const k of Object.keys(opts) as (keyof LoopOptions)[]) if (opts[k] === undefined) delete opts[k];
     const r = await loop(opts);

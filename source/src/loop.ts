@@ -1,8 +1,8 @@
 // paprika-loop: builds a request over a set time in fresh `claude -p` sessions, as many improvements as fit in each, a read-only judge
 // session after each, and a git commit per iteration. A fresh session per iteration is what resets the context: nothing
-// in a session can clear it and no hook sees how full it is (.planning/grounding/2026-10-19-paprika-make-and-paprika-loop.md),
-// so a turn cap ends each session well before its window fills, and loop.json keeps each session's tokens so the cap can
-// be tuned. The judge exists because a builder grading its own work scores it high and repeats itself: the judge's Next
+// in a session can clear it and no hook sees how full it is,
+// so a turn cap ends each session (150 turns for a builder, compacting at 30% of its window past 40), and loop.json keeps
+// each session's tokens so the cap can be tuned. The judge exists because a builder grading its own work scores it high and repeats itself: the judge's Next
 // list is the next builder's task, and its score picks the best commit (tag paprika-loop/best). Everything the loop
 // writes goes under <cwd>/paprika-loop/, which the fingerprint skips: PROMPT.md, PROGRESS.md (the agents' notes, one
 // section per session), LATEST.md (its last builder and judge sections, the handoff each session reads), judge-<n>.md,
@@ -11,40 +11,59 @@
 // person owns PROMPT.md and may change it at any time, and a page that meets it is where going beyond it starts.
 // Node APIs only: the published builds run this on Node.
 import { spawn, spawnSync } from "node:child_process";
-import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, unwatchFile, watchFile, writeFileSync } from "node:fs";
+import { cpSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, unwatchFile, watchFile, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { join, sep } from "node:path";
+import { basename, join, sep } from "node:path";
+
+export type AgentKind = "claude" | "agy" | "codex";
 
 const PLUGIN_TOOL = "mcp__plugin_paprika3d_paprika__";
 const ALLOWED = `Bash,Edit,Write,Read,Glob,Grep,${PLUGIN_TOOL}*`;
 // an unattended session never publishes: nobody asked, and `publish` puts the project on a public link
 const NO_PUBLISH = `${PLUGIN_TOOL}publish`;
 const JUDGE_DISALLOWED = `Edit,Write,NotebookEdit,Bash,${NO_PUBLISH}`; // the judge changes nothing: the driver appends its reply to PROGRESS.md
+const AGY_JUDGE_BLOCK = "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|sed_file|notebook_edit|run_command";
 // the installed builds' names; --settings switches them off for a builder without the plugin
 const NO_PLUGIN = { enabledPlugins: { "paprika3d@paprika3d": false, "paprika3d@paprika3d-dev": false } };
+const AGY_NO_PLUGIN = JSON.stringify({ plugins: { paprika3d: { enabled: false } } });
 const GRACE_MS = 5 * 60_000; // a session still running this long past the deadline is stopped
 const EXIT_MS = 10_000; // a session still running this long after its result line is stopped: a background server it started kept one alive 75 minutes (#143)
+const CODEX_VERDICT_MS = 20_000;
+const CODEX_MIN_BUILD_MS = 30_000;
 
 export interface LoopOptions {
   cwd: string; prompt: string; minutes: number; model?: string;
-  /** Turn caps per session: the builder's (40) ends it before its context fills; the judge's (20) is a look, a play and a verdict (the first dry run's judges took 11 to 15 turns). */
+  /** Which CLI runs each session: "claude" (default), "codex" or "agy" (Antigravity CLI, auto-selected for gemini-* models or an agy binary). */
+  agent?: AgentKind;
+  codex?: string;
+  /** Turn caps per session: the builder's (150, as the 2026-10-24 scene loops ran; past 40 turns it compacts at 30% of its window); the judge's (20) is a look, a play and a verdict (the first dry run's judges took 11 to 15 turns). */
   builderTurns?: number; judgeTurns?: number;
-  /** No session starts with fewer minutes left than this (5). */
+  /** No session after the first starts with fewer minutes left than this: 15 for builders over 40 turns, else 5. A
+   *  150-turn builder started with 5 minutes left committed nothing (2026-10-24 scene loops). */
   minIterationMinutes?: number;
-  /** The `claude` to run (`claude` on PATH), or a command line that takes claude's own arguments after its last word
+  /** The CLI command to run (`claude` or `agy` on PATH), or a command line that takes its arguments after its last word
       (`bun bench/pool.ts claude --` runs each session on the bench account pool, rerun on the next account at a limit),
       and the plugin folder to load for a session; by default this plugin's root when it is a clone, and nothing when it
       is an installed plugin, which every session loads by itself. */
   claude?: string; pluginDir?: string;
   /** false runs the builder with no paprika3d at all (no --plugin-dir, the installed plugin switched off), the judge still with it: the no-plugin arm of an A/B (true). */
   builderPlugin?: boolean;
-  /** The `claude` for builder sessions only (`claude` by default): a wrapper that seals the builder in a sandbox, the judge left outside it. */
+  /** The CLI command for builder sessions only (`claude` / `agy` by default): a wrapper that seals the builder in a sandbox, the judge left outside it. */
   builderClaude?: string;
-  /** The sessions' `--append-system-prompt-file` files: by default `builder.md` and `judge.md` in skills/paprika-loop/,
+  /** The sessions' system prompt files: by default `builder.md` and `judge.md` in skills/paprika-loop/,
       or another pair for another kind of build (`builder-scene.md` and `judge-scene.md` rebuild a room from photos). */
   builderPrompt?: string; judgePrompt?: string;
   /** Stop after two sessions in a row that change nothing (false: the loop runs until the time is up). */
   idleStop?: boolean;
+}
+
+/** Picks the CLI dialect: explicit `agent`, else `agy` when the model is Gemini or the command invokes `agy`, else `claude`. */
+export function resolveAgent(o: Pick<LoopOptions, "agent" | "model" | "claude">): AgentKind {
+  if (o.agent) return o.agent;
+  const bin = o.claude?.trim().split(/\s+/)[0];
+  if (bin && /^agy(?:\.|$)/i.test(basename(bin)) || bin === "agy") return "agy";
+  if (o.model && /^gemini/i.test(o.model)) return "agy";
+  return "claude";
 }
 export interface Iteration { n: number; turns: number; tokens: number; costUsd: number; minutes: number; commit: string | null; score: number | null; judgeTurns: number; judgeTokens: number }
 /** `best.brief` keys the brief its judge scored against (`briefKey`): a score for another brief does not compare (#128, #147). */
@@ -58,7 +77,7 @@ const ROOT = join(import.meta.dirname, "..");
 // no revision pending a success, not a hook error.
 const HOOK = existsSync(join(ROOT, "hooks", "revision.js")) ? `node '${join(ROOT, "hooks", "revision.js")}'` : `bun run '${join(ROOT, "hooks", "revision.ts")}'`;
 const SETTINGS = (plugin: boolean) => JSON.stringify({ ...plugin ? {} : NO_PLUGIN, hooks: { PostToolUse: [{ hooks: [{ type: "command", command: `test -f "\${CLAUDE_PROJECT_DIR:-.}/paprika-loop/.revision" && exec ${HOOK} || true`, timeout: 5 }] }] } });
-const BUILDER_PROMPT = (n: number, left: number, first: boolean, changed: boolean, flat = "") => `This is session ${n} of a loop that builds the request in paprika-loop/PROMPT.md; about ${left} minutes of the loop are left, and this session does as many of the improvements as fit in it. First read paprika-loop/LATEST.md (the last builder's section and the last judge's verdict; PROGRESS.md holds every session's, for history) and run \`git log --oneline -5\`. ${first
+const BUILDER_PROMPT = (n: number, left: number, first: boolean, changed: boolean, flat = "", ends = "") => `This is session ${n} of a loop that builds the request in paprika-loop/PROMPT.md; about ${left} minutes of the loop are left${ends ? ` (it ends at ${ends} UTC)` : ""}, and this session does as many of the improvements as fit in it. First read paprika-loop/LATEST.md (the last builder's section and the last judge's verdict; PROGRESS.md holds every session's, for history) and run \`git log --oneline -5\`. ${first
   ? "Nothing is built yet: write the page whole and as impressive as you can make it from the request, risks welcome, then run and polish it with the tools."
   : "The latest \"Judge\" section's Next list is the judge's three next improvements; the tools show what each change did."}${changed
   ? " paprika-loop/PROMPT.md changed since the last session: LATEST.md shows the changed lines, and the Judge's Next list was written before them." : ""}${flat} Then append a section \`## Iteration ${n}\` to paprika-loop/PROGRESS.md with four short parts: Did, Saw (the look's numbers and fault lines), Next, Open. Write it while you still have room, then stop: no summary.`;
@@ -71,7 +90,7 @@ const EMPTY_TREE = (cwd: string) => spawnSync("git", ["hash-object", "-t", "tree
 // The handoff a session reads: PROGRESS.md reached 333-401 KB in the 24-hour scene loops, past Read's 256 KB limit (78 failed
 // Reads), so after every session the driver cuts LATEST.md from it: the last builder's section, the last judge's, and the
 // request-changed note until a judge follows it. A section ends at the next heading the loop writes, not at any heading, so
-// a session's own sub-headings stay in it (a judge put its own `### Judge 19` inside its verdict in lighthouse/opus-1).
+// a session's own sub-headings stay in it (a judge put its own `### Judge 19` inside its verdict in a scene loop).
 function latestOf(progress: string) {
   const sections = progress.split(/^(?=## Iteration \d|### Judge \d|## The request changed)/m), last = (head: string) => sections.findLastIndex(s => s.startsWith(head));
   const builder = last("## Iteration"), judge = last("### Judge"), note = last("## The request changed");
@@ -88,42 +107,181 @@ function diffLines(was: string, now: string) {
 }
 const briefKey = (s: string) => createHash("sha1").update(lines(s).join("\n")).digest("hex").slice(0, 12);
 
-const sum = (usage: Record<string, any> = {}) => Object.values(usage).reduce((n: number, u: any) => n + (u.inputTokens ?? 0) + (u.outputTokens ?? 0) + (u.cacheReadInputTokens ?? 0) + (u.cacheCreationInputTokens ?? 0), 0);
+/** A session prompt with its turn cap filled in: `{{turns}}` the cap, `{{early}}` two fifths of it (the page written by then),
+ *  `{{write}}` seven tenths (a judge's verdict started by then). A prompt that named a fixed cap went stale when the cap
+ *  changed: the scene prompts told builders capped at 40 turns they had 150. */
+export function fillPrompt(text: string, turns: number): string {
+  const at = (f: number) => String(Math.max(1, Math.round(turns * f)));
+  return text.replaceAll("{{turns}}", String(turns)).replaceAll("{{early}}", at(0.4)).replaceAll("{{write}}", at(0.7));
+}
 
-/** One `claude -p` session, or with `resume` more of a saved one: its stream goes to `file`, its last reply text, totals and session id come back; `ok` is false when it ended with no result line,
+/** Whether the person let the loop's builders search the web: a yes to the brief's web question (`Web study: yes` in its
+ *  Sheets log) or `web` among the sources of LOOK.md's Assets line. Nothing else turns it on: the loop has no person to ask. */
+export function webGranted(brief: string, look = ""): boolean {
+  if (/\bWeb study:\s*yes\b/i.test(brief)) return true;
+  const assets = look.match(/^## Assets[ \t]*\n([^\n]*)/m)?.[1] ?? "";
+  return /\bsources:[^\n]*\bweb\b/i.test(assets);
+}
+
+const sum = (usage: Record<string, any> = {}) => Object.values(usage).reduce((n: number, u: any) => n + (u.inputTokens ?? 0) + (u.outputTokens ?? 0) + (u.cacheReadInputTokens ?? 0) + (u.cacheCreationInputTokens ?? 0), 0);
+const sumAgy = (u: any) => !u ? 0 : (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.thinking_tokens ?? 0) + (u.cache_read_tokens ?? 0);
+
+/** Stages a real (non-symlinked) Antigravity plugin shim for `pluginDir` under `dest`: copies manifest & skills and points
+    mcp_config.json and hooks.json at `pluginDir` directly (Antigravity's plugin scanner skips symlinked plugin dirs). */
+function stageAgyPlugin(pluginDir: string, dest: string) {
+  mkdirSync(join(dest, ".antigravity-plugin"), { recursive: true });
+  const manifestSrc = existsSync(join(pluginDir, ".antigravity-plugin", "plugin.json"))
+    ? join(pluginDir, ".antigravity-plugin", "plugin.json")
+    : join(pluginDir, "plugin.json");
+  if (existsSync(manifestSrc)) cpSync(manifestSrc, join(dest, ".antigravity-plugin", "plugin.json"));
+  else writeFileSync(join(dest, ".antigravity-plugin", "plugin.json"), JSON.stringify({ name: "paprika3d", version: "0.0.0" }, null, 2) + "\n");
+  if (existsSync(join(pluginDir, "skills"))) cpSync(join(pluginDir, "skills"), join(dest, "skills"), { recursive: true });
+  const mcpSrc = join(pluginDir, "mcp_config.json");
+  if (existsSync(mcpSrc)) {
+    writeFileSync(join(dest, "mcp_config.json"), readFileSync(mcpSrc, "utf8").replaceAll("${PLUGIN_ROOT}", pluginDir));
+  } else {
+    const cli = existsSync(join(pluginDir, "src", "cli.js"))
+      ? { command: "node", args: [join(pluginDir, "hooks", "start.js"), join(pluginDir, "src", "cli.js"), "serve"] }
+      : { command: "bun", args: ["run", join(pluginDir, "src", "cli.ts"), "serve"] };
+    writeFileSync(join(dest, "mcp_config.json"), JSON.stringify({ mcpServers: { paprika: cli } }, null, 2) + "\n");
+  }
+  const hooksSrc = join(pluginDir, "hooks.json");
+  if (existsSync(hooksSrc)) writeFileSync(join(dest, "hooks.json"), readFileSync(hooksSrc, "utf8").replaceAll("./hooks/", `${pluginDir}/hooks/`));
+}
+
+/** Stages temporary Antigravity workspace hooks (brief revision delivery + publish/judge write guards) and optional plugin
+    shim for one `agy` session, returning a cleanup callback run before `git add -A`. */
+function stageAgySession(cwd: string, plugin: boolean, pluginDir: string | undefined, judge: boolean) {
+  const agentsDir = join(cwd, ".agents"), pluginsDir = join(agentsDir, "plugins");
+  const hadAgents = existsSync(agentsDir), hadPlugins = existsSync(pluginsDir);
+  const hookDir = join(pluginsDir, "paprika-loop-hooks"), stagedPlugin = join(pluginsDir, "paprika3d");
+  mkdirSync(hookDir, { recursive: true });
+  let addedPlugin = false;
+  if (plugin && pluginDir && !existsSync(stagedPlugin)) { stageAgyPlugin(pluginDir, stagedPlugin); addedPlugin = true; }
+  const noPublish = `node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8"));const t=d?.toolCall?.args?.ToolName;console.log(JSON.stringify(t==="publish"?{decision:"deny",reason:"unattended loop sessions never publish"}:{decision:"allow"}))'`;
+  const preToolUse: object[] = [{ matcher: "call_mcp_tool", hooks: [{ type: "command", command: noPublish, timeout: 5 }] }];
+  if (judge) preToolUse.push({ matcher: AGY_JUDGE_BLOCK, hooks: [{ type: "command", command: `printf '{"decision":"deny","reason":"judge sessions are read-only"}'`, timeout: 5 }] });
+  writeFileSync(join(hookDir, "plugin.json"), JSON.stringify({ name: "paprika-loop-hooks", version: "0.0.1" }, null, 2) + "\n");
+  writeFileSync(join(hookDir, "hooks.json"), JSON.stringify({
+    "paprika-loop": {
+      PreInvocation: [{ type: "command", command: `test -f '${join(cwd, "paprika-loop", ".revision")}' && exec ${HOOK} || echo '{}'`, timeout: 5 }],
+      PreToolUse: preToolUse,
+    },
+  }, null, 2) + "\n");
+  return () => {
+    rmSync(hookDir, { recursive: true, force: true });
+    if (addedPlugin) rmSync(stagedPlugin, { recursive: true, force: true });
+    if (!hadPlugins && existsSync(pluginsDir) && !readdirSync(pluginsDir).length) rmSync(pluginsDir, { recursive: true, force: true });
+    if (!hadAgents && existsSync(agentsDir) && !readdirSync(agentsDir).length) rmSync(agentsDir, { recursive: true, force: true });
+  };
+}
+
+/** One `claude -p` or `agy -p` session, or with `resume` more of a saved one: its stream goes to `file`, its last reply text, totals and session id come back; `ok` is false when it ended with no result line,
     and `limit` is the result's text when the API refused it for a usage or rate limit (429), which every later session would hit too (#144).
     `scored` is the last reply that ended on a SCORE line: a hook's reminder made judges reply once more after their verdict ("My verdict above stands"), which as `text` lost the score. */
-function session(o: Required<Pick<LoopOptions, "cwd" | "claude">> & Pick<LoopOptions, "model" | "pluginDir" | "builderPlugin" | "builderClaude">, prompt: string, systemFile: string, turns: number, file: string, judge: boolean, killAt: number, resume?: string) {
-  const plugin = judge || o.builderPlugin !== false, claude = !judge && o.builderClaude || o.claude;
-  const args = ["-p", prompt, "--output-format", "stream-json", "--verbose", "--max-turns", String(turns), "--permission-mode", "acceptEdits", "--allowedTools", ALLOWED,
-    "--append-system-prompt-file", systemFile, "--disallowedTools", judge ? JUDGE_DISALLOWED : NO_PUBLISH, ...o.model ? ["--model", o.model] : [], "--settings", SETTINGS(plugin), ...plugin && o.pluginDir ? ["--plugin-dir", o.pluginDir] : [], ...resume ? ["--resume", resume] : []];
+function session(o: Required<Pick<LoopOptions, "cwd" | "claude" | "agent">> & Pick<LoopOptions, "codex" | "model" | "pluginDir" | "builderPlugin" | "builderClaude">, prompt: string, systemFile: string, turns: number, file: string, judge: boolean, killAt: number, resume?: string) {
+  const plugin = judge || o.builderPlugin !== false, cmd = !judge && o.builderClaude || o.claude;
+  const codex = o.agent === "codex";
+  const agy = o.agent === "agy";
+  // read fresh each session: the person may change PROMPT.md or LOOK.md while the loop runs
+  const read = (f: string) => existsSync(f) ? readFileSync(f, "utf8") : "";
+  const web = !judge && webGranted(read(join(o.cwd, "paprika-loop", "PROMPT.md")), read(join(o.cwd, "LOOK.md")));
+  const system = read(systemFile), filled = fillPrompt(system, turns);
+  if (filled !== system) { systemFile = join(o.cwd, "paprika-loop", `.system-${judge ? "judge" : "builder"}.md`); writeFileSync(systemFile, filled); }
+  const cleanup = agy ? stageAgySession(o.cwd, plugin, o.pluginDir, judge) : () => {};
+  const agyPrompt = agy && !resume ? `${readFileSync(systemFile, "utf8").trim()}\n\n${judge ? "You are a read-only judge: do not edit files, run shell commands, or call publish.\n\n" : "Do not call publish.\n\n"}${prompt}` : prompt;
+  const timeoutS = Math.max(30, Math.round((killAt - Date.now()) / 1000));
+  const bundled = existsSync(join(ROOT, "src", "cli.js"));
+  const serverArgs = bundled ? [join(ROOT, "src", "cli.js"), "serve"] : ["run", join(ROOT, "src", "cli.ts"), "serve"];
+  const args = codex ? [
+    "exec", ...resume ? ["resume"] : [], "--json", "--ignore-user-config",
+    "-c", 'approval_policy="never"', ...web ? [] : ["-c", 'web_search="disabled"'], "-c", `sandbox_mode="${judge ? "read-only" : "workspace-write"}"`,
+    ...plugin ? [
+      "-c", `mcp_servers.paprika={command="${bundled ? "node" : "bun"}",args=${JSON.stringify(serverArgs)},env_vars=["PAPRIKA3D_CHROME","PAPRIKA3D_FIREFOX","PAPRIKA3D_IMAGE_PROVIDER","PAPRIKA3D_IMAGE_KEY"],tool_timeout_sec=180,default_tools_approval_mode="approve",disabled_tools=["publish","send_feedback"]}`,
+    ] : ["-c", "mcp_servers.paprika.enabled=false"],
+    ...o.model ? ["--model", o.model] : [], ...resume ? [resume] : [],
+    `${filled}\n\n${prompt}\n\nThis session ends at ${new Date(killAt).toISOString().slice(11, 19)} UTC. ${resume ? "Write the verdict immediately using the evidence you already collected." : judge ? "Prioritize checks needed to score the brief, and finish the verdict before the cutoff." : "Wrap up edits and write the handoff before the cutoff."} Pass the project's absolute path as cwd to paprika tools. Re-read paprika-loop/PROMPT.md before each new improvement or before scoring, since the user may edit it during this session. Do not publish or submit feedback.`,
+  ] : agy
+    ? ["-p", agyPrompt, "--output-format", "stream-json", "--dangerously-skip-permissions", "--print-timeout", `${timeoutS}s`,
+      ...o.model ? ["--model", o.model] : [], ...!plugin ? ["--settings", AGY_NO_PLUGIN] : [], ...resume ? ["--resume", resume] : []]
+    : ["-p", prompt, "--output-format", "stream-json", "--verbose", "--max-turns", String(turns), "--permission-mode", "acceptEdits", "--allowedTools", web ? `${ALLOWED},WebSearch,WebFetch` : ALLOWED,
+      "--append-system-prompt-file", systemFile, "--disallowedTools", judge ? JUDGE_DISALLOWED : NO_PUBLISH, ...o.model ? ["--model", o.model] : [], "--settings", SETTINGS(plugin), ...plugin && o.pluginDir ? ["--plugin-dir", o.pluginDir] : [], ...resume ? ["--resume", resume] : []];
   const { CLAUDECODE, CLAUDE_CODE_ENTRYPOINT, ...env } = process.env; // the skill starts the loop from inside a session
+  // a session past 40 turns outgrows its window unless it compacts early; the scene loops ran 150-turn builders at 30% (913
+  // compactions), and the person's own setting wins
+  if (turns > 40 && !env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE) env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE = "30";
   return new Promise<{ ok: boolean; text: string; scored: string | null; turns: number; tokens: number; costUsd: number; limit: string | null; sessionId?: string }>(resolve => {
-    const [bin, ...pre] = claude.split(" ").filter(Boolean) as [string, ...string[]];
+    const [bin, ...pre] = (codex ? [o.codex ?? "codex"] : cmd.split(" ").filter(Boolean)) as [string, ...string[]];
     const proc = spawn(bin, [...pre, ...args], { cwd: o.cwd, env, stdio: ["ignore", "pipe", "pipe"] }), out = createWriteStream(file);
     let buf = "", text = "", scored: string | null = null, result: any = null, err = "", done = false, exit: ReturnType<typeof setTimeout> | undefined, sessionId: string | undefined;
+    let codexLimit: string | null = null, codexTurns = 0, codexTokens = 0;
+    const agyText = new Map<number, string>(), agyResponses = new Set<number>();
+    const noteText = (t: string) => {
+      if (t) text = t;
+      if (t && VERDICT_END.test(t.trimEnd().split("\n").at(-1)!)) scored = t; // a SCORE line quoted above the verdict's end is not one
+    };
     const line = (l: string) => {
       let msg: any; try { msg = JSON.parse(l); } catch { return; }
+      if (codex) {
+        if (msg?.type === "thread.started") sessionId = msg.thread_id;
+        if (msg?.type === "item.completed" && msg.item?.type === "agent_message") {
+          msg = { type: "assistant", message: { content: [{ type: "text", text: msg.item.text }] } };
+        } else if (msg?.type === "turn.completed") {
+          codexLimit = null;
+          codexTurns++;
+          codexTokens += (msg.usage?.input_tokens ?? 0) + (msg.usage?.output_tokens ?? 0);
+          msg = { type: "result", num_turns: codexTurns };
+        } else if (msg?.type === "turn.failed" || msg?.type === "error") {
+          const message = msg.error?.message ?? msg.message ?? "";
+          if (/usage limit|rate limit|\b429\b/i.test(message)) codexLimit = message;
+          if (msg.type === "turn.failed") msg = { type: "result", num_turns: codexTurns + 1, is_error: true };
+        }
+      } else if (agy || msg?.event) {
+        if (msg?.event === "init") sessionId ??= msg.conversation_id;
+        if (msg?.event === "step_update" && msg.step_update?.step_type === "agent_response") {
+          const idx = Number(msg.step_update.step_index ?? 0);
+          if (typeof msg.step_update.text_delta === "string") agyText.set(idx, (agyText.get(idx) ?? "") + msg.step_update.text_delta);
+          if (msg.step_update.state === "DONE") {
+            agyResponses.add(idx);
+            const t = (agyText.get(idx) ?? "").trim();
+            if (t) noteText(t);
+            if (agyResponses.size > turns) proc.kill("SIGTERM");
+          }
+        }
+        if (msg?.event === "result" && msg.result) {
+          result = msg.result;
+          sessionId ??= msg.result.conversation_id;
+          if (typeof msg.result.response === "string" && msg.result.response.trim()) noteText(msg.result.response);
+          exit ??= setTimeout(() => proc.kill("SIGTERM"), EXIT_MS);
+        }
+        return;
+      }
       if (msg?.type === "system" && msg.subtype === "init") sessionId ??= msg.session_id;
       // the CLI's own limit message arrives as an assistant turn with `error` set: not the agent's reply
       if (msg?.type === "assistant" && !msg.parent_tool_use_id && !msg.error) {
         const t = (msg.message?.content ?? []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("\n");
-        if (t) text = t;
-        if (t && VERDICT_END.test(t.trimEnd().split("\n").at(-1)!)) scored = t; // a SCORE line quoted above the verdict's end is not one
+        noteText(t);
       }
       if (msg?.type === "result") { result = msg; exit ??= setTimeout(() => proc.kill("SIGTERM"), EXIT_MS); }
     };
-    proc.stdout.on("data", (d: Buffer) => { if (done) return; out.write(d); buf += d.toString(); const parts = buf.split("\n"); buf = parts.pop()!; parts.forEach(line); });
+    proc.stdout.setEncoding("utf8").on("data", (chunk: string) => { if (done) return; out.write(chunk); buf += chunk; const parts = buf.split("\n"); buf = parts.pop()!; parts.forEach(line); });
     proc.stderr.on("data", (d: Buffer) => { err += d.toString(); });
     const timer = setTimeout(() => proc.kill("SIGTERM"), Math.max(killAt - Date.now(), 1000));
     const finish = () => {
-      if (done) return; done = true; clearTimeout(timer); clearTimeout(exit); if (buf) line(buf); out.end();
-      if (!result && err.trim()) console.error(`paprika-loop: ${err.trim().split("\n").at(-1)}`);
-      resolve({ ok: !!result, text, scored, turns: result?.num_turns ?? 0, tokens: sum(result?.modelUsage), costUsd: result?.total_cost_usd ?? 0,
-        limit: result?.is_error && result.api_error_status === 429 ? String(result.result || "usage limit") : null, sessionId });
+      if (done) return; done = true; clearTimeout(timer); clearTimeout(exit); if (buf) line(buf); out.end(); cleanup();
+      if ((!result || codex && result.is_error) && err.trim()) console.error(`paprika-loop: ${err.trim().split("\n").at(-1)}`);
+      if (agy) {
+        const errMsg = String(result?.error ?? (result?.status === "ERROR" ? result?.response : "") ?? "");
+        const limit = result?.status === "ERROR" && /429|quota|rate.?limit|resource.?exhausted/i.test(errMsg) ? (errMsg || "usage limit") : null;
+        resolve({ ok: !!result, text, scored, turns: agyResponses.size || result?.num_turns || 0, tokens: sumAgy(result?.usage), costUsd: 0, limit, sessionId });
+        return;
+      }
+      resolve({ ok: !!result && (!codex || !result.is_error), text, scored, turns: result?.num_turns ?? 0, tokens: codex ? codexTokens : sum(result?.modelUsage), costUsd: result?.total_cost_usd ?? 0,
+        limit: codex ? codexLimit : result?.is_error && result.api_error_status === 429 ? String(result.result || "usage limit") : null, sessionId });
     };
     // a child left running (the background server) can hold stdout open past the exit, so the result line is enough
     proc.on("exit", () => { if (result) finish(); });
+    proc.on("error", error => { err += error.message; finish(); });
     proc.on("close", finish);
   });
 }
@@ -133,14 +291,18 @@ const writeJson = (file: string, data: unknown) => { writeFileSync(`${file}.tmp`
 
 /** Runs the loop until the time is up (or two sessions in a row crash, or one hits a usage limit, or with idleStop two in a row change nothing) and returns what it made. */
 export async function loop(opts: LoopOptions): Promise<LoopResult> {
-  const o = { builderTurns: 40, judgeTurns: 20, minIterationMinutes: 5, claude: "claude", idleStop: false, builderPrompt: join(ROOT, "skills", "paprika-loop", "builder.md"), judgePrompt: join(ROOT, "skills", "paprika-loop", "judge.md"),
+  const agent = resolveAgent(opts);
+  const o = { builderTurns: 150, judgeTurns: 20, claude: agent === "agy" ? "agy" : "claude", agent, idleStop: false, builderPrompt: join(ROOT, "skills", "paprika-loop", "builder.md"), judgePrompt: join(ROOT, "skills", "paprika-loop", "judge.md"),
     pluginDir: ROOT.includes(`${sep}plugins${sep}cache${sep}`) ? undefined : ROOT, ...opts };
+  const minIteration = o.minIterationMinutes ?? (agent === "codex" ? 1 : o.builderTurns > 40 ? 15 : 5);
   const dir = join(o.cwd, "paprika-loop"), progress = join(dir, "PROGRESS.md"), status = join(dir, "loop.json"), promptFile = join(dir, "PROMPT.md");
   const handoff = () => writeFileSync(join(dir, "LATEST.md"), latestOf(readFileSync(progress, "utf8")));
   const brief = () => existsSync(promptFile) ? readFileSync(promptFile, "utf8") : ""; // the person's file: deleted, every line is gone
   mkdirSync(dir, { recursive: true });
   const ignore = join(dir, ".gitignore"), ignored = existsSync(ignore) ? readFileSync(ignore, "utf8") : "*.jsonl\n";
-  if (!/^\.revision\*$/m.test(ignored)) writeFileSync(ignore, ignored.trimEnd() + "\n.revision*\n"); // the hook's taken copy too, should it die holding one
+  // .revision*: the hook's taken copy too, should it die holding one; .system-*: the session prompts with their caps filled in
+  const more = [".revision*", ".system-*"].filter(l => !new RegExp(`^${l.replace(/[.*]/g, c => c === "*" ? "\\*" : "\\.")}$`, "m").test(ignored));
+  if (more.length) writeFileSync(ignore, `${ignored.trimEnd()}\n${more.join("\n")}\n`);
   // a second run in the folder goes on from the last one's loop.json (#147): numbers follow on, so no stream or judge file is overwritten
   // and its first builder is not told nothing is built
   const before: { iterations?: Iteration[]; best?: LoopResult["best"]; brief?: string } = existsSync(status) ? JSON.parse(readFileSync(status, "utf8")) : {};
@@ -167,13 +329,24 @@ export async function loop(opts: LoopOptions): Promise<LoopResult> {
   }).unref(); // a loop that throws must not be kept alive by its watcher
   if (spawnSync("git", ["rev-parse", "--is-inside-work-tree"], { cwd: o.cwd, stdio: "ignore" }).status !== 0) git(o.cwd, "init", "-q");
   const start = Date.now(), deadline = start + o.minutes * 60_000;
+  let codexJudgeReserve = 90_000;
+  const sessionDeadline = (judge: boolean) => {
+    if (o.agent !== "codex") return deadline + GRACE_MS;
+    const now = Date.now();
+    const remaining = deadline - now;
+    const judgeShare = remaining >= codexJudgeReserve + CODEX_MIN_BUILD_MS ? codexJudgeReserve : remaining * 0.4;
+    const budget = judge ? Math.min(5 * 60_000, remaining) : Math.min(15 * 60_000, remaining - judgeShare);
+    return now + budget;
+  };
   const iterations: Iteration[] = before.iterations ?? [], earlier = iterations.length;
   let best: LoopResult["best"] = before.best ?? null, stale = 0, crashes = 0, stopped = "", briefFrom = 0;
   if (best && spawnSync("git", ["cat-file", "-e", `${best.commit}^{commit}`], { cwd: o.cwd }).status !== 0) { best = null; spawnSync("git", ["tag", "-d", "paprika-loop/best"], { cwd: o.cwd, stdio: "ignore" }); } // the history was rewritten since
   const save = () => writeJson(status, { deadline: new Date(deadline).toISOString(), minutes: o.minutes, model: o.model ?? null, iterations, best, brief: lastPrompt });
   save();
-  for (let n = (iterations.at(-1)?.n ?? 0) + 1; (deadline - Date.now()) / 60_000 >= o.minIterationMinutes; n++) {
+  const firstN = (iterations.at(-1)?.n ?? 0) + 1; // a run always gets one session, however short
+  for (let n = firstN; Date.now() < deadline && (n === firstN || (deadline - Date.now()) / 60_000 >= minIteration); n++) {
     const t0 = Date.now(), left = Math.round((deadline - t0) / 60_000);
+    if (o.agent === "codex" && n !== firstN && deadline - t0 < codexJudgeReserve + CODEX_MIN_BUILD_MS) break;
     // what the builder's work is diffed against: builders that ran `git commit` themselves left an empty index and read as "changed nothing"
     const head0 = spawnSync("git", ["rev-parse", "-q", "--verify", "HEAD"], { cwd: o.cwd, encoding: "utf8" }).stdout.trim() || EMPTY_TREE(o.cwd);
     // the brief changed since the last session started: the note reaches this builder and, in LATEST.md until a judge follows it, this iteration's judge
@@ -181,13 +354,14 @@ export async function loop(opts: LoopOptions): Promise<LoopResult> {
     lastPrompt = now;
     if (changes) { writeFileSync(progress, readFileSync(progress, "utf8").trimEnd() + `\n\n## The request changed\n\npaprika-loop/PROMPT.md changed before session ${n}; the Next lists above were written before it. Changed lines:\n${changes}\n`); handoff(); }
     if (changes) briefFrom = iterations.length;
-    // the same score from three judges in a row, for this brief: said as a fact, and the loop runs on to its time (docs/decisions-2026-10-26.md);
+    // the same score from three judges in a row, for this brief: said as a fact, and the loop runs on to its time;
     // the 2026-10-28 demo's iterations 27 to 30 all scored 8.6, about $4 that moved nothing
     const last3 = iterations.slice(briefFrom).filter(i => i.score !== null).slice(-3);
     const flat = last3.length === 3 && last3.every(i => i.score === last3[0]!.score)
       ? ` The last three judges (iterations ${last3[0]!.n} to ${last3[2]!.n}) each scored ${last3[0]!.score}: what those sessions changed did not move the score.` : "";
     fresh();
-    const b = await session(o, BUILDER_PROMPT(n, left, iterations.length === 0, !!changes, flat), o.builderPrompt, o.builderTurns, join(dir, `stream-${n}.jsonl`), false, deadline + GRACE_MS);
+    const builderDeadline = sessionDeadline(false);
+    const b = await session(o, BUILDER_PROMPT(n, left, iterations.length === 0, !!changes, flat, new Date(deadline).toISOString().slice(11, 16)), o.builderPrompt, o.builderTurns, join(dir, `stream-${n}.jsonl`), false, builderDeadline);
     if (b.ok) crashes = 0; else if (++crashes > 1) { console.error("paprika-loop: two sessions in a row ended without a result; stopping"); break; }
     // refused at its first request: nothing to commit, and every later session would be refused at once too (#144)
     if (b.limit && b.turns <= 1) { stopped = b.limit; break; }
@@ -211,17 +385,23 @@ export async function loop(opts: LoopOptions): Promise<LoopResult> {
       stale = 0;
       fresh();
       const judged = briefKey(brief()); // the brief this judge scores against
-      let j = await session(o, JUDGE_PROMPT(n), o.judgePrompt, o.judgeTurns, join(dir, `judge-stream-${n}.jsonl`), true, deadline + GRACE_MS);
+      const judgeStarted = Date.now(), judgeDeadline = sessionDeadline(true);
+      const inspectionDeadline = o.agent === "codex" && judgeDeadline - judgeStarted >= 60_000
+        ? judgeDeadline - CODEX_VERDICT_MS : judgeDeadline;
+      let j = await session(o, JUDGE_PROMPT(n), o.judgePrompt, o.judgeTurns, join(dir, `judge-stream-${n}.jsonl`), true, inspectionDeadline);
       // a judge that used every turn mid-investigation wrote no SCORE (both judges of a big page, #123): the session resumed once, two turns, for its verdict.
-      // A resumed session's tokens and cost are the whole session's so far, its turns only its own (docs/results-loop-2026-10-12.md)
-      if (j.ok && !j.limit && j.sessionId && !j.scored) {
+      // A resumed session's tokens and cost are the whole session's so far, its turns only its own
+      const codexCanFinish = o.agent === "codex" && Date.now() < judgeDeadline
+        && (j.ok || Date.now() >= inspectionDeadline);
+      if ((o.agent === "codex" ? codexCanFinish : j.ok) && !j.limit && j.sessionId && !j.scored) {
         fresh();
-        const more = await session(o, VERDICT_PROMPT, o.judgePrompt, 2, join(dir, `judge-stream-${n}-verdict.jsonl`), true, deadline + GRACE_MS, j.sessionId);
+        const more = await session(o, VERDICT_PROMPT, o.judgePrompt, 2, join(dir, `judge-stream-${n}-verdict.jsonl`), true, o.agent === "codex" ? judgeDeadline : sessionDeadline(true), j.sessionId);
         // a resume killed at the deadline before its result line has text and zero totals: the judge's own stay
         // a resume that only says the verdict stands leaves the judge's own text when that has a score
         const keep = !more.scored && SCORE_LINE.test(j.text) ? { text: j.text } : {};
-        if (more.text.trim()) j = { ...more, ok: true, turns: j.turns + more.turns, ...more.ok ? {} : { tokens: j.tokens, costUsd: j.costUsd }, ...keep };
+        if (more.text.trim()) j = { ...more, ok: true, turns: j.turns + more.turns, ...more.ok ? {} : { tokens: j.tokens, costUsd: j.costUsd }, ...more.ok && o.agent === "codex" ? { tokens: j.tokens + more.tokens } : {}, ...keep };
       }
+      if (o.agent === "codex") codexJudgeReserve = Math.min(5 * 60_000, Math.max(60_000, Date.now() - judgeStarted + CODEX_VERDICT_MS));
       if (j.limit) { stopped = j.limit; it.minutes = Math.round((Date.now() - t0) / 6_000) / 10; save(); break; }
       const verdict = (j.scored ?? j.text).replace(/^#+\s*Judge[^\n]*\n/, "").trim(); // the heading is the driver's; judges wrote their own too
       writeFileSync(join(dir, `judge-${n}.md`), verdict + "\n");
@@ -238,7 +418,7 @@ export async function loop(opts: LoopOptions): Promise<LoopResult> {
   }
   unwatchFile(promptFile); rmSync(revision, { force: true }); // every break lands here; a watcher left on would keep the process alive
   const run = iterations.slice(earlier), cost = run.reduce((s, i) => s + i.costUsd, 0), latest = iterations.findLast(i => i.commit)?.commit;
-  const text = [`# paprika-loop report`, "", `${run.length} iteration${run.length === 1 ? "" : "s"} in ${Math.round((Date.now() - start) / 60_000)} minutes, $${cost.toFixed(2)}.`, "",
+  const text = [`# paprika-loop report`, "", `${run.length} iteration${run.length === 1 ? "" : "s"} in ${Math.round((Date.now() - start) / 60_000)} minutes${o.agent === "codex" ? "." : `, $${cost.toFixed(2)}.`}`, "",
     "| n | min | turns | tokens | commit | score |", "|---|---|---|---|---|---|", ...run.map(i => `| ${i.n} | ${i.minutes} | ${i.turns} | ${i.tokens} | ${i.commit ?? "none"} | ${i.score ?? "-"} |`), "",
     best ? `Best: iteration ${best.n} at ${best.commit} (score ${best.score}), tagged paprika-loop/best${latest && latest !== best.commit ? `; the latest is ${latest}. \`git checkout paprika-loop/best\` shows the best one` : ""}.` : "No iteration was scored.",
     ...stopped ? [`Stopped early: the API refused a session for a usage limit ("${stopped}").`] : [],

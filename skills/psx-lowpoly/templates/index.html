@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PSX alley</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+</style>
+</head>
+<body>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js"}}</script>
+<script type="module">
+// A night alley in the PS1 look: the scene renders at 240 lines through PSXPipeline (fog, PS1 dither,
+// 15-bit colour, CRT), every material is patched with vertex snapping and affine texture mapping, and
+// the figure is a lofted low-poly blockout from lowpoly.js. Walk with WASD or the arrow keys.
+import * as THREE from 'three';
+import { PSXPipeline, applyPSXMaterial, psxGlobals, setVertexSnapEnabled, setAffineAmount, setJitterScale } from './psx/index.js';
+import { ring, Build } from './lowpoly.js';
+
+const FOG = '#2c3140';
+const SPEED = 3, TURN = 2;            // metres and radians per second
+const ALLEY = { x: 2.4, z: 18 };      // the walkable box, half sizes
+
+const renderer = new THREE.WebGLRenderer( { antialias: false } );
+renderer.setPixelRatio( 1 );
+renderer.setSize( innerWidth, innerHeight );
+document.body.appendChild( renderer.domElement );
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color( FOG );
+scene.fog = new THREE.Fog( FOG, 6, 30 );
+const camera = new THREE.PerspectiveCamera( 60, innerWidth / innerHeight, 0.1, 40 );
+
+// --- textures: 32 px, painted on a canvas, nearest filtered -------------------------------------------
+function paint( w, h, draw ) {
+  const c = document.createElement( 'canvas' );
+  c.width = w; c.height = h;
+  draw( c.getContext( '2d' ), w, h );
+  const t = new THREE.CanvasTexture( c );
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.magFilter = t.minFilter = THREE.NearestFilter;
+  t.generateMipmaps = false;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+const jitter = ( g, x, y, w, h, base, spread ) => {
+  for ( let j = y; j < y + h; j ++ ) for ( let i = x; i < x + w; i ++ ) {
+    const k = ( Math.random() - 0.5 ) * spread;
+    g.fillStyle = `rgb(${ base[ 0 ] + k },${ base[ 1 ] + k },${ base[ 2 ] + k })`;
+    g.fillRect( i, j, 1, 1 );
+  }
+};
+const brick = paint( 32, 32, ( g ) => {
+  jitter( g, 0, 0, 32, 32, [ 52, 40, 38 ], 10 );                       // mortar
+  for ( let row = 0; row < 4; row ++ ) for ( let col = - 1; col < 2; col ++ ) {
+    const x = col * 16 + ( row % 2 ) * 8;
+    jitter( g, x + 1, row * 8 + 1, 15, 7, [ 120 + Math.random() * 30, 58, 44 ], 26 );
+  }
+} );
+const cobble = paint( 32, 32, ( g ) => {
+  jitter( g, 0, 0, 32, 32, [ 40, 40, 44 ], 8 );
+  for ( let j = 0; j < 4; j ++ ) for ( let i = 0; i < 4; i ++ ) jitter( g, i * 8 + 1, j * 8 + 1 + ( i % 2 ) * 2, 6, 5, [ 92, 90, 96 ], 30 );
+} );
+const crate = paint( 32, 32, ( g ) => {
+  jitter( g, 0, 0, 32, 32, [ 120, 86, 48 ], 22 );
+  g.fillStyle = '#4a3018';
+  for ( const p of [ 0, 10, 21, 31 ] ) g.fillRect( 0, p, 32, 1 );
+  g.fillRect( 0, 0, 2, 32 ); g.fillRect( 30, 0, 2, 32 );
+} );
+// the figure's atlas: one column, bands by height (boots, trousers, jacket, skin, hair)
+const FIG_H = 1.75;
+const atlas = paint( 4, 64, ( g ) => {
+  const band = ( y0, y1, rgb ) => jitter( g, 0, Math.round( 64 - y1 / FIG_H * 64 ), 4, Math.max( 1, Math.round( ( y1 - y0 ) / FIG_H * 64 ) ), rgb, 14 );
+  band( 0, 0.1, [ 40, 28, 22 ] ); band( 0.1, 0.87, [ 44, 54, 88 ] ); band( 0.87, 1.43, [ 140, 34, 30 ] );
+  band( 1.43, 1.63, [ 214, 168, 132 ] ); band( 1.63, FIG_H, [ 36, 24, 20 ] );
+} );
+
+const lambert = ( map, rx = 1, ry = 1 ) => {
+  const m = map.clone(); m.repeat.set( rx, ry ); m.needsUpdate = true;
+  return applyPSXMaterial( new THREE.MeshLambertMaterial( { map: m } ), { snap: true, affine: 0.75 } );
+};
+
+// --- the set: floors and walls cut into ~2 m triangles so snapping and the affine warp stay subtle --------
+const ground = new THREE.Mesh( new THREE.PlaneGeometry( 8, 44, 4, 22 ), lambert( cobble, 4, 22 ) );
+ground.name = 'ground';
+ground.rotation.x = - Math.PI / 2;
+scene.add( ground );
+
+const houses = new THREE.Group();
+houses.name = 'houses';
+scene.add( houses );
+for ( const side of [ - 1, 1 ] ) for ( let z = - 20; z < 20; ) {
+  const d = 4 + Math.floor( Math.random() * 3 ) * 2, h = 4 + Math.floor( Math.random() * 4 ) * 2, w = 4;
+  const box = new THREE.Mesh( new THREE.BoxGeometry( w, h, d, 2, h / 2, d / 2 ), lambert( brick, d / 2, h / 2 ) );
+  box.name = 'house';
+  box.position.set( side * ( 3 + w / 2 ), h / 2, z + d / 2 );
+  houses.add( box );
+  for ( let fy = 2.2; fy < h - 0.5; fy += 2.4 ) if ( Math.random() < 0.55 ) {   // lit windows
+    const win = new THREE.Mesh( new THREE.PlaneGeometry( 0.7, 0.9 ), applyPSXMaterial( new THREE.MeshBasicMaterial( { color: '#e8b860' } ) ) );
+    win.name = 'window';
+    win.position.set( side * 2.99, fy, z + d / 2 + ( Math.random() - 0.5 ) * ( d - 1.5 ) );
+    win.rotation.y = - side * Math.PI / 2;
+    houses.add( win );
+  }
+  z += d;
+}
+
+for ( const [ x, z, s ] of [ [ - 1.9, 3, 0.9 ], [ - 1.7, 4.1, 0.7 ], [ 1.8, - 5, 1 ], [ - 1.9, - 9, 0.8 ] ] ) {
+  const c = new THREE.Mesh( new THREE.BoxGeometry( s, s, s ), lambert( crate ) );
+  c.name = 'crate';
+  c.position.set( x, s / 2, z );
+  c.rotation.y = Math.random();
+  scene.add( c );
+}
+
+for ( const [ x, z ] of [ [ 2.5, 1 ], [ - 2.5, - 7 ] ] ) {
+  const lamp = new THREE.Group();
+  lamp.name = 'lamp';
+  const pole = new THREE.Mesh( new THREE.CylinderGeometry( 0.06, 0.08, 3.4, 6 ), applyPSXMaterial( new THREE.MeshLambertMaterial( { color: '#30343a' } ) ) );
+  pole.position.y = 1.7;
+  const bulb = new THREE.Mesh( new THREE.OctahedronGeometry( 0.18 ), applyPSXMaterial( new THREE.MeshBasicMaterial( { color: '#ffd38a' } ) ) );
+  bulb.position.y = 3.45;
+  const light = new THREE.PointLight( '#ffc070', 14, 12, 1.6 );
+  light.position.y = 3.3;
+  lamp.add( pole, bulb, light );
+  lamp.position.set( x, 0, z );
+  scene.add( lamp );
+}
+scene.add( new THREE.HemisphereLight( '#7a88b0', '#302418', 1.8 ) );
+
+// --- the figure: lowpoly.js lofts, a blockout in the PS1 budget, one material, one atlas ----------------
+const fig = new Build();
+fig.loft( [ [ 0.86, 0.145, 0.100 ], [ 1.02, 0.118, 0.088 ], [ 1.14, 0.098, 0.080 ], [ 1.24, 0.126, 0.092 ], [ 1.33, 0.150, 0.095 ], [ 1.42, 0.070, 0.062 ] ]
+  .map( ( [ y, rx, rz ] ) => ring( 0, y, 0, rx, rz, 10, 2.3 ) ), { capStart: true, capEnd: true } );           // torso
+let m = fig.mark();
+fig.loft( [ [ 0.92, 0.092, 0.100 ], [ 0.62, 0.078, 0.085 ], [ 0.46, 0.062, 0.068 ], [ 0.12, 0.062, 0.068 ], [ 0, 0.070, 0.098 ] ]
+  .map( ( [ y, rx, rz ] ) => ring( 0.085, y, 0, rx, rz, 8, 2.2 ) ), { capStart: true, capEnd: true } );       // leg
+fig.mirrorX( m );
+m = fig.mark();
+const drop = ( pts, a = 35 * Math.PI / 180 ) => pts.map( ( [ x, y, z ] ) =>                           // A-pose: built level, then
+  [ 0.14 + ( x - 0.14 ) * Math.cos( a ) + ( y - 1.36 ) * Math.sin( a ), 1.36 - ( x - 0.14 ) * Math.sin( a ) + ( y - 1.36 ) * Math.cos( a ), z ] ); // dropped 35 deg at the shoulder
+fig.loft( [ [ 0.14, 0.062, 1.36 ], [ 0.35, 0.048, 1.35 ], [ 0.56, 0.038, 1.33 ], [ 0.70, 0.030, 1.32 ] ]
+  .map( ( [ x, r, y ] ) => drop( ring( x, y, 0, r, r, 8, 2.1, 'X' ) ) ), { capStart: true, capEnd: true } );   // arm
+fig.mirrorX( m );
+fig.loft( [ [ 1.44, 0.050, 0.055 ], [ 1.52, 0.072, 0.082 ], [ 1.60, 0.076, 0.090 ], [ 1.68, 0.064, 0.076 ], [ 1.73, 0.038, 0.046 ], [ 1.75, 0.012, 0.014 ] ]
+  .map( ( [ y, rx, rz ] ) => ring( 0, y, - 0.004, rx, rz, 10, 2.1 ) ), { capStart: true, capEnd: true } );    // head
+const figGeo = fig.geometry();
+const p = figGeo.attributes.position, uv = [];
+for ( let i = 0; i < p.count; i ++ ) uv.push( 0.5, p.getY( i ) / FIG_H );             // the atlas is read by height
+figGeo.setAttribute( 'uv', new THREE.Float32BufferAttribute( uv, 2 ) );
+const figure = new THREE.Mesh( figGeo, applyPSXMaterial( new THREE.MeshLambertMaterial( { map: atlas } ) ) );
+figure.name = 'figure';
+figure.position.set( 0.3, 0, - 2 );
+scene.add( figure );
+
+const crystal = new THREE.Mesh( new THREE.OctahedronGeometry( 0.35 ), applyPSXMaterial( new THREE.MeshLambertMaterial( { color: '#5fd0ff', emissive: '#1a5a90', flatShading: true } ) ) );
+crystal.name = 'crystal';
+crystal.position.set( - 0.8, 1.1, - 6 );
+scene.add( crystal );
+
+// --- the PS1 pipeline: render through it instead of renderer.render ---------------------------------------
+const psx = new PSXPipeline( renderer, scene, camera );
+psx.setSize( innerWidth, innerHeight );
+psx.getEffect( 'fog' ).settings.color = FOG;
+psx.getEffect( 'fog' ).settings.density = 0.05;
+addEventListener( 'resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize( innerWidth, innerHeight );
+  psx.setSize( innerWidth, innerHeight );
+} );
+
+// --- state, input, loop ------------------------------------------------------------------------------------
+const player = { x: 0, z: 4, yaw: 0 };   // yaw 0 looks down -Z, toward the figure
+const held = new Set();
+const KEYS = { forward: [ 'KeyW', 'ArrowUp' ], back: [ 'KeyS', 'ArrowDown' ], left: [ 'KeyA' ], right: [ 'KeyD' ], turnLeft: [ 'ArrowLeft', 'KeyQ' ], turnRight: [ 'ArrowRight', 'KeyE' ] };
+const on = ( name ) => KEYS[ name ].some( ( k ) => held.has( k ) );
+function key( code, down ) { if ( down ) held.add( code ); else held.delete( code ); }
+addEventListener( 'keydown', ( e ) => { if ( ! e.repeat ) key( e.code, true ); } );
+addEventListener( 'keyup', ( e ) => key( e.code, false ) );
+let t = 0;
+
+function update( dt ) {
+  t += dt;
+  player.yaw += ( on( 'turnLeft' ) - on( 'turnRight' ) ) * TURN * dt;
+  const f = ( on( 'forward' ) - on( 'back' ) ) * SPEED * dt, s = ( on( 'right' ) - on( 'left' ) ) * SPEED * dt;
+  const sin = Math.sin( player.yaw ), cos = Math.cos( player.yaw );
+  player.x = THREE.MathUtils.clamp( player.x - sin * f + cos * s, - ALLEY.x, ALLEY.x );
+  player.z = THREE.MathUtils.clamp( player.z - cos * f - sin * s, - ALLEY.z, ALLEY.z );
+  camera.position.set( player.x, 1.6, player.z );
+  camera.rotation.set( 0, player.yaw, 0 );
+  figure.rotation.y = Math.sin( t * 0.5 ) * 0.6;
+  crystal.rotation.y = t * 1.2;
+  crystal.position.y = 1.1 + Math.sin( t * 2 ) * 0.1;
+}
+
+let last = performance.now();
+function frame( now ) {
+  const dt = Math.min( 0.1, ( now - last ) / 1000 );
+  last = now;
+  update( dt );
+  psx.render( dt );
+  requestAnimationFrame( frame );
+}
+update( 0 );
+requestAnimationFrame( frame );
+
+// --- window.__game -----------------------------------------------------------------------------------------
+const EFFECTS = [ 'fog', 'dithering', 'pixelation', 'crt' ];
+window.__game = {
+  subject: 'figure',
+  intentional: 'The PS1 look is on purpose: 240-line render, aliased edges, PS1 dither crosshatch, 32-level colour banding, trembling snapped vertices, swimming affine textures, fog over the far end, CRT vignette and grain.',
+  describe: () => ( {
+    name: 'PSX alley',
+    controls: 'WASD or arrows to walk, A/D strafe, Left/Right or Q/E turn',
+    units: 'metres, seconds, yaw in radians (0 looks down -Z)',
+    actions: '{ action: "toggle", effect: "fog" | "dithering" | "pixelation" | "crt" | "psx" | "snap" }',
+  } ),
+  observe: () => ( {
+    t: +t.toFixed( 3 ),
+    player: { x: +player.x.toFixed( 3 ), z: +player.z.toFixed( 3 ), yaw: +player.yaw.toFixed( 3 ) },
+    held: [ ...held ],
+    psx: {
+      enabled: psx.enabled,
+      lowRes: [ psx._lowRes.x, psx._lowRes.y ],
+      resolutionHeight: psx.getEffect( 'pixelation' ).settings.resolutionHeight,
+      steps: psx.getEffect( 'pixelation' ).settings.steps,
+      pattern: psx.getEffect( 'dithering' ).settings.pattern,
+      effects: Object.fromEntries( EFFECTS.map( ( n ) => [ n, psx.getEffect( n ).enabled ] ) ),
+      snap: psxGlobals.uniforms.uPsxSnapEnabled.value > 0.5,
+      affine: psxGlobals.uniforms.uPsxAffineGlobal.value,
+      jitter: psxGlobals.uniforms.uPsxJitterScale.value,
+    },
+  } ),
+  act( input ) {
+    if ( input.key ) key( input.key, input.down !== false );
+    else if ( input.action === 'toggle' ) {
+      if ( input.effect === 'psx' ) psx.enabled = ! psx.enabled;
+      else if ( input.effect === 'snap' ) setVertexSnapEnabled( psxGlobals.uniforms.uPsxSnapEnabled.value < 0.5 );
+      else if ( psx.getEffect( input.effect ) ) psx.getEffect( input.effect ).enabled = ! psx.getEffect( input.effect ).enabled;
+    }
+    return this.observe();
+  },
+  setState( s ) {
+    if ( s.player ) Object.assign( player, s.player );
+    const q = s.psx;
+    if ( q ) {
+      if ( 'enabled' in q ) psx.enabled = q.enabled;
+      if ( 'resolutionHeight' in q ) psx.getEffect( 'pixelation' ).settings.resolutionHeight = q.resolutionHeight;
+      if ( 'steps' in q ) psx.getEffect( 'pixelation' ).settings.steps = q.steps;
+      if ( 'pattern' in q ) psx.getEffect( 'dithering' ).settings.pattern = q.pattern;
+      for ( const n of EFFECTS ) if ( q.effects && n in q.effects ) psx.getEffect( n ).enabled = q.effects[ n ];
+      if ( 'snap' in q ) setVertexSnapEnabled( q.snap );
+      if ( 'affine' in q ) setAffineAmount( q.affine );
+      if ( 'jitter' in q ) setJitterScale( q.jitter );
+    }
+    update( 0 );
+    return this.observe();
+  },
+};
+</script>
+</body>
+</html>

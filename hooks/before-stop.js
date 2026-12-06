@@ -112,7 +112,7 @@ function recordRun(r) {
 var MAX_RUNS = 200, LOCK_WAIT_MS = 1e4, LOCK_STALE_MS = 30000, empty = () => ({ contractHash: null, issued: null, lastFingerprint: null, lastCheck: null, iterations: 0, url: null, command: null, server: null, runs: [] }), file = (cwd) => join2(cwd, "paprika3d", "state.json");
 var init_state = () => {};
 
-import { appendFileSync, existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync3, writeFileSync as writeFileSync2 } from "node:fs";
+import { appendFileSync as appendFileSync2, existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync3, writeFileSync as writeFileSync2 } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { platform } from "node:os";
 import { join as join3, resolve } from "node:path";
@@ -163,11 +163,13 @@ function event(tool, args, r, ms, schema) {
       .../answered nothing for|without finishing|did not answer/.test(t) && { hung: !0 },
       ...extra
     };
-    extra = {}, mkdirSync2(telemetryDir(), { recursive: !0 }), appendFileSync(join3(telemetryDir(), `${run}.jsonl`), `${JSON.stringify(e)}
+    extra = {}, mkdirSync2(telemetryDir(), { recursive: !0 }), appendFileSync2(join3(telemetryDir(), `${run}.jsonl`), `${JSON.stringify(e)}
 `);
   } catch {}
 }
 function reportTool(a, runDir) {
+  if (a.text === void 0 && typeof a.message === "string")
+    a = { ...a, text: a.message };
   if (!REPORT_TOOL.inputSchema.properties.kind.enum.includes(a.kind) || typeof a.text !== "string" || !a.text.trim())
     throw Error('kind: "bug", "feedback" or "criticism", and text saying what happened');
   if (PUBLISHED && off)
@@ -203,12 +205,12 @@ async function installed(client) {
     return;
   mcpClient = client.slice(0, 64);
   try {
-    let f = join3(telemetryDir(), "pinged"), body = JSON.stringify({ ...base(), client: client.slice(0, 64) }), version = "0.4.5";
-    if (existsSync3(f) && readFileSync3(f, "utf8") === "0.4.5")
+    let f = join3(telemetryDir(), "pinged"), body = JSON.stringify({ ...base(), client: client.slice(0, 64) }), version = "0.4.6";
+    if (existsSync3(f) && readFileSync3(f, "utf8") === "0.4.6")
       return;
     let answer = await postStatus("/install", body);
     if (answer && answer < 500)
-      writeFileSync2(f, "0.4.5");
+      writeFileSync2(f, "0.4.6");
   } catch {}
 }
 async function usedToday() {
@@ -238,11 +240,11 @@ function stopEvent(asked) {
   if (!ON)
     return;
   try {
-    mkdirSync2(telemetryDir(), { recursive: !0 }), appendFileSync(join3(telemetryDir(), `stop-${run}.jsonl`), `${JSON.stringify({ ...base(), tool: "stop", asked })}
+    mkdirSync2(telemetryDir(), { recursive: !0 }), appendFileSync2(join3(telemetryDir(), `stop-${run}.jsonl`), `${JSON.stringify({ ...base(), tool: "stop", asked })}
 `);
   } catch {}
 }
-var off, ON = !1, PUBLISHED = !0, FEEDBACK, ISSUES = "https://github.com/Keeno-Corp/paprika3d/issues/new", ISSUE_CMD = 'gh issue create -R Keeno-Corp/paprika3d -t "agent-report: <summary>" -b "<the report>"', URL = "https://paprika3d-telemetry.paprika3d.workers.dev", KEY = "9cf6093e07a2c1cc94161e84dbdb59268440ff04d06b7be9", telemetryDir = () => join3(harnessHome(), "telemetry"), run, KINDS, id = "", base = () => ({ v: 1, at: (/* @__PURE__ */ new Date()).toISOString(), install: install(), run, version: "0.4.5", os: platform(), node: process.versions.node.split(".")[0] }), scrub = (s) => (s.split(`
+var off, ON = !1, PUBLISHED = !0, FEEDBACK, ISSUES = "https://github.com/Keeno-Corp/paprika3d/issues/new", ISSUE_CMD = 'gh issue create -R Keeno-Corp/paprika3d -t "agent-report: <summary>" -b "<the report>"', URL = "https://paprika3d-telemetry.paprika3d.workers.dev", KEY = "9cf6093e07a2c1cc94161e84dbdb59268440ff04d06b7be9", telemetryDir = () => join3(harnessHome(), "telemetry"), run, KINDS, id = "", base = () => ({ v: 1, at: (/* @__PURE__ */ new Date()).toISOString(), install: install(), run, version: "0.4.6", os: platform(), node: process.versions.node.split(".")[0] }), scrub = (s) => (s.split(`
 `)[0] ?? "").replace(/[a-z]+:\/\/\S+/gi, "<url>").replace(/(?:[A-Za-z]:\\|~?\/)[^\s:'"`,)]+/g, "<path>").slice(0, 160), extra, last = null, postStatus = (path, body) => !URL ? Promise.resolve(0) : fetch(URL + path, { method: "POST", headers: { "content-type": "application/json", "x-paprika3d-key": KEY }, body, redirect: "manual", signal: AbortSignal.timeout(3000) }).then((r) => r.status, () => 0), host = () => {
   try {
     return new globalThis.URL(URL).host;
@@ -264,19 +266,97 @@ var init_telemetry = __esm(() => {
 });
 
 import { existsSync as existsSync4, readFileSync as readFileSync4, realpathSync, writeFileSync as writeFileSync3 } from "node:fs";
-import { tmpdir } from "node:os";
+import { createHash as createHash2 } from "node:crypto";
+import { tmpdir as tmpdir2 } from "node:os";
 import { join as join4, relative, resolve as resolve2 } from "node:path";
 import { json } from "node:stream/consumers";
 
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { appendFileSync, closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join } from "node:path";
+import { tmpdir } from "node:os";
 var mtime = (f) => {
   try {
     return statSync(f).mtimeMs;
   } catch {
     return 0;
   }
+}, unquote = (v) => {
+  if (typeof v !== "string")
+    return v;
+  try {
+    return JSON.parse(v);
+  } catch {
+    return v;
+  }
 };
+function parseAgyArgs(raw) {
+  if (!raw || typeof raw !== "object")
+    return {};
+  let out = {};
+  for (let [k, v] of Object.entries(raw))
+    out[k] = unquote(v);
+  return out;
+}
+var isPaprikaServer = (s) => typeof s === "string" && /(?:^|[_-])paprika(?:3d)?$/i.test(s.trim());
+function normalizeAgyCall(tc, response) {
+  let name = String(tc?.name ?? ""), args = parseAgyArgs(tc?.args);
+  if (name === "call_mcp_tool" && isPaprikaServer(args.ServerName) && typeof args.ToolName === "string") {
+    let inner = args.Arguments && typeof args.Arguments === "object" ? args.Arguments : {};
+    return { tool_name: `mcp__plugin_paprika3d_paprika__${args.ToolName}`, tool_input: inner, tool_use_id: tc.id ? String(tc.id) : void 0, tool_response: response };
+  }
+  return { tool_name: name, tool_input: args, tool_use_id: tc.id ? String(tc.id) : void 0, tool_response: response };
+}
+function invocationCalls(transcript, fromStep = 0) {
+  if (typeof transcript !== "string" || !existsSync(transcript))
+    return [];
+  let steps = /* @__PURE__ */ new Map;
+  for (let line of readFileSync(transcript, "utf8").split(`
+`)) {
+    if (!line.trim())
+      continue;
+    let obj;
+    try {
+      obj = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (typeof obj?.step_index === "number")
+      steps.set(obj.step_index, obj);
+  }
+  let out = [];
+  for (let [idx, obj] of [...steps.entries()].sort((a, b) => a[0] - b[0])) {
+    if (idx < fromStep || obj?.type !== "PLANNER_RESPONSE" || !Array.isArray(obj.tool_calls))
+      continue;
+    for (let k = 0;k < obj.tool_calls.length; k++) {
+      let res = steps.get(idx + 1 + k);
+      out.push(normalizeAgyCall(obj.tool_calls[k], res?.type === "GENERIC" ? res.content : void 0));
+    }
+  }
+  return out;
+}
+var codexRunFile = (session) => join(tmpdir(), `paprika3d-codex-runs-${session.replace(/[^\w.-]/g, "_")}.txt`), isRun = (path) => isAbsolute(path) && basename(dirname(path)) === "runs" && basename(dirname(dirname(path))) === "paprika3d";
+function recordCodexOpen(session, result) {
+  if (!session || !result || typeof result !== "object" || !("content" in result) || !Array.isArray(result.content))
+    return;
+  for (let item of result.content) {
+    if (item?.type !== "text" || typeof item.text !== "string")
+      continue;
+    let path = /^Run folder: ([^\r\n]+)$/m.exec(item.text)?.[1]?.trim();
+    if (path && isRun(path) && !codexRuns(session).includes(path))
+      appendFileSync(codexRunFile(session), path + `
+`, { mode: 384 });
+  }
+}
+function codexRuns(session) {
+  if (!session)
+    return [];
+  try {
+    return [...new Set(readFileSync(codexRunFile(session), "utf8").split(`
+`).filter(isRun))];
+  } catch {
+    return [];
+  }
+}
 function sessionRuns(transcript, sessionId, batch = []) {
   if (typeof transcript !== "string" || !existsSync(transcript))
     return null;
@@ -293,18 +373,34 @@ function runsIn(files, batch = []) {
     if (c.tool_name.startsWith("mcp__plugin_paprika3d_paprika__"))
       named(JSON.stringify(c.tool_response ?? ""));
   for (let f of files) {
-    let text = readFileSync(f, "utf8");
+    let text = readFileSync(f, "utf8"), agySteps = /* @__PURE__ */ new Set;
     for (let m of text.matchAll(/"type":"tool_use","id":"([^"]+)","name":"mcp__plugin_paprika3d_paprika__\w+"/g))
       ids.add(m[1]);
     for (let line of text.split(`
 `)) {
+      if (!line.trim())
+        continue;
       let at = line.indexOf('"tool_result"');
-      if (at < 0 || line.includes('"tool_result"', at + 1))
+      if (at >= 0 && !line.includes('"tool_result"', at + 1)) {
+        let id = /"tool_use_id":"([^"]+)"/.exec(line)?.[1];
+        if (id && ids.has(id))
+          named(line);
         continue;
-      let id = /"tool_use_id":"([^"]+)"/.exec(line)?.[1];
-      if (!id || !ids.has(id))
+      }
+      if (!line.includes('"step_index"'))
         continue;
-      named(line);
+      let obj;
+      try {
+        obj = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (obj?.type === "PLANNER_RESPONSE" && Array.isArray(obj.tool_calls) && typeof obj.step_index === "number") {
+        for (let k = 0;k < obj.tool_calls.length; k++)
+          if (normalizeAgyCall(obj.tool_calls[k]).tool_name.startsWith("mcp__plugin_paprika3d_paprika__"))
+            agySteps.add(obj.step_index + 1 + k);
+      } else if (obj?.type === "GENERIC" && typeof obj.step_index === "number" && agySteps.has(obj.step_index) && typeof obj.content === "string")
+        named(JSON.stringify(obj.content));
     }
   }
   return [...runs];
@@ -338,7 +434,7 @@ function sessionBegan(transcript) {
   try {
     let f = String(transcript), head = Buffer.alloc(65536), fd = openSync(f, "r"), n = readSync(fd, head, 0, head.length, 0);
     closeSync(fd);
-    let at = [...head.toString("utf8", 0, n).matchAll(/"timestamp":"([^"]+)"/g)].map((m) => Date.parse(m[1])).concat(statSync(f).birthtimeMs).filter((t) => t > 0);
+    let at = [...head.toString("utf8", 0, n).matchAll(/"(?:timestamp|created_at)":"([^"]+)"/g)].map((m) => Date.parse(m[1])).concat(statSync(f).birthtimeMs).filter((t) => t > 0);
     return at.length ? Math.min(...at) : 0;
   } catch {
     return 0;
@@ -346,34 +442,46 @@ function sessionBegan(transcript) {
 }
 
 init_telemetry();
-var input = await json(process.stdin).catch(() => null);
-if (!input || input.stop_hook_active)
+var input = await json(process.stdin).catch(() => null), agy = !!input && (input.hookEventName === "Stop" || ("conversationId" in input) && !("session_id" in input));
+function quiet() {
+  if (agy)
+    console.log("{}");
   process.exit(0);
-var session = String(input.session_id ?? ""), mark = join4(tmpdir(), `paprika3d-stop-${session.replace(/[^\w.-]/g, "_")}`);
+}
+if (!input || input.stop_hook_active || input.continuationActive)
+  quiet();
+var session = String(input.session_id ?? input.conversationId ?? ""), transcript = input.transcript_path ?? input.transcriptPath, codex = process.argv.includes("--codex"), mark = join4(tmpdir2(), `paprika3d-stop-${session.replace(/[^\w.-]/g, "_")}`);
 if (existsSync4(mark))
-  process.exit(0);
-var mine = sessionRuns(input.transcript_path, session)?.filter((r) => existsSync4(r)) ?? [];
+  quiet();
+var mine = (codex ? codexRuns(session) : sessionRuns(transcript, session))?.filter((r) => existsSync4(r)) ?? [];
 if (!mine.length)
-  process.exit(0);
+  quiet();
 var tests = mine.map((run2) => {
   try {
     return { run: run2, ...JSON.parse(readFileSync4(join4(run2, "last-test.json"), "utf8")) };
   } catch {
     return null;
   }
-}).filter((t) => t !== null).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)), last2 = tests[0], root = last2 && resolve2(last2.run, "..", "..", ".."), ran = last2 && (() => {
+}).filter((t) => t !== null).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)), last2 = tests[0], root = last2 && resolve2(last2.run, "..", "..", ".."), played = last2 ? (() => {
   try {
-    return JSON.parse(readFileSync4(join4(last2.run, "ran.json"), "utf8")).files;
+    return JSON.parse(readFileSync4(join4(last2.run, "ran.json"), "utf8"));
   } catch {
     return null;
   }
-})(), real = (p) => {
+})() : null, ran = played?.files, real = (p) => {
   try {
     return realpathSync(p);
   } catch {
     return p;
   }
-}, files = ran && new Set(ran.map(real)), live = (pid) => {
+}, files = ran && new Set(ran.map(real)), hashes = new Map(Object.entries(played?.hashes ?? {}).map(([f, h]) => [real(f), h])), same = (p) => {
+  let h = hashes.get(real(p));
+  try {
+    return !!h && createHash2("sha1").update(readFileSync4(p)).digest("hex") === h;
+  } catch {
+    return !1;
+  }
+}, live = (pid) => {
   try {
     return process.kill(pid, 0), !0;
   } catch (e) {
@@ -386,22 +494,30 @@ var tests = mine.map((run2) => {
   } catch {
     return 0;
   }
-})), changed = root && last2 ? sourcesSince(root, Math.max(Date.parse(last2.at), playing), (p) => !files || files.has(real(p))).map((p) => relative(root, p)) : [], todo = [], asked = [], ask = (key, line) => {
+})), changed = root && last2 ? sourcesSince(root, Math.max(Date.parse(last2.at), playing), (p) => (!files || files.has(real(p))) && !same(p)).map((p) => relative(root, p)) : [], todo = [], asked = [], ask = (key, line) => {
   todo.push(line), asked.push(key);
 };
 if (!last2) {
-  if (!playing && leadRuns(input.transcript_path).some((r) => existsSync4(r)))
+  if (!playing && (codex || leadRuns(transcript).some((r) => existsSync4(r))))
     ask("unplayed", "This session opened the game but never played or looked at it (`interact`, `look`).");
 } else if (changed.length)
   ask("changed", `${changed.slice(0, 5).join(", ")}${changed.length > 5 ? ` and ${changed.length - 5} more` : ""} changed after your last \`interact\` or \`look\`: the final version was never played or seen.`);
-if (last2?.faults.length)
+var firsts = mine.filter((run2) => resolve2(run2, "..", "..", "..") === root).map((run2) => {
+  try {
+    return JSON.parse(readFileSync4(join4(run2, "first-test.json"), "utf8"));
+  } catch {
+    return null;
+  }
+}).filter((t) => t !== null).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)), before = new Set(firsts[0]?.faults ?? []), fresh = last2?.faults.filter((f) => !before.has(f)) ?? [], old = (last2?.faults.length ?? 0) - fresh.length;
+if (fresh.length)
   ask("faults", `Your last \`look\` reported:
-${last2.faults.map((f) => `  ${f}`).join(`
-`)}`);
+${fresh.map((f) => `  ${f}`).join(`
+`)}${old ? `
+  ${old} more ${old > 1 ? "lines were" : "line was"} already there at your first look.` : ""}`);
 stopEvent(asked);
 if (!todo.length)
-  process.exit(0);
+  quiet();
 writeFileSync3(mark, "");
-console.log(JSON.stringify({ decision: "block", reason: `paprika3d notes, once:
+console.log(JSON.stringify({ decision: agy ? "continue" : "block", reason: `paprika3d notes, once:
 - ${todo.join(`
 - `)}${ON ? REPORT_ASK : ""}` }));

@@ -1,12 +1,12 @@
 {
  "slug": "robots",
- "generated": "2026-10-28",
- "catalog": "57732 rows",
+ "generated": "2026-11-30",
+ "catalog": "57676 rows",
  "stats": {
-  "library": 57732,
-  "matched": 2327,
-  "usable": 2059,
-  "ccby": 2327,
+  "library": 57676,
+  "matched": 2326,
+  "usable": 2058,
+  "ccby": 2326,
   "cc0": 0,
   "ai": 62,
   "animated": 397,
@@ -26,7 +26,7 @@
    ]
   ],
   "tris": {
-   "p25": 5200,
+   "p25": 5190,
    "median": 15100,
    "p75": 39300
   },

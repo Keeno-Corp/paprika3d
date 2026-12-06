@@ -19,7 +19,7 @@ review: weekly
 The Gemini CLI has a browser agent built in, `browser_agent`, which is off until you enable it in `settings.json` and works a Chrome page through its accessibility tree; Chrome DevTools and Playwright plug in as MCP servers. A three.js game puts everything inside one `<canvas>` element, so none of these sees a ball or a ring as something to act on. For named objects, exact frames and the game's state, add paprika3d as an MCP server, in one line:
 
 ```bash
-gemini mcp add paprika npx -y paprika3d serve
+gemini mcp add -s user paprika npx -y paprika3d serve
 ```
 
 That writes the server into the project's `.gemini/settings.json`; add `-s user` to write `~/.gemini/settings.json` instead, per [the Gemini CLI's MCP page](https://geminicli.com/docs/tools/mcp-server/). paprika3d's `open` loads the page in a headless Chrome on a paused clock, `look` names what is on screen with pixel boxes, and `interact` holds keys for an exact number of frames and reports what the game did. The game here is skee-ball: hold Space to wind up, let go, and the ball rolls up a ramp into a ring.
@@ -58,7 +58,7 @@ The last line is the game's own `describe()`, read from `window.__game`: its con
 
 ## Add paprika3d to the Gemini CLI
 
-`gemini mcp add` above writes this entry, which you can also paste into `settings.json` yourself. `/mcp` inside a session lists the servers and their tools.
+`gemini mcp add -s user` above writes this entry to `~/.gemini/settings.json`, for every project, which you can also paste in yourself; without `-s user` it goes to the project's `.gemini/settings.json`, which the Gemini CLI refuses to change in a folder it does not trust. `/mcp` inside a session lists the servers and their tools.
 
 ```json
 { "mcpServers": { "paprika": { "command": "npx", "args": ["-y", "paprika3d", "serve"] } } }

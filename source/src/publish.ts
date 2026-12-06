@@ -1,4 +1,4 @@
-// `publish` (both builds, docs/plan-publish-2026-10-25.md): builds the project and puts it on https://<slug>.paprika3d.app
+// `publish` (both builds): builds the project and puts it on https://<slug>.paprika3d.app
 // through the publish Worker (worker/publish/). The key is the server's: on the first publish this mints one (solving the
 // mint's proof of work) and keeps it in <config>/credentials.json (0600, <config> = $PAPRIKA3D_CONFIG_DIR, else
 // $XDG_CONFIG_HOME/paprika3d, else ~/.config/paprika3d), unless PAPRIKA3D_PUBLISH_KEY holds one. The secret goes only

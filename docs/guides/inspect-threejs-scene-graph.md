@@ -19,7 +19,7 @@ reviewed: 2026-11-09
 
 A three.js page written as an ES module keeps `scene`, `camera` and `renderer` in module scope. Typing `scene` in the browser console gives a `ReferenceError`, because nothing in the module put it on `window`. The three.js developer tools extension shows the scene graph in a browser panel, for a person at the browser. A coding agent works from text: it needs the same tree, positions and values as a reply it can read.
 
-paprika3d is a Claude Code plugin and MCP server that opens a three.js page in its own headless Chrome and finds the page's renderer and scene by itself, with no change to the page. Its `eval` tool runs JavaScript in the page with `scene`, `camera`, `renderer`, `find(name)` and `stats(target)` in scope (and `THREE`, on a page that loads three through an import map), and returns what the code returns. `observe` lists the scene's named objects and the renderer's counts as JSON, and `look` names the object under any pixel.
+paprika3d is a Claude Code plugin and MCP server that opens a three.js page in its own headless Chrome and finds the page's renderer and scene by itself, with no change to the page. Its `eval` tool runs JavaScript in the page with `scene`, `camera`, `renderer`, `find(name)`, `stats(target)` and `THREE` (the page's own three) in scope, and returns what the code returns. `observe` lists the scene's named objects and the renderer's counts as JSON, and `look` names the object under any pixel.
 
 ## Install
 

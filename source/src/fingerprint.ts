@@ -13,7 +13,7 @@ const SKIP_DIRS = new Set(["node_modules", "dist", "build", "paprika3d", "paprik
 // geo.js, fx.js and three-runtime.js are the harness's own bundles, copied in and kept current by it: a newer copy is not an
 // iteration (and three-runtime.js is 113 KB read on every check); game-tests.json changes when `interact` saves a check,
 // which must not reload the page or count as an edit
-const SKIP_TOP = new Set(["paprika3d", "paprika-loop", "geo.js", "fx.js", "three-runtime.js", "game-contract.json", "game-tests.json", "game-runtime.json", "public/game-runtime.json"]);
+const SKIP_TOP = new Set(["paprika3d", "paprika-loop", "geo.js", "fx.js", "fx.d.ts", "navmesh.js", "three-runtime.js", "game-contract.json", "game-tests.json", "game-runtime.json", "public/game-runtime.json"]);
 // the store's two files, which the skill has the agent copy next to the entry file, in any folder (physics-worker.js is 4.4 MB);
 // a physics-worker.js counts as the store's only beside a game-state.js, so a game's own worker of that name is still hashed
 const isStoreCopy = (name: string, entries: { name: string }[]) => name === "game-state.js" || name === "physics-worker.js" && entries.some(e => e.name === "game-state.js");
@@ -72,7 +72,7 @@ export function sourceFiles(cwd: string, visit: (path: string, binary: boolean) 
     for (const e of entries) {
       const path = rel ? `${rel}/${e.name}` : e.name;
       // a .md is notes for people and agents (a review, a README), never page code: one written mid-play reloaded the page (#53);
-      // a .log neither: a bridge logging this server's stderr into the project reloaded the page on every call (dev #305)
+      // a .log neither: a bridge logging this server's stderr into the project reloaded the page on every call
       if (SKIP_TOP.has(path) || isStoreCopy(e.name, entries) || /\.(md|log)$/i.test(e.name)) continue;
       const { dir, file } = e.isSymbolicLink() ? follow(path) : { dir: e.isDirectory(), file: e.isFile() };
       if (dir) {
@@ -81,4 +81,15 @@ export function sourceFiles(cwd: string, visit: (path: string, binary: boolean) 
     }
   };
   walk("");
+}
+
+/** A sha1 of each file's content by its absolute path, for the finish check (hooks/before-stop.ts), which flags a file
+    changed after a play only when its content differs: `files`, or with null (a build's page) every source file under
+    `cwd` the fingerprint reads. By mtime alone, 13 of 17 flags were false (a checkout or a commit split rewrote the same bytes). */
+export function contentHashes(cwd: string, files: string[] | null): Record<string, string> {
+  const out: Record<string, string> = {};
+  const add = (f: string) => { try { out[f] = createHash("sha1").update(readFileSync(f)).digest("hex"); } catch {} }; // gone or unreadable: flagged by its mtime, as before
+  if (files) for (const f of files) add(f);
+  else sourceFiles(cwd, (path, binary) => { if (!binary) add(join(cwd, path)); });
+  return out;
 }

@@ -4,7 +4,7 @@ A loop is building the scene in the pictures in `refs/` (photographs or artwork)
 
 Read every picture in `refs/`, `refs/cameras.json` and `refs/around.json` (nine cameras: eight round the first picture's `lookAt` every 45° from its own camera, and one from 60° above). Open the page with the `open` tool and take the `opening` look: that is the first picture's view. Set it beside its picture with `reference` and `compare: true`, which gives the share of pixels that differ by region. Then one `look` with `cameras` set to the list in `refs/around.json`: all nine views in one grid. Zoom (`look` `zoom` with a `camera` from that list) into the worst parts of the views that fall furthest short of the picture's view. Run `perf` once.
 
-A judge session is a fixed number of tool calls (25 in a scene loop) and ends at the cap mid-thought; the loop then asks once for the verdict from what was seen by then. Read, look, compare and run `perf` in about 18 calls, then write.
+A judge session is a fixed number of turns ({{turns}} in this loop; tool calls made together share one) and ends at the cap mid-thought; the loop then asks once for the verdict from what was seen by then. Read, look, compare and run `perf` in about {{write}} turns, then write.
 
 Five scores from 1 to 10, one line each with the evidence in the page's own object names and the around views' labels:
 

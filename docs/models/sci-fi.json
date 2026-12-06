@@ -1,20 +1,20 @@
 {
  "slug": "sci-fi",
- "generated": "2026-10-28",
- "catalog": "57732 rows",
+ "generated": "2026-11-30",
+ "catalog": "57676 rows",
  "stats": {
-  "library": 57732,
-  "matched": 3067,
-  "usable": 2785,
-  "ccby": 3067,
+  "library": 57676,
+  "matched": 3065,
+  "usable": 2783,
+  "ccby": 3065,
   "cc0": 0,
   "ai": 70,
-  "animated": 348,
-  "rigged": 277,
+  "animated": 347,
+  "rigged": 275,
   "styles": [
    [
     "sci-fi",
-    2785
+    2783
    ]
   ],
   "tris": {

@@ -7,17 +7,17 @@
 
 <p align="center"><a href="https://paprika3d.com/?ref=readme">paprika3d.com</a> · <a href="https://paprika3d.com/docs?ref=readme">Docs</a> · <a href="https://paprika3d.com/docs/guides?ref=readme">Guides</a> · <a href="https://paprika3d.com/docs/changelog?ref=readme">Changelog</a></p>
 
-<p align="center"><a href="https://www.npmjs.com/package/paprika3d"><img alt="npm" src="https://img.shields.io/npm/v/paprika3d?color=d93a1e&label=npm"></a> <a href="#install"><img alt="works with Claude Code, Codex, Gemini CLI, Cursor and VS Code" src="https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Gemini%20%C2%B7%20Cursor%20%C2%B7%20VS%20Code-2b2b2b"></a> <a href="https://registry.modelcontextprotocol.io"><img alt="MCP server" src="https://img.shields.io/badge/MCP-server-2b2b2b"></a> <a href="https://paprika3d.com/docs?ref=readme"><img alt="docs" src="https://img.shields.io/badge/docs-paprika3d.com-2b2b2b"></a> <a href="https://github.com/Keeno-Corp/paprika3d/blob/main/LICENSE"><img alt="license: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-2b2b2b"></a> <a href="https://glama.ai/mcp/servers/Keeno-Corp/paprika3d"><img alt="paprika3d MCP server: quality and maintenance score on Glama" src="https://glama.ai/mcp/servers/Keeno-Corp/paprika3d/badges/score.svg"></a></p>
+<p align="center"><a href="https://www.npmjs.com/package/paprika3d"><img alt="npm" src="https://img.shields.io/npm/v/paprika3d?color=d93a1e&label=npm"></a> <a href="#install"><img alt="works with Claude Code, Antigravity, Codex, Gemini CLI, opencode, T3 Code, Cursor and VS Code" src="https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Antigravity%20%C2%B7%20Codex%20%C2%B7%20Gemini%20%C2%B7%20opencode%20%C2%B7%20T3%20Code%20%C2%B7%20Cursor%20%C2%B7%20VS%20Code-2b2b2b"></a> <a href="https://registry.modelcontextprotocol.io"><img alt="MCP server" src="https://img.shields.io/badge/MCP-server-2b2b2b"></a> <a href="https://paprika3d.com/docs?ref=readme"><img alt="docs" src="https://img.shields.io/badge/docs-paprika3d.com-2b2b2b"></a> <a href="https://github.com/Keeno-Corp/paprika3d/blob/main/LICENSE"><img alt="license: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-2b2b2b"></a> <a href="https://glama.ai/mcp/servers/Keeno-Corp/paprika3d"><img alt="paprika3d MCP server: quality and maintenance score on Glama" src="https://glama.ai/mcp/servers/Keeno-Corp/paprika3d/badges/score.svg"></a></p>
 
 <p align="center"><a href="https://paprika3d.com/media/paprika3d-intro.mp4"><img src="https://paprika3d.com/media/paprika3d-teaser.gif" alt="An 8-second loop from the paprika3d intro reel: a flower burst over a harbour, a yellow-walled Backrooms corridor, a stone figure with a skull at a computer keyboard, a low-poly lighthouse and cottage, a lighthouse on a green sea cliff with two people, and an illustrated PAPRIKA poster. It links to the full 46-second video." width="480"></a></p>
 
 <!-- /hero -->
 
-**The Claude Code plugin for three.js game development:** Claude Code skills and MCP tools that let Claude, Cursor and Codex run, inspect and playtest 3D web games. Where Playwright MCP sees a three.js canvas as one picture, paprika3d reads the scene inside it.
+**The Claude Code plugin for three.js game development:** Claude Code skills and MCP tools that let Claude, Cursor and Codex run, inspect and playtest 3D web games. Where Playwright MCP sees a three.js canvas as one picture, paprika3d reads the scene inside it ([Playwright vs paprika3d worked example](https://paprika3d.com/docs/guides/playwright-vs-paprika3d?ref=readme)).
 
 It takes a three.js game from references on the web to a look and character sheets, a design doc with the creative calls left to you, the build, then loops that keep improving it, all in one lean package of tools. Along the way your agent plays the game, measures every frame and finds or builds the models. That is how the game gets good: it finds the invisible model, the file that never loaded and the flickering faces, and fixes them before it tells you it is done.
 
-In Claude Code the whole flow is two commands, `/paprika3d:paprika-make <request>` and `/paprika3d:paprika-loop <request> for <time>`. Codex, Gemini CLI, Cursor and other MCP clients get the same tools, and the skills with `npx skills add Keeno-Corp/paprika3d`.
+In Claude Code, use `/paprika3d:paprika-make <request>` and `/paprika3d:paprika-loop <request> for <time>`. In Codex, use the bundled `$paprika-make` and `$paprika-loop` skills. Gemini CLI, OpenCode, T3 Code, Cursor and other MCP clients can install the same tools and use `npx skills add Keeno-Corp/paprika3d`.
 
 **The main result:** with paprika3d, Sonnet 5.5 made 86% of its 3D objects pass every check, against 66% without it: **+20 points (95% interval +11 to +29)**, over 150 runs in each arm. The checks are no flickering, see-through or inside-out faces, code that runs, and a budget. The checks come from [3JSBench](https://3jsbench.com) by General Context Labs. [All results](#results), each with its run count.
 
@@ -28,16 +28,105 @@ Needs Google Chrome and Node 20.11 or later; the Claude Code plugin needs Claude
 | Agent | Install |
 |---|---|
 | **Claude Code** | `claude plugin marketplace add Keeno-Corp/paprika3d`<br>`claude plugin install paprika3d@paprika3d` |
-| **Codex CLI** | `codex mcp add paprika -- npx -y paprika3d serve` |
-| **Gemini CLI** | `gemini mcp add paprika npx -y paprika3d serve` |
+| **Antigravity** | `agy mcp add paprika npx -y paprika3d serve` (or install the native plugin from `Keeno-Corp/paprika3d` for tools, skills and hooks) |
+| **Codex CLI** | `codex plugin marketplace add Keeno-Corp/paprika3d`<br>`codex plugin add paprika3d@paprika3d` |
+| **Gemini CLI** | `gemini mcp add -s user paprika npx -y paprika3d serve` (Gemini CLI turns servers off in a folder you have not trusted: trust it when asked) |
 | **Cursor, VS Code (GitHub Copilot), Windsurf** | `npx -y paprika3d serve` as an MCP server in the client's settings ([JSON below](#other-mcp-clients)) |
+| **opencode** | `opencode mcp add paprika -- npx -y paprika3d serve` ([config below](#how-do-i-add-the-threejs-mcp-server-to-codex-cursor-or-opencode)) |
+| **Devin** | `devin plugins install Keeno-Corp/paprika3d` (tools, skills and the usage rule), or the tools alone: `devin mcp add -s user paprika -- npx -y paprika3d serve` (without `-s user` it is added to the current folder only) |
+| **GitHub Copilot CLI** | `copilot plugin marketplace add Keeno-Corp/paprika3d`, then `copilot plugin install paprika3d@paprika3d` (tools and skills), or the tools alone: `copilot mcp add paprika -- npx -y paprika3d serve` |
+| **Amp** | `amp mcp add paprika -- npx -y paprika3d serve` |
+| **Cline CLI** | `cline mcp add paprika --yes -- npx -y paprika3d serve` |
+| **Kilo Code CLI** | `kilo mcp add paprika -- npx -y paprika3d serve` |
+| **Qwen Code** | `qwen mcp add paprika npx -y paprika3d serve` (trust the folder when asked, as in the Gemini CLI) |
+| **Factory Droid** | `droid mcp add paprika -- npx -y paprika3d serve` |
+| **Goose, Crush, Zed, Warp** | A few lines in the app's config file ([below](#goose-crush-zed-and-warp)) |
+| **T3 Code** | The line for the agent you pick in T3 Code (the Claude Code plugin, or Codex's or opencode's line), or `paprika` under `mcpServers` in Settings → Tools for every agent ([below](#how-do-i-use-paprika3d-in-t3-code)) |
 | **Skill only** (any agent) | `npx skills add Keeno-Corp/paprika3d` (one skill: `--skill threejs-screenshot`) |
 
 Then, in Claude Code, type `/paprika3d:paprika-make <request>` to make a game or 3D page from one request. In any agent, ask it to **use paprika3d to playtest** a page you already have.
 
+In Codex, open a new session after installing the plugin and invoke `$paprika-make` or `$paprika-loop`. The loop uses the signed-in Codex CLI for its builder and judge sessions.
+
+### How do I add the three.js MCP server to Codex, Cursor or opencode?
+
+The server is the same everywhere, `npx -y paprika3d serve`; only the config file differs.
+
+- **Codex CLI:** run `codex mcp add paprika -- npx -y paprika3d serve`, or add it to `~/.codex/config.toml` yourself:
+
+  ```toml
+  [mcp_servers.paprika]
+  command = "npx"
+  args = ["-y", "paprika3d", "serve"]
+  ```
+
+- **Cursor:** put the `mcpServers` entry from [Other MCP clients](#other-mcp-clients) in `.cursor/mcp.json` (this project) or `~/.cursor/mcp.json` (every project), then check that `paprika` is switched on in Cursor's MCP settings.
+- **opencode:** run `opencode mcp add paprika -- npx -y paprika3d serve` (opencode 1.19 writes it to `~/.config/opencode/opencode.json`, for every project), or add it under `mcp.servers` in the project's `opencode.json` yourself; opencode 1.19 and 2.x both read this layout:
+
+  ```json
+  {
+    "mcp": {
+      "servers": {
+        "paprika": { "type": "local", "command": ["npx", "-y", "paprika3d", "serve"] }
+      }
+    }
+  }
+  ```
+
+  `opencode mcp list` should then show `paprika connected`. opencode also loads skills from `.claude/skills` and `.agents/skills`, so `npx skills add Keeno-Corp/paprika3d -a opencode` gives it the skills.
+
+### Goose, Crush, Zed and Warp
+
+These take the server in their config file rather than from an `mcp add` command.
+
+- **Goose:** add the extension to `~/.config/goose/config.yaml`, and `goose plugin install https://github.com/Keeno-Corp/paprika3d` for the skills (it brings the skills, not the server):
+
+  ```yaml
+  extensions:
+    paprika:
+      enabled: true
+      type: stdio
+      name: paprika
+      cmd: npx
+      args: ["-y", "paprika3d", "serve"]
+      timeout: 300
+  ```
+
+- **Crush:** under `mcp` in `crush.json` (the project) or `~/.config/crush/crush.json`. Crush waits 10 s for a server by default, less than a first `npx` download, hence the `timeout`:
+
+  ```json
+  { "mcp": { "paprika": { "type": "stdio", "command": "npx", "args": ["-y", "paprika3d", "serve"], "timeout": 300 } } }
+  ```
+
+- **Zed:** in `~/.config/zed/settings.json`:
+
+  ```json
+  { "context_servers": { "paprika": { "command": "npx", "args": ["-y", "paprika3d", "serve"] } } }
+  ```
+
+- **Warp:** the `mcpServers` entry from [Other MCP clients](#other-mcp-clients) in `~/.warp/.mcp.json`, which Warp's agent starts without asking. Warp can also pick up the server you added to Claude Code or Codex, once **Auto-spawn servers from third-party agents** is on.
+
+### How do I use paprika3d in T3 Code?
+
+T3 Code runs the coding agent you pick (Claude Code, Codex, opencode and others) with that agent's own configuration, so whichever line above you used for that agent works in T3 Code too: with Claude Code, the plugin brings the tools, the skills, the hooks and `/paprika3d:paprika-make`. To give every agent in T3 Code the tools at once, add the server in **Settings → Tools → MCP servers**, or under `mcpServers` in `~/.t3/userdata/settings.json`:
+
+```json
+{
+  "mcpServers": {
+    "paprika": { "command": "npx", "args": ["-y", "paprika3d", "serve"] }
+  }
+}
+```
+
+Add it in one place only: T3 Code's servers come on top of the agent's own, so a second `paprika` gives the agent two copies of every tool. Run **Restart agent session** after adding it.
+
+### How do I know the three.js MCP server is working?
+
+Start your dev server and ask the agent to "use paprika3d to look at http://localhost:5173". It should call `open` and then `look`, and answer with what is drawn in the canvas, not only a screenshot. For the skills as well, add `npx skills add Keeno-Corp/paprika3d -a codex` (or `-a cursor`, `-a opencode`).
+
 ### Other MCP clients
 
-Cursor (`.cursor/mcp.json`), Windsurf and any other MCP client take this entry; VS Code's `.vscode/mcp.json` (what GitHub Copilot's agent mode reads) takes the same entry under `servers` instead of `mcpServers`:
+Cursor (`.cursor/mcp.json`), Windsurf (`~/.codeium/windsurf/mcp_config.json`) and any other MCP client take this entry; VS Code's `.vscode/mcp.json` (what GitHub Copilot's agent mode reads) takes the same entry under `servers` instead of `mcpServers`:
 
 ```json
 {
@@ -51,6 +140,64 @@ Cursor (`.cursor/mcp.json`), Windsurf and any other MCP client take this entry; 
 ```
 
 The server also offers `paprika-make` as an MCP prompt (a slash command in clients that list prompts), which starts a build the way `/paprika3d:paprika-make` does in Claude Code, and the files that skill reads as MCP resources (`paprika3d://skills/...`), so a client needs no access to the server's files.
+
+## Three.js MCP server: which tool does what
+
+### Is there an MCP server for three.js?
+
+Yes. `npx -y paprika3d serve` is a three.js MCP server for Claude Code, Codex, Cursor, Gemini CLI, VS Code and any other MCP client ([Install](#install)). It opens your page in headless Chrome and reads the scene inside the canvas (meshes, camera, lights, loaded files, frame time), so your agent works from what is actually drawn instead of one screenshot. It works on any three.js, React Three Fiber or WebGL page with no changes to the page.
+
+### Which paprika3d MCP tool should my agent call?
+
+| When your agent needs to | Call |
+|---|---|
+| Load the page, or reload it after an edit | `open` |
+| See what is on screen, what never appears and why, and which files failed to load | `look`, `observe` |
+| Press keys, click, touch or scroll on exact frames and read the state after | `interact` |
+| Keep a play as a check and rerun every check after each edit | `test` |
+| Measure how a hit or pickup reads on screen | `feel` |
+| Run JavaScript against `scene`, `camera` and `renderer`, or read a mesh's triangles and bounds | `eval` |
+| Find why it stutters: frame time against a budget, and what costs it | `perf` |
+| Compare the page with a picture it should match | `reference` |
+| Check or shrink a .glb, .gltf or USD model | `model_audit` |
+| Find a ready-made model, texture or sky, or build one in code | `asset_search`, `model_run`, `model_look` (preview) |
+| Move the scene into Unity 6 | `unity_export` |
+
+Every tool, with its arguments and when to reach for it: [what the plugin adds](https://paprika3d.com/docs/plugin?ref=readme).
+
+## three.js skills for Claude Code, Codex and Cursor
+
+### Which three.js skills does paprika3d add?
+
+Each skill is a `SKILL.md` your agent loads when the task matches. The `threejs-` skills and the seven style skills work in any agent that reads skills; the `paprika-` ones are written for Claude Code (and Codex via `$paprika-make` and `$paprika-loop`).
+
+| Skill | Use it to |
+|---|---|
+| `threejs-game` | Build any three.js, React Three Fiber or WebGL page and run, see, play, measure and speed it up as you go |
+| `threejs-screenshot` | Screenshot a 3D scene or canvas headless, with what is on screen and what never appears |
+| `threejs-play` | Playtest a game's controls: keys, mouse, touch and scroll on exact frames, the state read back |
+| `threejs-test` | Keep a play as a check and rerun every check after each edit |
+| `threejs-perf` | Find why a scene stutters: frame time, draw calls, triangles against a budget |
+| `threejs-visual-regression` | Diff a scene before and after a change |
+| `threejs-glb-audit` | Check and shrink .glb, .gltf and USD models |
+| `threejs-to-unity`, `threejs-to-unreal` | Move a three.js scene into Unity 6 or Unreal Engine 5 |
+| `paprika-make`, `paprika-loop`, `paprika-publish` | Make a game from one request, keep improving it for a set time, publish it |
+| `papercraft` | A pop-up papercraft look for any subject: printed cards on hinges, soft coloured shadows, a tilt-shift lens ([xikhar/papercraft](https://github.com/xikhar/papercraft), MIT) |
+| `pixel-diorama` | Detailed, rotatable three.js dioramas in classic pixel art (palette snap, dither, ink contour) or stroked toon / cel, with a toy-scale animated cast ([sloemo01/diorama](https://github.com/sloemo01/diorama), MIT) |
+| `inkworks` | Interactive 3D "how it works" pages and hand-drawn or blueprint-style games drawn like an ink engineering sketch ([Moh4696/inkworks-skill](https://github.com/Moh4696/inkworks-skill), MIT) |
+| `psx-lowpoly` | PS1/PSX retro low-poly: 240-line render, PS1 dither, vertex snapping, affine textures, fog, CRT, period-budget models ([lferreira457/threejs-psx-shader](https://github.com/lferreira457/threejs-psx-shader), [IAmTheParsifal/Low-Poly-Modeling-Skill](https://github.com/IAmTheParsifal/Low-Poly-Modeling-Skill), MIT) |
+| `painterly` | A painted or watercolour look for three.js: a Kuwahara brush-stroke pass with paper, wet edges and granulation, and a template scene ([pmndrs/react-postprocessing](https://github.com/pmndrs/react-postprocessing), [cloveric/claude-drawing-skill](https://github.com/cloveric/claude-drawing-skill), MIT) |
+| `ghibli-anime` | Hand-painted Ghibli / anime worlds: painted sky and cumulus, soft toon bands with warm shadows, puffy foliage, wind in grass, brushed scenery, cel characters with ink outlines on twos ([nicksonthc/ghibli-threejs](https://github.com/nicksonthc/ghibli-threejs), [Jasbenben/cel-toon-3d](https://github.com/Jasbenben/cel-toon-3d), [xymeow/three-anime-style](https://github.com/xymeow/three-anime-style), MIT) |
+| `pixelcore` | Layered, deferred-lit 2D pixel-art games, scenes, seamless loops, characters and UI on a zero-dependency WebGL2 engine, procedural with no sprite sheets ([xikhar/pixelcore](https://github.com/xikhar/pixelcore), MIT) |
+
+### How do I install a three.js skill in Claude Code, Codex or Cursor?
+
+- **Claude Code:** the plugin ([Install](#install)) carries every skill and the MCP tools they use; they run as `/paprika3d:<skill>`.
+- **Codex, Cursor, GitHub Copilot and other agents:** `npx skills add Keeno-Corp/paprika3d` adds them all; `--skill threejs-game` adds one and `-a codex`, `-a cursor` or `-a opencode` names the agent. Add the MCP server too (`npx -y paprika3d serve`), since the skills call its tools.
+
+### Is a three.js skill enough on its own?
+
+No. A skill is text: it tells the agent how to build and check a scene, but it cannot open the page. paprika3d's skills point to tools (`open`, `look`, `interact`, `perf`) that run the page in headless Chrome and report what is actually drawn. [three.js skills for Claude Code](https://paprika3d.com/docs/guides/threejs-skills-for-claude-code?ref=readme) walks through one on a real page.
 
 ## How it works
 
@@ -84,7 +231,7 @@ From the first draft on, every stage runs on these tools. Your agent opens its p
 | **Check models** | Checks .glb, .gltf and USD files for size, triangles, textures and compression, with a site or Shopify verdict; `shrink` rewrites a .glb or .gltf smaller | `model_audit` |
 | **Hand off to an engine** | Moves the scene at its current frame into Unity 6 as a project (the GLB with glTFast, a scene built with the page's camera, fog and lights, the game state as C#, and a list of what does not carry over), or into Unreal Engine 5 as a GLB whose manifest lists what the import drops, with an editor Python script that imports it | `unity_export`, `fx.js` `handoff` and `unrealScript` |
 
-`open` also puts two helper files in the project, `geo.js` (procedural geometry) and `fx.js` (sound, textures, particles, a lighting setup, Gerstner water that things float on, wind-swayed grass and trees, one-call post-processing for WebGL or WebGPU, an engine handoff), and the skill can add game-state, which keeps game state in typed arrays and runs Rapier physics in a worker. `send_feedback` sends the team a report when a reply was wrong or a tool got in the way; the skills name it, not the client's own `/feedback` (Claude Code's goes to Anthropic), and past its 20 a session its reply names the fallback, an `agent-report:` issue filed with `gh issue create -R Keeno-Corp/paprika3d`. Every tool, with when to reach for it, the skills, the hooks and the files: [what the plugin adds](https://paprika3d.com/docs/plugin?ref=readme).
+`open` also puts helper files in the project: `geo.js` (procedural geometry), `fx.js` (sound, textures, particle bursts with curves/streams/presets and `trail()`, a lighting setup, Gerstner water with opt-in ripples and `disturb()`, wind-swayed grass and trees, one-call post-processing with outline, SMAA/FXAA, pixelate, toon and LUT for WebGL or WebGPU, `navmesh.js` walkable mesh baking and pathfinding with navcat, and an engine handoff), and the skill can add `@paprika3d/game-state`, which keeps game state in typed arrays and runs Rapier physics in a worker (trimesh, heightfield and convex hull colliders, character controller, and hinge, weld and ball joints). `send_feedback` sends the team a report when a reply was wrong or a tool got in the way; the skills name it, not the client's own `/feedback` (Claude Code's goes to Anthropic), and past its 20 a session its reply names the fallback, an `agent-report:` issue filed with `gh issue create -R Keeno-Corp/paprika3d`. Every tool, with when to reach for it, the skills, the hooks and the files: [what the plugin adds](https://paprika3d.com/docs/plugin?ref=readme).
 
 ### What your agent sees
 

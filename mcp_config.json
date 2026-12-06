@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "paprika": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/hooks/start.js",
+        "${PLUGIN_ROOT}/src/cli.js",
+        "serve"
+      ]
+    }
+  }
+}

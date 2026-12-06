@@ -1,10 +1,12 @@
 ---
-title: three.js morph targets lip sync, with visemes driven on every mesh of the face and checked frame by frame
-phrase: three.js morph targets lip sync
+title: How do I lip sync a three.js face with morph targets? Visemes explained
+phrase: lip sync a three.js face with morph targets
 description: Driving a face's blend shapes (visemes, blinks, expressions) in three.js for lip sync: morphTargetDictionary and morphTargetInfluences, a timed viseme list turned into an AnimationClip, a face split into several meshes that each need the weights, and how a coding agent with the paprika3d plugin lists every mesh's targets with eval, traces the frame each viseme peaks with interact and pictures the sequence with look.
-meta: three.js morph targets lip sync: drive visemes by name on every mesh of the face, from timed keyframes, and check each one moves with paprika3d.
+meta: How do you lip sync a three.js face? Set morphTargetInfluences by viseme name on every face mesh from timed keyframes, then check each one moves.
 intent: morph-targets-lip-sync
 queries:
+  - "how to lip sync a three.js face with morph targets"
+  - "three.js lip sync visemes not moving teeth or tongue"
   - "Add Lip sync to existing 3D model of head"
   - "Morph targets keyframes?"
   - "Facial Morphs on a SkinnedMesh Character"
@@ -15,7 +17,9 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# three.js morph targets lip sync, with visemes driven on every mesh of the face and checked frame by frame
+# How do I lip sync a three.js face with morph targets? Visemes explained
+
+Short answer: in three.js a viseme is a morph target weight, `mesh.morphTargetInfluences[mesh.morphTargetDictionary.viseme_aa] = 1`. For lip sync, turn the timed viseme list (from text-to-speech viseme events, Rhubarb Lip Sync or audio analysis) into an `AnimationClip` of influence keyframes, play it against the audio clock, and set the weights on every mesh of the face, because skin, teeth and tongue each carry their own influences array. A coding agent can check it on the real page with the paprika3d plugin: `eval` lists every mesh's targets, `interact` with `trace` reads the weights each frame, and `look` pictures the visemes side by side.
 
 ## Where the shapes live
 

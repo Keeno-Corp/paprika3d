@@ -4,7 +4,7 @@ A loop is rebuilding the scene in the pictures in `refs/` (photographs or artwor
 
 Read every picture in `refs/` and `refs/cameras.json`. Open the page with the `open` tool and take the `opening` look: that is the first picture's view. Then one `look` with `camera` set from `cameras.json` for each other picture. Set each look beside its picture: `reference` with `compare: true` does it (it takes the picture's camera from `cameras.json` when none is given), with the share of pixels that differ by region, and its `crop` and `sample` read the picture's positions and colours where the two disagree. Then the wiggle: three `look`s with `camera` set from the first picture's camera moved a little to the left, to the right and up, each by 5% of its distance to `lookAt` (sideways along the picture's horizontal, `lookAt` unchanged), as a person moving their head would see it. Run `perf` once.
 
-A judge session is a fixed number of tool calls (25 in a scene loop) and ends at the cap mid-thought; the loop then asks once for the verdict from what was seen by then. Read, look, compare and run `perf` in about 18 calls, then write.
+A judge session is a fixed number of turns ({{turns}} in this loop; tool calls made together share one) and ends at the cap mid-thought; the loop then asks once for the verdict from what was seen by then. Read, look, compare and run `perf` in about {{write}} turns, then write.
 
 Five scores from 1 to 10, one line each with the evidence in the page's own object names and the picture's file name:
 

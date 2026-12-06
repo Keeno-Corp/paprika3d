@@ -1,10 +1,13 @@
 ---
-title: Build a three.js game with an AI agent, and check what it made before you trust it
-phrase: build a three.js game with an ai agent
-description: What changes when a coding agent that builds a three.js game can open, see, play and measure it, with the paprika3d plugin for Claude Code: the measured results, what the skill and hooks have the agent check, a game whose rule passes while its pickup has no reaction until feel says so, and what the plugin does not judge.
-meta: Build a three.js game with an AI agent like Claude Code, then check what it made: the model on screen, the controls and the feel, with the paprika3d tools.
+title: AI agent says it works but the screen is black? Make it look at the three.js game
+phrase: agent says it works but the screen is black
+description: How to stop a coding agent from reporting a vibe-coded three.js game as working when the screen is black or the model never shows: what changes when a coding agent that builds a three.js game can open, see, play and measure it, with the paprika3d plugin for Claude Code: the measured results, what the skill and hooks have the agent check, a game whose rule passes while its pickup has no reaction until feel says so, and what the plugin does not judge.
+meta: Vibe coding a 3D game and the agent says it works, but the screen is black? Give it a headless browser to look, play and check the scene with paprika3d.
 intent: ai-agent-threejs-game
 queries:
+  - "vibe coding 3d game agent black screen"
+  - "ai says my game works but the screen is black"
+  - "make the ai agent check the three.js game it built"
   - "Using ChatGPT AI and Three.JS to Help Code 3D Games"
   - "Three.js AI code generator"
   - "Vibe codding... I don't get it!"
@@ -15,7 +18,9 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# Build a three.js game with an AI agent, and check what it made before you trust it
+# AI agent says it works but the screen is black? Make it look at the three.js game
+
+Vibe coding a 3D game in the browser, and the agent says it works while the screen is black? The agent is not lying: it read its own code, found no error, and never saw the page. The fix is to let it look. With paprika3d installed in Claude Code, Cursor or Codex, the agent opens the page in its own headless Chrome, sees the picture and which objects are on screen, plays a few frames, and only then says it is done; a black canvas, a model that never loaded or one too small to see comes back as a finding instead of a "done".
 
 ## Where AI-written three.js games go wrong
 

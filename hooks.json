@@ -1,0 +1,18 @@
+{
+  "paprika3d": {
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "node ./hooks/start.js ./hooks/after-batch.js",
+        "timeout": 180
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./hooks/start.js ./hooks/before-stop.js",
+        "timeout": 10
+      }
+    ]
+  }
+}

@@ -8,7 +8,7 @@
 // can draw that frame again, HUD and overlay scenes included. `raw` keeps the unwrapped render, so that redraw skips
 // the runtime layer's switches; anything the harness draws itself runs with `depth` raised so it is not recorded.
 // `audio` counts sounds started (Web Audio sources and media play()), for feel(); `sounds` holds the names fx.js's sfx
-// pushes for those it started, in play order (build-review-1, #85).
+// pushes for those it started, in play order (#85).
 // `loads` records the fetches three's FileLoader makes: models, textures and sounds by extension, and every failure, so
 // a model that silently fails to load (no onError) is still reported by `open`.
 // `gl` holds every canvas given a WebGL context, so a page drawing with raw WebGL (no three.js) can boot and be pictured.
@@ -30,18 +30,29 @@
   };
   // A dev server's reload (Vite's client gets a `full-reload` message and calls location.reload() on a 20 ms timer) sits on
   // the paused clock until a later call steps a frame, so a reload sent after one call landed under the next, which ran
-  // twice on a fresh page (dev #369); noted here, the server reloads the page before that call and says why.
+  // twice on a fresh page; noted here, the server reloads the page before that call and says why.
   h.devReload = null;
+  // The harness freezes a page idle 10 s (browser.ts), and freezing closes its WebSockets; Vite's client reloads the page
+  // when its HMR socket closes, so the next call ran on a fresh page (1,874 reruns) and perf's goto was cancelled
+  // (net::ERR_ABORTED). A close that follows a freeze is the harness's own doing: Vite never hears of it. HMR is then off
+  // for this page (`hmrLost`): the harness reloads on a source change anyway, and reads the dev server's log for the rest.
+  let freezes = 0;
+  document.addEventListener("freeze", () => { freezes++; }, true);
   const WS = window.WebSocket;
   if (WS) window.WebSocket = class WebSocket extends WS {
     constructor(url, protocols) {
       super(url, protocols);
-      if (protocols === "vite-hmr" || Array.isArray(protocols) && protocols.includes("vite-hmr")) this.addEventListener("message", e => {
-        try {
-          const m = JSON.parse(e.data);
-          if (m?.type === "full-reload" && !(m.ifFallback && !globalThis.__vite_is_fallback_page__)) h.devReload = { path: typeof m.path === "string" ? m.path : null };
-        } catch {}
-      });
+      if (protocols === "vite-hmr" || Array.isArray(protocols) && protocols.includes("vite-hmr")) {
+        const born = freezes;
+        // added before the page's own listeners, so it runs first
+        this.addEventListener("close", e => { if (freezes > born) { e.stopImmediatePropagation(); h.hmrLost = true; } });
+        this.addEventListener("message", e => {
+          try {
+            const m = JSON.parse(e.data);
+            if (m?.type === "full-reload" && !(m.ifFallback && !globalThis.__vite_is_fallback_page__)) h.devReload = { path: typeof m.path === "string" ? m.path : null };
+          } catch {}
+        });
+      }
     }
   };
   for (const [C, m] of [[window.AudioBufferSourceNode, "start"], [window.OscillatorNode, "start"], [window.HTMLMediaElement, "play"]]) {
@@ -57,7 +68,7 @@
     h.frame.push(e);
     // `open` / `perf` `network`: real ms after navigation of the first render to the screen (not to a target)
     if (h.firstFrameAt === undefined && e.target === null) h.firstFrameAt = realNow();
-    // a scene or quad drawn to the screen, not just a clear: until then the game is still loading (look's FIRST, dev #429)
+    // a scene or quad drawn to the screen, not just a clear: until then the game is still loading (look's FIRST)
     if (e.target === null && !e.clear) h.shown = true;
   };
   // Real time (performance.now is the harness's clock) and a GPU sync: a 1-pixel clear and read of a framebuffer of the
@@ -96,7 +107,7 @@
   const pool = (r) => r.backend?.isWebGPUBackend ? r.backend.timestampQueryPool?.render ?? null : null;
   const tracked = new Map(); // a game that tracks timestamps itself keeps them on
   // shader programs a renderer holds: WebGLRenderer lists them in info.programs, WebGPURenderer keeps none there, so its
-  // render and compute pipelines (one per shader pair) are counted instead (dev #280: perf read 0 shader programs)
+  // render and compute pipelines (one per shader pair) are counted instead (perf read 0 shader programs)
   h.programs = (r) => r?.info.programs?.length ?? r?._pipelines?.caches?.size ?? 0;
   h.track = (on) => {
     for (const r of h.renderers) if (r.backend?.isWebGPUBackend && r.hasFeature?.("timestamp-query")) {
@@ -123,7 +134,7 @@
   };
   // Scenes a render call is drawing now: a call nested in one for the same scene is a view of it the game never shows,
   // so it is no view: three's WebGPU ShadowNode draws the scene again with the light's shadow camera, and on a page drawn
-  // through a RenderPipeline (bloom) no call reaches the screen, so the shadow camera was look's and eval's (dev #279).
+  // through a RenderPipeline (bloom) no call reaches the screen, so the shadow camera was look's and eval's.
   const drawing = new Set();
   const within = (scene, f) => {
     if (!scene?.isScene || drawing.has(scene)) return f();
@@ -136,14 +147,14 @@
     r.render = function (scene, camera) { const nested = drawing.has(scene); return within(scene, () => {
       const target = r.getRenderTarget(), screen = target === null;
       // Off screen, a draw into a target smaller than the last view's (and than the canvas) is a side view of the scene,
-      // not the game's: a planar reflection's mirrored camera drawn after a post-processed frame was eval's camera (dev #390)
+      // not the game's: a planar reflection's mirrored camera drawn after a post-processed frame was eval's camera
       const last = h.views.get(scene), full = (r.domElement?.width * r.domElement?.height) || Infinity,
         area = screen ? full : Math.min(target.width * target.height || full, full),
         side = !screen && last && last.camera !== camera && area < Math.min(last.area, full);
       if (scene?.isScene && !nested && (screen || !last?.screen) && !side) h.views.set(scene, { renderer: r, camera, screen, area });
       if (h.skip && !h.depth && r.domElement && !r.domElement.isConnected) { // a renderer whose canvas is not in the document
         // (a hidden thumbnail renderer the page reads back with toDataURL or readPixels, or an OffscreenCanvas) still draws
-        // in a skipped frame, or its read-back is the previous picture (dev #268); unrecorded, so look's redraw keeps the last drawn frame
+        // in a skipped frame, or its read-back is the previous picture; unrecorded, so look's redraw keeps the last drawn frame
         h.depth++; window.__clock?.drawing(1);
         try { return render.apply(this, arguments); } finally { h.depth--; window.__clock?.drawing(-1); }
       }
@@ -157,7 +168,7 @@
       // A RenderPipeline's scene pass keeps the game camera and renders inside its output quad's redraw.
       if (h.depth) return render.call(this, scene, camera && h.lookCam?.from === camera ? h.lookCam.to : camera);
       // `out`: a RenderPipeline draws its output quad with tone mapping off and the working colour space, and puts the
-      // renderer's back after, so look's redraw of that quad encoded it to sRGB a second time (dev #120)
+      // renderer's back after, so look's redraw of that quad encoded it to sRGB a second time
       record({ r, target, scene, camera, auto: [r.autoClear, r.autoClearColor, r.autoClearDepth, r.autoClearStencil], out: [r.toneMapping, r.outputColorSpace] });
       const t = h.timing ? realNow() : null;
       // three's WebGL info counts one render call at a time (autoReset), so a frame drawn in passes (bloom into render
@@ -194,7 +205,7 @@
     return biggest(drawn.length ? drawn : views, v => v[0]) ?? null;
   };
   // a view that never drew to the screen (stage()'s environment bake, before the game's first frame) is not the game's
-  // scene: `eval`'s scene and find() read it after every open and reload (opinion-3, #50)
+  // scene: `eval`'s scene and find read it after every open and reload (#50)
   h.mainScene = () => { const m = h.main(); return m?.[1].screen ? m[0] : biggest(h.scenes, s => s) ?? m?.[0]; };
   // Page elements over the game's canvas, which looks of the 3D scene never showed: a loading veil or title card dimming
   // the first frame lost 4 of 5 AA-3D votes, and an opacity-0 #loading div took an atlantis agent's clicks for 50 calls.
@@ -217,7 +228,7 @@
   h.hit = (x, y) => { // the element a pointer event at x, y reaches when it is not the canvas
     const c = h.canvas(), e = document.elementFromPoint(x, y);
     if (!c || !e || e === c || c.contains(e)) return null;
-    // "" for a visible control the click was aimed at (a swatch button read as a failure four times, feel-8); an
+    // "" for a visible control the click was aimed at (a swatch button read as a failure four times); an
     // invisible one is the trap this catches (an opacity-0 #loading div)
     const o = opacity(e);
     return o >= 0.1 && e.closest("button, a[href], input, select, textarea, label, [role=button]") ? "" : `${label(e)} (opacity ${+o.toFixed(2)})`;
@@ -226,7 +237,7 @@
   // by its own name or its nearest named parent's, picked by the runtime layer's Raycaster, else one from `url` (look's three).
   h.pick = async (x, y, url) => {
     const [scene, v] = h.main() ?? [];
-    if (!v?.screen) return null; // before the game's first frame the only view is stage()'s bake: "an unnamed Mesh" (opinion-4)
+    if (!v?.screen) return null; // before the game's first frame the only view is stage's bake: "an unnamed Mesh"
     const T = scene && (window.__threeRuntime?.THREE ?? await import(url).catch(() => null));
     if (!T) return null;
     const b = v.renderer.domElement.getBoundingClientRect(), ray = new T.Raycaster();
@@ -313,7 +324,7 @@
       }
       return { clear: +r.getClearAlpha().toFixed(2), open: +(open / pts.length).toFixed(2), background: [...bgs].sort((a, b) => b[1] - a[1])[0]?.[0] ?? dflt, texts: texts.slice(0, 3), more: Math.max(0, texts.length - 3) };
     });
-    if (behind && !behind.open) behind = null; // the scene covers every point: a clear-0 canvas under a sky dome shows nothing (dev #299)
+    if (behind && !behind.open) behind = null; // the scene covers every point: a clear-0 canvas under a sky dome shows nothing
     const els = new Map(), shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
     for (const s of h.scenes) s.traverse(o => { if (o.isCSS2DObject && o.element && shown(o)) els.set(o.element, "CSS2DRenderer"); });
     if (scene.__r3f) for (const e of (c.parentElement?.parentElement ?? c.parentElement)?.querySelectorAll("div") ?? [])

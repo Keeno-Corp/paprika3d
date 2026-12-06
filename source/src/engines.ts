@@ -1,6 +1,6 @@
 // The engine beside Chrome for `open`'s `browser`: the Firefox installed on this machine, driven by the same puppeteer-core
-// as Chrome over WebDriver BiDi (docs/decisions-2026-10-19.md: Safari's engine and playwright-core were dropped, since no
-// headless Safari engine runs on a Mac without Playwright's own build). Agents in opinion-1 wrote browser scripts of their
+// as Chrome over WebDriver BiDi (Safari's engine and playwright-core were dropped, since no
+// headless Safari engine runs on a Mac without Playwright's own build). Agents in a tester's run wrote browser scripts of their
 // own to see a page in another browser; Firefox draws hardware WebGL headless on Apple silicon (T1 2026-10-17, and the
 // puppeteer spike of 2026-10-19). Nothing is downloaded: with no Firefox, an open in it fails with one line, as Chrome's
 // does. The page is puppeteer's own; asPage covers what BiDi answers differently from Chrome.
@@ -15,6 +15,13 @@ export const BROWSERS = { chrome: "chromium", firefox: "firefox" } as const;
 export type BrowserWord = keyof typeof BROWSERS;
 /** What agents call each engine. */
 export const SAID: Record<EngineName, string> = { firefox: "firefox" };
+/** The engine a reply names: nothing for Chrome, the default; else its word and version. */
+export const engineSaid = (e: { name: "chromium" | EngineName; version: string }): string => e.name === "chromium" ? "" : `${SAID[e.name]} ${e.version}`;
+/** Whether an `open` with this browser word runs in the server's shared Chrome (no word is Chrome). */
+export const inSharedChrome = (browser?: BrowserWord): boolean => browser === undefined || BROWSERS[browser] === "chromium";
+/** Whether a play's motion probes (pacing, response) can replay it: they run on the shared Chrome, so a page in another
+ *  engine would be measured in a different one. */
+export const probesReplay = (e: { name: "chromium" | EngineName }): boolean => e.name === "chromium";
 
 /** Firefox reports `Apple M1, or similar` as the WebGL renderer by default; with the first two it names the real GPU (T1).
     layout.frame_rate 0 draws as fast as it can, not at the display's rate, as Chrome's --disable-frame-rate-limit does,

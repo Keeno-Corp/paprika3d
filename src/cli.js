@@ -45521,8 +45521,11 @@ var exports_engines = {};
 __export(exports_engines, {
   refuse: () => refuse,
   rack: () => rack,
+  probesReplay: () => probesReplay,
   notes: () => notes,
+  inSharedChrome: () => inSharedChrome,
   fallback: () => fallback,
+  engineSaid: () => engineSaid,
   engine: () => engine,
   asPage: () => asPage,
   SAID: () => SAID,
@@ -45636,7 +45639,7 @@ async function rack(name, o) {
     throw await browser.close().catch(() => {}), e;
   }
 }
-var BROWSERS, SAID, FIREFOX_PREFS, firefox = () => process.env.PAPRIKA3D_FIREFOX || (process.platform === "linux" ? "/usr/bin/firefox" : process.platform === "win32" ? "C:\\Program Files\\Mozilla Firefox\\firefox.exe" : "/Applications/Firefox.app/Contents/MacOS/firefox"), EngineUnsupported, shimNotes, NAMED, pageError = (h) => (e) => {
+var BROWSERS, SAID, engineSaid = (e) => e.name === "chromium" ? "" : `${SAID[e.name]} ${e.version}`, inSharedChrome = (browser) => browser === void 0 || BROWSERS[browser] === "chromium", probesReplay = (e) => e.name === "chromium", FIREFOX_PREFS, firefox = () => process.env.PAPRIKA3D_FIREFOX || (process.platform === "linux" ? "/usr/bin/firefox" : process.platform === "win32" ? "C:\\Program Files\\Mozilla Firefox\\firefox.exe" : "/Applications/Firefox.app/Contents/MacOS/firefox"), EngineUnsupported, shimNotes, NAMED, pageError = (h) => (e) => {
   let named = e?.name === "Error" ? e.message.match(NAMED) : null;
   if (named)
     e.name = named[1], e.message = named[2];
@@ -45683,6 +45686,7 @@ __export(exports_browser, {
   uniq: () => uniq,
   strayChromes: () => strayChromes,
   stopChrome: () => stopChrome,
+  startCommand: () => startCommand,
   reapChromes: () => reapChromes,
   readyWait: () => readyWait,
   printedLines: () => printedLines,
@@ -45813,12 +45817,18 @@ function strayChromes(ps, self2, held, isAlive) {
 function reapChromes() {
   if (process.platform === "win32")
     return Promise.resolve(0);
-  return new Promise((done) => execFile2("ps", ["-axo", "pid=,command="], { maxBuffer: 67108864 }, (err, ps) => {
-    if (err)
-      return done(0);
-    let stray = strayChromes(ps, process.pid, launching ? null : live, alive);
-    stray.forEach(killGroup), done(stray.length);
-  }));
+  return new Promise((done) => {
+    try {
+      execFile2("ps", ["-axo", "pid=,command="], { maxBuffer: 67108864 }, (err, ps) => {
+        if (err)
+          return done(0);
+        let stray = strayChromes(ps, process.pid, launching ? null : live, alive);
+        stray.forEach(killGroup), done(stray.length);
+      });
+    } catch {
+      done(0);
+    }
+  });
 }
 async function stopChrome(b2) {
   if (!b2.connected)
@@ -45858,7 +45868,7 @@ ${errors.join(`
 function gpuLine(g) {
   return `GPU: ${g.adapter ? `WebGPU adapter ${g.adapter}; WebGL names ${g.gpu || "nothing"}` : g.gpu || "unknown (no WebGL context)"}${g.software ? ". A software renderer (no GPU): frame times here say nothing of a real GPU's." : "."}`;
 }
-async function startCommand(command2, cwd) {
+async function startCommand(command2, cwd, wait = 30, host = { load: loadavg()[0], cores: cpus2().length }) {
   let watch = `exec 3<&0 </dev/null; (trap '' TERM; read _ <&3; kill -TERM 0; sleep 5; kill -KILL 0) >/dev/null 2>&1 & exec 3<&-
 ${command2}`, proc = spawn4("sh", ["-c", watch], { cwd, detached: !0, stdio: ["pipe", "pipe", "pipe"] }), log = [], part = ["", ""], url = "", out = () => [...log, ...part.filter(Boolean)].join(`
 `), found = new Promise((ok, fail) => {
@@ -45866,16 +45876,26 @@ ${command2}`, proc = spawn4("sh", ["-c", watch], { cwd, detached: !0, stdio: ["p
       let lines = (part[i] + s).replace(/\x1b\[[0-9;]*m/g, "").split(/\r\n?|\n/);
       part[i] = lines.pop().slice(-1e4);
       let from2 = 0, at = i || url ? -1 : [...lines, part[i]].findIndex((l) => LOCAL.test(l));
-      if (at >= 0)
+      if (at >= 0) {
         url = [...lines, part[i]][at].match(LOCAL)[0], log.length = 0, from2 = at + 1, ok(url);
+        let port = new URL(url).port;
+        devPorts.set(port, cwd), proc.on("close", () => {
+          if (devPorts.get(port) === cwd)
+            devPorts.delete(port);
+        });
+      }
       for (let l of lines.slice(from2))
         if (log.push(l.slice(0, 2000)) > 200)
           log.shift();
-    })), proc.on("close", () => fail(Error(`${command2} exited before printing a URL:
-${out()}`)));
-  }), timer2, timeout2 = new Promise((_3, fail) => {
-    timer2 = setTimeout(() => fail(Error(`${command2} printed no localhost URL in 30 s:
-${out()}`)), 30000);
+    })), proc.on("close", () => {
+      let port = out().match(/port (\d+) is (?:already )?in use/i)?.[1], own = port && devPorts.get(port);
+      fail(Error(`${command2} exited before printing a URL:
+${out()}${own ? `
+port ${port} is held by this harness's own dev server for ${own}, a game opened earlier in this session: pass that game's name to use it, or call \`open\` without --strictPort` : ""}`));
+    });
+  }), timer2, { ms, busy } = readyWait(host.load, host.cores), limit = wait * ms / 1e4, timeout2 = new Promise((_3, fail) => {
+    timer2 = setTimeout(() => fail(Error(`${command2} printed no localhost URL in ${Math.round(limit)} s${busy}:
+${out()}`)), limit * 1000);
   });
   try {
     return { proc, url: await Promise.race([found, timeout2]), log };
@@ -46000,7 +46020,7 @@ async function openGame(opts) {
       errors.push([first2 + gameFrame(String(e?.stack ?? ""), page.url()), ...rest2].join(`
 `));
     }), page.on("console", (m) => {
-      let at = m.type() === "error" ? m.location().url ?? "" : "/favicon.ico";
+      let at = m.type() === "error" && !/^WebSocket connection to .* failed: Page entered Back-Forward Cache/.test(m.text()) ? m.location().url ?? "" : "/favicon.ico";
       if (!at.endsWith("/favicon.ico") && !harnessLoads.has(at) && ![...harnessLoads].some((u) => m.text().includes(u)))
         errors.push(m.text() + (/^Failed to load resource/.test(m.text()) && at ? ` ${at.replace(page.url().replace(/[^/]*([?#].*)?$/, ""), "")}${at.includes("/node_modules/three/") ? " (run bun add three in cwd)" : ""}` : ""));
       if (m.type() === "warn" && m.text().startsWith("THREE.") && warned.length < 200)
@@ -46083,6 +46103,7 @@ ${INJECT}`)).identifier, load = async (go) => {
           await page.keyboard.up(key2);
       game.held.clear();
     }, game = {
+      strayNavs: 0,
       browser: b2,
       engine: { name: other ?? "chromium", version: await seat.version, ...instead && { instead } },
       page,
@@ -46160,7 +46181,10 @@ ${INJECT}`)).identifier;
         }
       }
     };
-    if (game.software)
+    if (page.on("framenavigated", (f) => {
+      if (!f.parentFrame() && !game.loading)
+        game.strayNavs++;
+    }), game.software)
       await game.configure({ software: !0 }), await page.evaluate("window.__harnessConfig && (window.__harnessConfig.software = true)");
     return game;
   } catch (e) {
@@ -46187,7 +46211,7 @@ var CHROME, CHROME_ARGS, INJECT, gpuSettled = (page) => page.evaluate(`(async ()
 }, DESCRIBE = `(() => {
   const g = window.__game, h = window.__harness;
   // which backend a WebGPURenderer page drew with: where Chrome has no WebGPU (Linux with a GPU), three falls back to WebGL 2,
-  // and a page's forceWebGL picks it whatever the browser has (dev #333)
+  // and a page's forceWebGL picks it whatever the browser has
   const gpu = h.renderers.find(r => r.isWebGPURenderer), renderer = gpu ? { renderer: gpu.backend?.isWebGPUBackend ? "WebGPURenderer on WebGPU"
     : "WebGPURenderer on its WebGL 2 backend (" + (gpu.backend?.parameters?.forceWebGL ? "the page set forceWebGL" : "this browser has no WebGPU") + ")" } : {};
   // a describe() that returns a string, not an object, is kept whole: spread, it printed one key per character (#62)
@@ -46199,7 +46223,7 @@ var CHROME, CHROME_ARGS, INJECT, gpuSettled = (page) => page.evaluate(`(async ()
   for (const o of scene?.children ?? []) if (o.name) { const k = o.name.replace(/\\d+$/, ""), g = groups.get(k); g ? g.push(o.name) : groups.set(k, [o.name]); }
   const entities = [...groups].flatMap(([k, names]) => names.length > 3 ? [k + "* (" + names.length + ")"] : names);
   return { three: h.revision, ...renderer, scenes: h.scenes.length, entities: entities.length > 50 ? [...entities.slice(0, 50), "… " + (entities.length - 50) + " more"] : entities, hasConvention: !!g };
-})()`, LOCAL, THREE_DIR = "/node_modules/three/", TYPES, staticPort = 0, staticKey = "", privateKey = () => process.env.PAPRIKA3D_PRIVATE ? staticKey ||= randomBytes(16).toString("hex") : "";
+})()`, devPorts, LOCAL, THREE_DIR = "/node_modules/three/", TYPES, staticPort = 0, staticKey = "", privateKey = () => process.env.PAPRIKA3D_PRIVATE ? staticKey ||= randomBytes(16).toString("hex") : "";
 var init_browser = __esm(() => {
   init_puppeteer_core();
   init_state();
@@ -46214,12 +46238,13 @@ var init_browser = __esm(() => {
       ...existsSync7("/dev/dri") ? [] : ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-angle=swiftshader"]
     ] : [],
     ...(process.env.PAPRIKA3D_CHROME_ARGS ?? "").split(/\s+/).filter(Boolean)
-  ], INJECT = ["devtools.js", "geometry.js", "clock.js"].map((f) => readFileSync8(join8(import.meta.dirname, "inject", f), "utf8")).join(`
+  ], INJECT = ["devtools.js", "geometry.js", "clock.js", "network.js"].map((f) => readFileSync8(join8(import.meta.dirname, "inject", f), "utf8")).join(`
 `);
   harnessLoads = /* @__PURE__ */ new Set, NOT_GAME = /\/(node_modules|runtime\/dist)\/|\/(three|three\.module|three\.core|three-runtime|geo)\.js$/;
   live = /* @__PURE__ */ new Set;
   launched = [];
   versions = /* @__PURE__ */ new WeakMap, NAV_LOST = /Execution context was destroyed|Cannot find context with specified id|Not attached to an active page|detached Frame/;
+  devPorts = /* @__PURE__ */ new Map;
   LOCAL = /https?:\/\/(?:localhost|127\.0\.0\.1):\d+[^\s]*/, TYPES = {
     ".html": "text/html",
     ".js": "text/javascript",
@@ -46232,6 +46257,11 @@ var init_browser = __esm(() => {
     ".jpg": "image/jpeg",
     ".glb": "model/gltf-binary"
   };
+});
+
+var LIBRARY, MODELS;
+var init_library = __esm(() => {
+  LIBRARY = { models: 84249, textures: 3747, hdris: 1434 }, MODELS = LIBRARY.models.toLocaleString("en-US");
 });
 
 import { createReadStream as createReadStream3, readFileSync as readFileSync9, readdirSync as readdirSync4, mkdirSync as mkdirSync5, rmSync as rmSync5, statSync as statSync6, existsSync as existsSync8 } from "node:fs";
@@ -46348,12 +46378,18 @@ function strayChromes2(ps, self2, held, isAlive) {
 function reapChromes2() {
   if (process.platform === "win32")
     return Promise.resolve(0);
-  return new Promise((done) => execFile3("ps", ["-axo", "pid=,command="], { maxBuffer: 67108864 }, (err, ps) => {
-    if (err)
-      return done(0);
-    let stray = strayChromes2(ps, process.pid, launching2 ? null : live2, alive2);
-    stray.forEach(killGroup2), done(stray.length);
-  }));
+  return new Promise((done) => {
+    try {
+      execFile3("ps", ["-axo", "pid=,command="], { maxBuffer: 67108864 }, (err, ps) => {
+        if (err)
+          return done(0);
+        let stray = strayChromes2(ps, process.pid, launching2 ? null : live2, alive2);
+        stray.forEach(killGroup2), done(stray.length);
+      });
+    } catch {
+      done(0);
+    }
+  });
 }
 async function stopChrome2(b2) {
   if (!b2.connected)
@@ -46393,7 +46429,7 @@ ${errors.join(`
 function gpuLine2(g) {
   return `GPU: ${g.adapter ? `WebGPU adapter ${g.adapter}; WebGL names ${g.gpu || "nothing"}` : g.gpu || "unknown (no WebGL context)"}${g.software ? ". A software renderer (no GPU): frame times here say nothing of a real GPU's." : "."}`;
 }
-async function startCommand2(command2, cwd) {
+async function startCommand2(command2, cwd, wait = 30, host = { load: loadavg2()[0], cores: cpus3().length }) {
   let watch = `exec 3<&0 </dev/null; (trap '' TERM; read _ <&3; kill -TERM 0; sleep 5; kill -KILL 0) >/dev/null 2>&1 & exec 3<&-
 ${command2}`, proc = spawn5("sh", ["-c", watch], { cwd, detached: !0, stdio: ["pipe", "pipe", "pipe"] }), log = [], part = ["", ""], url = "", out = () => [...log, ...part.filter(Boolean)].join(`
 `), found = new Promise((ok, fail) => {
@@ -46401,16 +46437,26 @@ ${command2}`, proc = spawn5("sh", ["-c", watch], { cwd, detached: !0, stdio: ["p
       let lines = (part[i] + s).replace(/\x1b\[[0-9;]*m/g, "").split(/\r\n?|\n/);
       part[i] = lines.pop().slice(-1e4);
       let from2 = 0, at = i || url ? -1 : [...lines, part[i]].findIndex((l) => LOCAL2.test(l));
-      if (at >= 0)
+      if (at >= 0) {
         url = [...lines, part[i]][at].match(LOCAL2)[0], log.length = 0, from2 = at + 1, ok(url);
+        let port = new URL(url).port;
+        devPorts2.set(port, cwd), proc.on("close", () => {
+          if (devPorts2.get(port) === cwd)
+            devPorts2.delete(port);
+        });
+      }
       for (let l of lines.slice(from2))
         if (log.push(l.slice(0, 2000)) > 200)
           log.shift();
-    })), proc.on("close", () => fail(Error(`${command2} exited before printing a URL:
-${out()}`)));
-  }), timer2, timeout2 = new Promise((_3, fail) => {
-    timer2 = setTimeout(() => fail(Error(`${command2} printed no localhost URL in 30 s:
-${out()}`)), 30000);
+    })), proc.on("close", () => {
+      let port = out().match(/port (\d+) is (?:already )?in use/i)?.[1], own = port && devPorts2.get(port);
+      fail(Error(`${command2} exited before printing a URL:
+${out()}${own ? `
+port ${port} is held by this harness's own dev server for ${own}, a game opened earlier in this session: pass that game's name to use it, or call \`open\` without --strictPort` : ""}`));
+    });
+  }), timer2, { ms, busy } = readyWait2(host.load, host.cores), limit = wait * ms / 1e4, timeout2 = new Promise((_3, fail) => {
+    timer2 = setTimeout(() => fail(Error(`${command2} printed no localhost URL in ${Math.round(limit)} s${busy}:
+${out()}`)), limit * 1000);
   });
   try {
     return { proc, url: await Promise.race([found, timeout2]), log };
@@ -46535,7 +46581,7 @@ async function openGame2(opts) {
       errors.push([first2 + gameFrame2(String(e?.stack ?? ""), page.url()), ...rest2].join(`
 `));
     }), page.on("console", (m) => {
-      let at = m.type() === "error" ? m.location().url ?? "" : "/favicon.ico";
+      let at = m.type() === "error" && !/^WebSocket connection to .* failed: Page entered Back-Forward Cache/.test(m.text()) ? m.location().url ?? "" : "/favicon.ico";
       if (!at.endsWith("/favicon.ico") && !harnessLoads2.has(at) && ![...harnessLoads2].some((u) => m.text().includes(u)))
         errors.push(m.text() + (/^Failed to load resource/.test(m.text()) && at ? ` ${at.replace(page.url().replace(/[^/]*([?#].*)?$/, ""), "")}${at.includes("/node_modules/three/") ? " (run bun add three in cwd)" : ""}` : ""));
       if (m.type() === "warn" && m.text().startsWith("THREE.") && warned.length < 200)
@@ -46618,6 +46664,7 @@ ${INJECT2}`)).identifier, load = async (go) => {
           await page.keyboard.up(key2);
       game.held.clear();
     }, game = {
+      strayNavs: 0,
       browser: b2,
       engine: { name: other ?? "chromium", version: await seat.version, ...instead && { instead } },
       page,
@@ -46695,7 +46742,10 @@ ${INJECT2}`)).identifier;
         }
       }
     };
-    if (game.software)
+    if (page.on("framenavigated", (f) => {
+      if (!f.parentFrame() && !game.loading)
+        game.strayNavs++;
+    }), game.software)
       await game.configure({ software: !0 }), await page.evaluate("window.__harnessConfig && (window.__harnessConfig.software = true)");
     return game;
   } catch (e) {
@@ -46722,7 +46772,7 @@ var CHROME2, CHROME_ARGS2, INJECT2, gpuSettled2 = (page) => page.evaluate(`(asyn
 }, DESCRIBE2 = `(() => {
   const g = window.__game, h = window.__harness;
   // which backend a WebGPURenderer page drew with: where Chrome has no WebGPU (Linux with a GPU), three falls back to WebGL 2,
-  // and a page's forceWebGL picks it whatever the browser has (dev #333)
+  // and a page's forceWebGL picks it whatever the browser has
   const gpu = h.renderers.find(r => r.isWebGPURenderer), renderer = gpu ? { renderer: gpu.backend?.isWebGPUBackend ? "WebGPURenderer on WebGPU"
     : "WebGPURenderer on its WebGL 2 backend (" + (gpu.backend?.parameters?.forceWebGL ? "the page set forceWebGL" : "this browser has no WebGPU") + ")" } : {};
   // a describe() that returns a string, not an object, is kept whole: spread, it printed one key per character (#62)
@@ -46734,7 +46784,7 @@ var CHROME2, CHROME_ARGS2, INJECT2, gpuSettled2 = (page) => page.evaluate(`(asyn
   for (const o of scene?.children ?? []) if (o.name) { const k = o.name.replace(/\\d+$/, ""), g = groups.get(k); g ? g.push(o.name) : groups.set(k, [o.name]); }
   const entities = [...groups].flatMap(([k, names]) => names.length > 3 ? [k + "* (" + names.length + ")"] : names);
   return { three: h.revision, ...renderer, scenes: h.scenes.length, entities: entities.length > 50 ? [...entities.slice(0, 50), "… " + (entities.length - 50) + " more"] : entities, hasConvention: !!g };
-})()`, LOCAL2, THREE_DIR2 = "/node_modules/three/", TYPES2, staticPort2 = 0, staticKey2 = "", privateKey2 = () => process.env.PAPRIKA3D_PRIVATE ? staticKey2 ||= randomBytes2(16).toString("hex") : "";
+})()`, devPorts2, LOCAL2, THREE_DIR2 = "/node_modules/three/", TYPES2, staticPort2 = 0, staticKey2 = "", privateKey2 = () => process.env.PAPRIKA3D_PRIVATE ? staticKey2 ||= randomBytes2(16).toString("hex") : "";
 var init_browser2 = __esm(() => {
   init_puppeteer_core();
   init_state();
@@ -46749,12 +46799,13 @@ var init_browser2 = __esm(() => {
       ...existsSync8("/dev/dri") ? [] : ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-angle=swiftshader"]
     ] : [],
     ...(process.env.PAPRIKA3D_CHROME_ARGS ?? "").split(/\s+/).filter(Boolean)
-  ], INJECT2 = ["devtools.js", "geometry.js", "clock.js"].map((f) => readFileSync9(join9(import.meta.dirname, "inject", f), "utf8")).join(`
+  ], INJECT2 = ["devtools.js", "geometry.js", "clock.js", "network.js"].map((f) => readFileSync9(join9(import.meta.dirname, "inject", f), "utf8")).join(`
 `);
   harnessLoads2 = /* @__PURE__ */ new Set, NOT_GAME2 = /\/(node_modules|runtime\/dist)\/|\/(three|three\.module|three\.core|three-runtime|geo)\.js$/;
   live2 = /* @__PURE__ */ new Set;
   launched2 = [];
   versions2 = /* @__PURE__ */ new WeakMap, NAV_LOST2 = /Execution context was destroyed|Cannot find context with specified id|Not attached to an active page|detached Frame/;
+  devPorts2 = /* @__PURE__ */ new Map;
   LOCAL2 = /https?:\/\/(?:localhost|127\.0\.0\.1):\d+[^\s]*/, TYPES2 = {
     ".html": "text/html",
     ".js": "text/javascript",
@@ -48452,6 +48503,20 @@ function traceOf(path14, col) {
   let via = ends.map((f) => ` → ${f === hi ? "peak" : "low"} ${num(xs[f])} at frame ${f}`).join("");
   return { trace, line: `${path14}: ${num(first2)}${via} → ${num(last3)} at frame ${settled}; first changed at frame ${i}` };
 }
+function stepHint(s) {
+  let n = (v2) => typeof v2 === "number" ? `, frames: ${v2}` : "", f = n(s.frames), xy = (v2) => Array.isArray(v2) ? `x: ${v2[0]}, y: ${v2[1]}` : "x, y", key2 = (k) => JSON.stringify(typeof k === "string" ? k : "a");
+  if ("click" in s)
+    return `a click is { mouse: "click", x, y } in page pixels (look lists each object's box)${typeof s.click === "string" ? "; for a DOM button, eval `document.querySelector(...).click()`" : ""}`;
+  if ("hold" in s || "press" in s)
+    return `a key is { key: ${key2(s.hold ?? s.press)}${f} } (held for its frames, then released)`;
+  if ("move" in s)
+    return `a pointer move is { mouse: "move", ${xy(s.move)} }`;
+  if ("keys" in s && Array.isArray(s.keys))
+    return `keys held together are one step each with down: true and frames: 0, then a wait: ${s.keys.map((k) => `{ key: ${key2(k)}, down: true, frames: 0 }`).join(", ")}, { wait: ${typeof s.frames === "number" ? s.frames : 60} }, then { key, down: false } for each`;
+  if ("act" in s && s.act && typeof s.act === "object")
+    return `an action is { action: ${JSON.stringify(s.act.action ?? "name")}, ...its args } (window.__game.act)`;
+  return "";
+}
 function recordable(steps, video) {
   let max = video ? VIDEO_MAX_S : RECORD_MAX_S, kind = video ? "a video" : "a recording", fixed = fixedFrames(steps);
   if (!fixed && !steps.some(isUntil))
@@ -48464,8 +48529,10 @@ function recordable(steps, video) {
 function act(game, steps, { trace, expect, record, video: filming } = {}) {
   return game.queue(async () => {
     let bad = Array.isArray(steps) ? steps.find((s) => !s || typeof s !== "object" || !KINDS.some((k) => (k in s))) : void 0;
-    if (bad !== void 0)
-      throw Error(`unknown step ${JSON.stringify(bad)}: each step has one of ${KINDS.join(", ")}; nothing was played`);
+    if (bad !== void 0) {
+      let hint2 = bad && typeof bad === "object" ? stepHint(bad) : "";
+      throw Error(`unknown step ${JSON.stringify(bad)}: ${hint2 ? `${hint2}; ` : ""}each step has one of ${KINDS.join(", ")}; nothing was played`);
+    }
     let wrong = Array.isArray(steps) ? steps.map(stray).find(Boolean) : void 0;
     if (wrong)
       throw Error(wrong);
@@ -48747,7 +48814,7 @@ var STATE = "window.__game?.observe ? __game.observe() : null", NAMES, motionSta
   let rank = NAMES.length;
   if (!subject) scene?.traverse(x => { const i = NAMES.findIndex(n => x.name?.toLowerCase().startsWith(n)); if (i >= 0 && i < rank) { rank = i; subject = x; } });
   // each sample updates the subject's world matrix first: a pose set since the last render is not in it yet
-  let f = 0; // frames from the start of the steps, as trace and until count (opinion-4: 7 of 9 saw two counts)
+  let f = 0; // frames from the start of the steps, as trace and until count (7 of 9 saw two counts)
   const contact = (${CONTACT})(subject);
   const samples = [], screen = [0, 0, 0], sample = () => {
     subject.updateWorldMatrix(true, false); const e = subject.matrixWorld.elements, prev = samples.at(-1);
@@ -48790,7 +48857,11 @@ var STATE = "window.__game?.observe ? __game.observe() : null", NAMES, motionSta
   }, each = steps.map((s) => isUntil(s) ? max(s) : fixedFrames([s])), at = each.indexOf(Math.max(0, ...each));
   return { asked: each.reduce((a2, b2) => a2 + b2, 0), ...at >= 0 && { most: { at: at + 1, step: steps[at], frames: each[at] } }, now: () => 0 };
 }, SCROLL = '(() => {\n  const pct = n => Math.round(n * 100) + "%", max = document.documentElement.scrollHeight - innerHeight, y = Math.round(scrollY);\n  const out = [`Scroll: ${y} of ${max} px (${pct(max > 0 ? y / max : 0)})`];\n  let lenis = false;\n  for (const k of Object.keys(window)) { let v; try { v = window[k]; } catch { continue; }\n    if (typeof v?.targetScroll === "number" && typeof v.animatedScroll === "number") { lenis = true; out.push(`Lenis (window.${k}): target ${Math.round(v.targetScroll)} px, at ${Math.round(v.animatedScroll)} px`); } }\n  if (window.lenisVersion && !lenis) out.push(`Lenis ${window.lenisVersion}: its instance is not on window, so its progress is unknown`);\n  const st = window.ScrollTrigger?.getAll?.() ?? [];\n  if (st.length) out.push(`ScrollTrigger: ${st.length} triggers at ${st.slice(0, 8).map(t => pct(t.progress)).join(", ")}`);\n  const c = __harness.canvas(), el = c && [...c.parentElement?.children ?? []].find(e => e !== c && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1);\n  if (el) out.push(`drei ScrollControls: its own scroll element at ${pct(el.scrollTop / (el.scrollHeight - el.clientHeight))}, which a window scroll does not move`);\n  return out.join("; ");\n})()', GAME_WAIT_S = 5, GAME_LATE, gameUp = (game, keys) => game.page.evaluate(`(async (keys) => { const up = () => keys.every(k => window.__game?.[k]);
-  for (const end = __clock.realNow() + ${GAME_WAIT_S * 1000}; !up() && __clock.realNow() < end;) await __clock.realSleep(20); return up(); })(${JSON.stringify(keys)})`).catch(() => !1), keyHint = (e) => {
+  for (const end = __clock.realNow() + ${GAME_WAIT_S * 1000}; !up() && __clock.realNow() < end;) await __clock.realSleep(20); return up(); })(${JSON.stringify(keys)})`).catch((e) => {
+  if (NAV_LOST2.test(String(e?.message)))
+    throw e;
+  return !1;
+}), keyHint = (e) => {
   throw e.message.startsWith("Unknown key") ? Error(`${e.message}; use KeyboardEvent.key names (ArrowRight, a, " " for space, Enter)`) : e;
 }, play = (game, steps) => run(game, steps).then((r) => r.hint);
 var init_input = __esm(() => {
@@ -48883,6 +48954,22 @@ function sourceFiles(cwd, visit) {
   };
   walk("");
 }
+function contentHashes(cwd, files) {
+  let out = {}, add = (f) => {
+    try {
+      out[f] = createHash3("sha1").update(readFileSync10(f)).digest("hex");
+    } catch {}
+  };
+  if (files)
+    for (let f of files)
+      add(f);
+  else
+    sourceFiles(cwd, (path14, binary) => {
+      if (!binary)
+        add(join10(cwd, path14));
+    });
+  return out;
+}
 var SKIP_DIRS, SKIP_TOP, isStoreCopy = (name, entries) => name === "game-state.js" || name === "physics-worker.js" && entries.some((e) => e.name === "game-state.js"), BINARY, fingerprint = (cwd) => fingerprints(cwd).sources, gone = (fn, skip = !0) => {
   try {
     return fn();
@@ -48892,7 +48979,7 @@ var SKIP_DIRS, SKIP_TOP, isStoreCopy = (name, entries) => name === "game-state.j
   }
 };
 var init_fingerprint = __esm(() => {
-  SKIP_DIRS = /* @__PURE__ */ new Set(["node_modules", "dist", "build", "paprika3d", "paprika-loop"]), SKIP_TOP = /* @__PURE__ */ new Set(["paprika3d", "paprika-loop", "geo.js", "fx.js", "three-runtime.js", "game-contract.json", "game-tests.json", "game-runtime.json", "public/game-runtime.json"]), BINARY = /* @__PURE__ */ new Set([
+  SKIP_DIRS = /* @__PURE__ */ new Set(["node_modules", "dist", "build", "paprika3d", "paprika-loop"]), SKIP_TOP = /* @__PURE__ */ new Set(["paprika3d", "paprika-loop", "geo.js", "fx.js", "fx.d.ts", "navmesh.js", "three-runtime.js", "game-contract.json", "game-tests.json", "game-runtime.json", "public/game-runtime.json"]), BINARY = /* @__PURE__ */ new Set([
     ".png",
     ".jpg",
     ".jpeg",
@@ -48928,32 +49015,40 @@ var init_fingerprint = __esm(() => {
 });
 
 var COLOUR_SPACES = `(() => {
-  const mats = new Set();
-  window.__harness.mainScene()?.traverseVisible(o => { for (const m of [o.material].flat()) if (m) mats.add(m); });
-  return ((mats) => {
-  const out = [], colour = new Set(), data = new Set();
-  for (const m of mats) {
-    for (const k of ["map", "emissiveMap"]) { const t = m[k]; if (t?.isTexture && !t.isRenderTargetTexture && t.colorSpace !== "srgb") colour.add(t); }
+  const objs = [];
+  window.__harness.mainScene()?.traverseVisible(o => { if (o.material) objs.push(o); });
+  return ((objs) => {
+  const out = [], colour = new Map(), data = new Set();
+  const named = o => { let n = o; while (n && !n.isScene && !n.name) n = n.parent; return n && !n.isScene ? n.name : o.type; };
+  const image = t => { const src = String(t.image?.currentSrc || t.image?.src || t.source?.data?.src || "");
+    return src && !/^(data|blob):/.test(src) ? src.split(/[?#]/)[0].split("/").pop() : t.name || ""; };
+  for (const o of objs) for (const m of [o.material].flat()) {
+    if (!m) continue;
+    for (const k of ["map", "emissiveMap"]) { const t = m[k]; if (t?.isTexture && !t.isRenderTargetTexture && t.colorSpace !== "srgb" && !colour.has(t))
+      colour.set(t, \`\${named(o)} (\${m.name || m.type}.\${k}\${image(t) ? \`, \${image(t)}\` : ""})\`); }
     for (const k of ["normalMap", "roughnessMap", "metalnessMap", "aoMap"]) { const t = m[k]; if (t?.isTexture && t.colorSpace === "srgb") data.add(t); }
   }
-  if (colour.size) out.push(\`Lighting: \${colour.size} colour textures not tagged sRGB (texture.colorSpace = SRGBColorSpace): they draw washed out.\`);
+  const where = [...colour.values()], some = where.slice(0, 3), more = where.length - some.length;
+  const on = more ? \`\${some.join(", ")} and \${more} more\` : some.length > 1 ? \`\${some.slice(0, -1).join(", ")} and \${some.at(-1)}\` : some[0];
+  if (colour.size) out.push(\`Lighting: \${colour.size} colour textures not tagged sRGB (texture.colorSpace = SRGBColorSpace), on \${on}: they draw washed out.\`);
   if (data.size) out.push(\`Lighting: \${data.size} data textures (normal, roughness, metalness, ao) tagged sRGB: set texture.colorSpace = NoColorSpace.\`);
   return out;
-})(mats);
+})(objs);
 })()`, SETUP;
 var init_lighting = __esm(() => {
   SETUP = `(() => {
   // the same as VIEW in look.ts: the game's scene, the renderer and camera that last drew it, or \`look\`'s stand-in camera
   const h = window.__harness, [scene, { renderer: r, camera: c0 }] = h.main(), camera = h.lookCam?.from === c0 ? h.lookCam.to : c0;
-  const out = [], mats = new Set(), meshes = [], lights = [];
+  const out = [], mats = new Set(), objs = [], meshes = [], lights = [];
   scene.traverseVisible(o => {
+    if (o.material) objs.push(o);
     for (const m of [o.material].flat()) if (m) mats.add(m);
     if (o.isLight && o.castShadow && o.shadow?.camera && !o.isPointLight) lights.push(o); // a point light's shadow is a cube, not one camera
     if (o.castShadow && o.geometry) meshes.push(o);
   });
   // only lit materials go past 1 and clip; a frame drawn into a render target is a post chain, whose OutputPass
   // tone-maps (\`open\` checks the source for it), and so is a RenderPipeline with outputColorTransform false whose
-  // output has no renderOutput() left to the renderer's tone mapping: the page's own curve (dev #114). renderOutput(x)
+  // output has no renderOutput left to the renderer's tone mapping: the page's own curve. renderOutput(x)
   // with no tone mapping of its own, three's documented form, reads renderer.toneMapping, so that frame keeps the line.
   const lit = m => m.isMeshStandardMaterial || m.isMeshStandardNodeMaterial || m.isMeshPhongMaterial || m.isMeshLambertMaterial || m.isMeshToonMaterial;
   const defers = node => { const seen = new Set(), walk = n => { if (!n || seen.has(n)) return false; seen.add(n);
@@ -48963,16 +49058,23 @@ var init_lighting = __esm(() => {
     return m?.contextNode?.value?.renderPipeline?.outputColorTransform === false && !defers(m.fragmentNode); };
   try { if (r.toneMapping === 0 && !h.frame.some(own) && [...mats].some(lit))
     out.push("Lighting: no tone mapping (renderer.toneMapping is NoToneMapping): bright colours clip to white; ACESFilmicToneMapping, AgXToneMapping or NeutralToneMapping avoid it, and ACES also mutes saturated colours, which a bright stylised look may not want."); } catch {}
-  try { out.push(...(${`(mats) => {
-  const out = [], colour = new Set(), data = new Set();
-  for (const m of mats) {
-    for (const k of ["map", "emissiveMap"]) { const t = m[k]; if (t?.isTexture && !t.isRenderTargetTexture && t.colorSpace !== "srgb") colour.add(t); }
+  try { out.push(...(${`(objs) => {
+  const out = [], colour = new Map(), data = new Set();
+  const named = o => { let n = o; while (n && !n.isScene && !n.name) n = n.parent; return n && !n.isScene ? n.name : o.type; };
+  const image = t => { const src = String(t.image?.currentSrc || t.image?.src || t.source?.data?.src || "");
+    return src && !/^(data|blob):/.test(src) ? src.split(/[?#]/)[0].split("/").pop() : t.name || ""; };
+  for (const o of objs) for (const m of [o.material].flat()) {
+    if (!m) continue;
+    for (const k of ["map", "emissiveMap"]) { const t = m[k]; if (t?.isTexture && !t.isRenderTargetTexture && t.colorSpace !== "srgb" && !colour.has(t))
+      colour.set(t, \`\${named(o)} (\${m.name || m.type}.\${k}\${image(t) ? \`, \${image(t)}\` : ""})\`); }
     for (const k of ["normalMap", "roughnessMap", "metalnessMap", "aoMap"]) { const t = m[k]; if (t?.isTexture && t.colorSpace === "srgb") data.add(t); }
   }
-  if (colour.size) out.push(\`Lighting: \${colour.size} colour textures not tagged sRGB (texture.colorSpace = SRGBColorSpace): they draw washed out.\`);
+  const where = [...colour.values()], some = where.slice(0, 3), more = where.length - some.length;
+  const on = more ? \`\${some.join(", ")} and \${more} more\` : some.length > 1 ? \`\${some.slice(0, -1).join(", ")} and \${some.at(-1)}\` : some[0];
+  if (colour.size) out.push(\`Lighting: \${colour.size} colour textures not tagged sRGB (texture.colorSpace = SRGBColorSpace), on \${on}: they draw washed out.\`);
   if (data.size) out.push(\`Lighting: \${data.size} data textures (normal, roughness, metalness, ao) tagged sRGB: set texture.colorSpace = NoColorSpace.\`);
   return out;
-}`})(mats)); } catch {}
+}`})(objs)); } catch {}
   try { if (!scene.environment && !scene.environmentNode) {
     const n = [...mats].filter(m => (m.isMeshStandardMaterial || m.isMeshStandardNodeMaterial) && !m.envMap && m.metalness >= 0.5).length;
     if (n) out.push(\`Lighting: \${n} metallic materials with no environment map (scene.environment unset): metal reflects nothing and draws black. Bake a RoomEnvironment through PMREMGenerator, or call stage() from fx.js.\`);
@@ -48986,7 +49088,7 @@ var init_lighting = __esm(() => {
     // area. A shadow camera that follows the player (gpu-4x4-5 kart: "67 of 181") leaves distant scenery out, as it should.
     camera.updateMatrixWorld();
     // distances across the light only, with mid at the eye's own light depth: the box centre (NDC z 0) sat 18-20 units
-    // under the ground and stretched reach to ~87 units for a ±34 box (natural-1, #88)
+    // under the ground and stretched reach to ~87 units for a ±34 box (#88)
     const eye = v.clone().setFromMatrixPosition(camera.matrixWorld), dir = sc.getWorldDirection(v.clone());
     const UP = camera.up.clone().normalize(), ground = p => { const d = p.clone().sub(eye); return d.sub(UP.clone().multiplyScalar(d.dot(UP))).length(); }; // camera.up: a z-up game too
     const across = p => { p.sub(eye); return p.sub(dir.clone().multiplyScalar(p.dot(dir))).length(); }; // changes p
@@ -48999,7 +49101,7 @@ var init_lighting = __esm(() => {
     for (const o of meshes) {
       const box = new Box3().setFromObject(o);
       // and along the ground: under a low sun behind a chase camera, "across" drops the distance down the road, and a
-      // billboard 152 units ahead of a 110-unit box counted (report 6ea6c65f)
+      // billboard 152 units ahead of a 110-unit box counted
       const c = box.isEmpty() ? null : box.clampPoint(eye, v.clone());
       if (!c || ground(c) > reach || across(c) > reach) continue;
       let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, far = 0, a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity, front = 0;
@@ -49032,10 +49134,10 @@ var COPLANAR = `(() => {
   const h = window.__harness, budget = window.__harnessConfig?.coplanarWork ?? 3.5e7, late = (share = 1) => spent > budget * share;
   const [scene, { camera: c0 }] = h.main(), camera = h.lookCam?.from === c0 ? h.lookCam.to : c0; // as SETUP: \`look\`'s stand-in camera
   // a material that places its own vertices draws elsewhere than its geometry (a node material's positionNode or vertexNode,
-  // a displacement map: a clipmap terrain's flat levels lifted from a height texture read as 48 fights, dev #317); polygon
+  // a displacement map: a clipmap terrain's flat levels lifted from a height texture read as 48 fights); polygon
   // offset is the fix; no depth test never fights
   // a material that draws no colour is not seen to flicker (a click target's hit box: material.visible = false, colorWrite
-  // off or opacity 0, dev #420); only one that still writes depth stays in, since it cuts flickering holes in a mesh that draws
+  // off or opacity 0); only one that still writes depth stays in, since it cuts flickering holes in a mesh that draws
   const blank = m => m.colorWrite === false || (m.transparent && m.opacity === 0);
   const skip = m => !m || m.visible === false || (blank(m) && !m.depthWrite) || m.polygonOffset || !m.depthTest || m.isShaderMaterial || Object.hasOwn(m, "onBeforeCompile") || m.positionNode || m.vertexNode || (m.displacementMap && m.displacementScale);
   const meshes = [];
@@ -49048,7 +49150,7 @@ var COPLANAR = `(() => {
   const size = o => o.geometry.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis();
   meshes.sort((a, b) => size(b) - size(a));
   // world-space triangles, largest meshes first; an InstancedMesh's instances are all its own triangles (a wall of
-  // instanced bricks whose top row is flush with the mortar fights there, not at the first brick: 3jsbench pilot-1)
+  // instanced bricks whose top row is flush with the mortar fights there, not at the first brick: 3JSBench)
   // shortcut: a mesh over 20k triangles (instances included) is judged by its first 20k, the scene by its first 500k;
   // raise them if a big merged mesh hides a fight. Two instances of one InstancedMesh pair as two faces of one mesh do.
   const tris = [], per9 = [], unchecked = new Set(); // unchecked: meshes some of whose faces were not compared within the budget
@@ -49080,7 +49182,7 @@ var COPLANAR = `(() => {
   // a plane's faces in one flat list of (offset, mesh, face): string keys and a Map per offset and mesh took half the time
   const planes = new Map(), cx = e[12], cy = e[13], cz = e[14], K = 2001;
   // world to clip space, to tell a fight inside this camera's view from one outside it (a roof 230 units behind a camera in
-  // a ship's hold read as in view, dev #269)
+  // a ship's hold read as in view)
   const clipM = new camera.matrixWorld.constructor().copy(camera.matrixWorld).invert().premultiply(camera.projectionMatrix).elements;
   for (let mi = 0; mi < tris.length; mi++) {
     // each face keyed by the side it draws (BackSide draws the faces turned away, so its normal is flipped); whether the
@@ -49121,7 +49223,7 @@ var COPLANAR = `(() => {
   }
   // fights between meshes first: one mesh's own faces (most meshes have some in one plane) must not spend the budget first;
   // those cheapest first, so one big shared plane cannot spend the budget on its own (16 flat terrain chunks: not checked
-  // for 141 of 141 meshes, dev #315); then each mesh's own faces mesh by mesh, so a check out of budget has compared every
+  // for 141 of 141 meshes); then each mesh's own faces mesh by mesh, so a check out of budget has compared every
   // face of the first meshes (by normal, every curved mesh had a face left: checked 0 of 103)
   work.sort((a, b) => (b[1].size > 1) - (a[1].size > 1) || (a[1].size > 1 && a[2] - b[2]) || a[1].keys().next().value - b[1].keys().next().value);
   const owner = (o) => { for (let p = o.parent; p; p = p.parent) if (p.name) return ' in "' + p.name + '"'; return ""; };
@@ -49160,7 +49262,7 @@ var COPLANAR = `(() => {
       // under 1e-4, some 150 pixels of a 1280 × 800 picture, a flicker no player notices
       const mu = (u0 + u1) / 2, mv = (v0 + v1) / 2, z = dist(mu, mv, dA), looks = area / (z * z), gap = 2 * step(z);
       if (looks < 1e-4 || Math.abs(dA - dB) > gap) return;
-      if ([a, b].every(mi => blank([meshes[mi].material].flat()[0]))) return; // neither draws a colour (dev #420)
+      if ([a, b].every(mi => blank([meshes[mi].material].flat()[0]))) return; // neither draws a colour
       // the camera sees the fight when the faces' drawn side is turned to it, or when both draw both sides
       const double = (mi) => [meshes[mi].material].flat()[0].side === 2;
       const facing = (double(a) && double(b)) || nx * (cx - mu * ux - mv * vx - dA * nx) + ny * (cy - mu * uy - mv * vy - dA * ny) + nz * (cz - mu * uz - mv * vz - dA * nz) > 0;
@@ -49177,7 +49279,7 @@ var COPLANAR = `(() => {
       const axis = ["x", "y", "z"].find((_, k) => Math.abs([nx, ny, nz][k]) === 1), w = tris[a];
       const where = axis ? axis + " = " + w[t + "xyz".indexOf(axis)].toFixed(2) : "a plane facing (" + [nx, ny, nz].map(x => x.toFixed(2)).join(", ") + ")";
       const pair = (a === b ? label(meshes[a]) + which + " has two faces in one plane" : both(meshes[a], meshes[b]) + " share a face plane") + " (" + where + ") over " + f(u1 - u0) + " × " + f(v1 - v0) + " units"
-        // a mesh fighting itself: where this place is, since its name alone does not find it in a merged mesh (dev #417)
+        // a mesh fighting itself: where this place is, since its name alone does not find it in a merged mesh
         + (a === b ? " around (" + [mu * ux + mv * vx + dA * nx, mu * uy + mv * vy + dA * ny, mu * uz + mv * vz + dA * nz].map(x => +x.toFixed(1) || 0).join(", ") + ")" : "");
       const k = [nx, ny, nz].map(Math.abs), big = k.indexOf(Math.max(...k)), toward = big === 1 ? (ny > 0 ? "above" : "below") : "the " + ([nx, ny, nz][big] > 0 ? "+" : "-") + "xyz"[big] + " side";
       // the gap the depth buffer can tell apart at this distance, so the agent knows how far is enough
@@ -49215,7 +49317,7 @@ var COPLANAR = `(() => {
       // one region per instance (or pair of instances) of an InstancedMesh: one box around every copy's pairs spanned the
       // island ("over 34 × 43 units" for 3 houses), where no copy has a fight that big
       // and one per group of faces that overlap in a plain mesh: 100 houses merged into one geometry, two boards overlapping
-      // on each, read "over 8.3 × 240 units", the spread of the whole mesh (dev #417)
+      // on each, read "over 8.3 × 240 units", the spread of the whole mesh
       const many = per9[A.mi] < Infinity, inst = k => (A.l[k] / per9[A.mi]) | 0, regions = new Map(), pairs = [];
       const up = new Int32Array(n).map((_, k) => k), root = k => { while (up[k] !== k) k = up[k] = up[up[k]]; return k; };
       for (let oi = 0; oi < n; oi++) {
@@ -49532,8 +49634,8 @@ function cameras(game, cwd, cams) {
       throw Error(`look: cameras takes 1 to ${SHEET_MAX} cameras`);
     let cells = [], said = new Set(lastHint.get(game));
     try {
-      for (let c of cams) {
-        let { left, ...l } = await lookFrom(game, c, { surfaces: !1 });
+      for (let [i, c] of cams.entries()) {
+        let { left, ...l } = await lookFrom(game, c, { surfaces: i === 0 });
         cells.push({ label: c.label ?? `[${c.position.join(", ")}]${c.lookAt ? ` at [${c.lookAt.join(", ")}]` : ""}`, look: l });
       }
     } finally {
@@ -49599,11 +49701,21 @@ function views(game, name) {
     return writeFileSync5(picture, Buffer.from(r.png, "base64")), { picture, size: r.size, center: r.center };
   }));
 }
+async function capture(page, path14, ms = 20000) {
+  for (let i = 0;i < 2; i++) {
+    let timer2, late = new Promise((r) => {
+      timer2 = setTimeout(() => r(null), ms);
+    }), png = await Promise.race([page.screenshot({ path: path14 }), late]).finally(() => clearTimeout(timer2));
+    if (png)
+      return png;
+  }
+  throw Error(`the page's screenshot did not come in ${ms / 1000} s, twice: Chrome's compositor is stuck (a busy host or a GPU process that stopped answering); call \`open\` again before the next look`);
+}
 async function screenshot(page, path14) {
   let v2 = page.viewport(), dpr = v2?.deviceScaleFactor ?? 1;
   if (!v2 || dpr === 1)
-    return page.screenshot({ path: path14 });
-  let png = Buffer.from(await page.evaluate(SHRINK_FN, await page.screenshot({ encoding: "base64" }), v2.width, v2.height), "base64");
+    return capture(page, path14);
+  let png = Buffer.from(await page.evaluate(SHRINK_FN, Buffer.from(await capture(page)).toString("base64"), v2.width, v2.height), "base64");
   if (path14)
     writeFileSync5(path14, png);
   return png;
@@ -49822,7 +49934,7 @@ function viewports(game, items) {
 function sheetText(cells) {
   let said = /* @__PURE__ */ new Set, pc = (x2) => `${Math.round(x2 * 100)}%`;
   return cells.flatMap(({ label, look: l }) => {
-    let s = l.subject && !("absent" in l.subject) ? `subject ${l.subject.name} ${+(l.subject.share * 100).toPrecision(2)}%; ` : "", names = group(l.onScreen).map((g) => g.name), p = l.pixels, notes2 = p ? pixelNotes(p) : [], left = byObject(l.left ?? []), lighting = (l.setup ?? []).filter((f) => {
+    let s = l.subject && !("absent" in l.subject) ? `subject ${l.subject.name} ${+(l.subject.share * 100).toPrecision(2)}%; ` : "", names = group(l.onScreen).map((g) => g.name), p = l.pixels, notes2 = p ? pixelNotes(p) : [], left = byObject(l.left ?? []), lighting = [...l.setup ?? [], ...l.surfaces ?? []].filter((f) => {
       let k = faultKey(f);
       return !said.has(k) && !!said.add(k);
     });
@@ -49905,10 +50017,15 @@ function zoom(game, [x2, y, right, bottom], cam) {
     runs.set(game, run2);
     let picture = join11(game.runDir, `look-${++run2.n}-zoom.png`), restore = cam && await placeCam(game, cam), frame;
     try {
-      frame = await page.evaluate(`${REDRAW(!!cam)}
-${FRAME}`);
-      let [left, top] = await page.evaluate("[scrollX, scrollY]");
-      await page.screenshot({ path: picture, clip: { x: x2 + left, y: y + top, width, height, scale: scale / (view2.deviceScaleFactor ?? 1) } }), await page.evaluate(`scrollTo(${left}, ${top})`);
+      let { frame: f, noResize } = await page.evaluate(`${REDRAW(!!cam)}
+        ({ frame: ${FRAME}, noResize: !__harness.views.size || __harness.frame.some(e => e.target) })`);
+      if (frame = f, noResize) {
+        let shot = Buffer.from(await capture(page)).toString("base64");
+        writeFileSync5(picture, Buffer.from(await page.evaluate(CROP_FN, shot, view2.width, view2.height, x2, y, width, height, Math.round(width * scale), Math.round(height * scale)), "base64"));
+      } else {
+        let [left, top] = await page.evaluate("[scrollX, scrollY]");
+        await page.screenshot({ path: picture, clip: { x: x2 + left, y: y + top, width, height, scale: scale / (view2.deviceScaleFactor ?? 1) } }), await page.evaluate(`scrollTo(${left}, ${top})`);
+      }
     } finally {
       await restore?.();
     }
@@ -50118,7 +50235,7 @@ var edgeText = (e) => e ? [`World's edge: ${Math.round(e.share * 100)}% of the p
   const bucket = (r, g, b, hi, lo, l, sa) => { if (sa < 0.25 || l < 0.1) return 8; const k = hi - lo, h = hi === r ? ((g - b) / k + 6) % 6 : hi === g ? (b - r) / k + 2 : (r - g) / k + 4; const d = h * 60; return d < 15 || d >= 345 ? 0 : d < 45 ? 1 : d < 70 ? 2 : d < 165 ? 3 : d < 200 ? 4 : d < 260 ? 5 : d < 290 ? 6 : 7; };`, PASS, VIEWS, FIRST = `(async () => { __clock.pause(); const drawn = () => __harness.views.size && __harness.shown; if (drawn()) return;
   await __clock.step(1);
   const raw = () => __harness.gl.size && !__harness.renderers.length; // raw WebGL never fills views: don't wait for it
-  for (const end = __clock.realNow() + 5000; !drawn() && !raw() && __clock.realNow() < end;) { await __clock.realSleep(50); await __clock.step(1); } })()`, NOT_DRAWN = "look: the game has not drawn a three.js scene after 5 s of stepping frames; if it is still loading or building, step it with `interact` { steps: [{ wait: frames }] } and look again", REDRAW = (moved) => `if (__harness.views.size && (${moved} || !__harness.frame.some(e => e.target))) ${DRAW};`, runs, PIECE_MIN = 6, PIXELS, PIXELS_FN, PASS_FN, SHRINK_FN, lastState, lastGrid, lastCanvas, lastHint, lastNumbers, lastFaults, FRAME = "Math.max(0, Math.round((__clock.now() - 60000) * 0.06))", CANVAS, blends = ({ bright: [b2, bo], sat: [c, co], edge }) => Math.abs(b2 - bo) < 0.1 && Math.abs(c - co) < 0.1 && edge < 0.08, MOVED = 0.05, topHues = (h = {}) => Object.entries(h).filter(([, v2]) => v2 >= 0.05).sort((a2, b2) => b2[1] - a2[1]).slice(0, 4).map(([k]) => k).join(), numbersOf = (p, c) => p ? { v: [p.brightness, p.saturation, p.black, p.blown, ...c ? [...c.bright, ...c.sat, c.edge] : []], hues: `${topHues(p.hues)}/${topHues(p.objects?.rest?.hues ?? p.objects?.hues)}` } : null, sameNumbers = (a2, b2) => !!a2 && !!b2 && a2.hues === b2.hues && a2.v.length === b2.v.length && a2.v.every((v2, i) => Math.abs(v2 - b2.v[i]) < MOVED), staleText = (l) => [
+  for (const end = __clock.realNow() + 5000; !drawn() && !raw() && __clock.realNow() < end;) { await __clock.realSleep(50); await __clock.step(1); } })()`, NOT_DRAWN = "look: the game has not drawn a three.js scene after 5 s of stepping frames; if it is still loading or building, step it with `interact` { steps: [{ wait: frames }] } and look again", REDRAW = (moved) => `if (__harness.views.size && (${moved} || !__harness.frame.some(e => e.target))) ${DRAW};`, runs, PIECE_MIN = 6, PIXELS, PIXELS_FN, PASS_FN, SHRINK_FN, CROP_FN, lastState, lastGrid, lastCanvas, lastHint, lastNumbers, lastFaults, FRAME = "Math.max(0, Math.round((__clock.now() - 60000) * 0.06))", CANVAS, blends = ({ bright: [b2, bo], sat: [c, co], edge }) => Math.abs(b2 - bo) < 0.1 && Math.abs(c - co) < 0.1 && edge < 0.08, MOVED = 0.05, topHues = (h = {}) => Object.entries(h).filter(([, v2]) => v2 >= 0.05).sort((a2, b2) => b2[1] - a2[1]).slice(0, 4).map(([k]) => k).join(), numbersOf = (p, c) => p ? { v: [p.brightness, p.saturation, p.black, p.blown, ...c ? [...c.bright, ...c.sat, c.edge] : []], hues: `${topHues(p.hues)}/${topHues(p.objects?.rest?.hues ?? p.objects?.hues)}` } : null, sameNumbers = (a2, b2) => !!a2 && !!b2 && a2.hues === b2.hues && a2.v.length === b2.v.length && a2.v.every((v2, i) => Math.abs(v2 - b2.v[i]) < MOVED), staleText = (l) => [
   ...l.offscreen && l.loading ? [`Not drawn yet: after 5 s of stepping frames the page has drawn only into a render target (${l.offscreen.join(", ")}), no scene to the screen, so this is the canvas before the game's first frame: still loading (an environment bake, then models or compileAsync)? Step it with \`interact\` { steps: [{ wait: frames }] } and look again.`] : l.offscreen ? [`Last frame: every render call drew into a render target (${l.offscreen.join(", ")}), none to the screen, so the canvas still shows an earlier frame: a render target left bound after a pass (setRenderTarget(null) missing, or a saved renderer state restored out of order)?`] : [],
   ...l.unchanged ? [`Nothing in the picture changed since the last look, while observe()'s ${l.unchanged.slice(0, 4).join(", ")}${l.unchanged.length > 4 ? ", …" : ""} changed.`] : []
 ], keysChanged = (a2, b2) => {
@@ -50178,7 +50295,7 @@ var init_look = __esm(() => {
   }
 })()`, PASS = `(async (url, shot, cell) => { ${HUE}
   ${VIEW} const L = window.__harnessLook ??= {};
-  // a mesh or sprite seen through: transparent below half opacity, or additive (an engine glow adds light over what is behind it, dev #330)
+  // a mesh or sprite seen through: transparent below half opacity, or additive (an engine glow adds light over what is behind it)
   L.see = o => { const m = [o.material].flat()[0]; return !!((o.isMesh || o.isSprite) && m && (m.transparent && m.opacity < 0.5 || m.blending === 2)); };
   if (!L.mat && r.isWebGPURenderer) { // a node material: WebGPURenderer draws no GLSL, on either of its backends
     const R = window.__threeRuntime?.THREE, T = R?.MeshBasicNodeMaterial ? R : await import(url);
@@ -50191,7 +50308,7 @@ var init_look = __esm(() => {
     // builds the shader, so a second copy's (Vite prebundles the game's) dropped instancing (#137) and threw in setupFog (#134)
     L.Basic = r.library?.getMaterialNodeClass?.("MeshBasicMaterial") ?? T.MeshBasicNodeMaterial;
     // each copy of three numbers its nodes from 0 and a shader build shares nodes by Node.getHash (that number), so beside
-    // the game's copy a pass node took the place of a game node of the same id: "i32(mat4x4<f32>)" in the id shader (dev #331)
+    // the game's copy a pass node took the place of a game node of the same id: "i32(mat4x4<f32>)" in the id shader
     if (T.Node && !(new L.Basic() instanceof T.NodeMaterial)) T.Node.prototype.getHash = function () { return "harness:" + this.id; };
     L.mat = new L.Basic();
     L.mat.fog = false; // fog would mix the ids with its colour
@@ -50200,25 +50317,25 @@ var init_look = __esm(() => {
     L.idOne = vec4(one(0), one(8), one(16), 1); // a Sprite drawn sprite.count times is one object, every copy its one id
     L.Sprite = r.library?.getMaterialNodeClass?.("SpriteMaterial") ?? T.SpriteNodeMaterial;
     L.Points = r.library?.getMaterialNodeClass?.("PointsMaterial") ?? T.PointsNodeMaterial;
-    // a cut-out card (alphaTest: grass, leaves), a mesh drawn from its back or both sides (a BackSide sky sphere, dev #280)
-    // and a Sprite (its own vertex code places it, and a SpriteNodeMaterial's positionNode each copy of it, dev #280) draw
+    // a cut-out card (alphaTest: grass, leaves), a mesh drawn from its back or both sides (a BackSide sky sphere)
+    // and a Sprite (its own vertex code places it, and a SpriteNodeMaterial's positionNode each copy of it) draw
     // in a second pass in a material of their own that drops the texels their material drops (three's own map, alphaMap,
     // opacity and alphaTest) and keeps its side, its output the id; one per source material
     L.cuts = new WeakMap();
-    // an InstancedMesh in a SpriteNodeMaterial (a bullet batch, dev #307) is placed by the sprite's vertex code too: a mesh
+    // an InstancedMesh in a SpriteNodeMaterial (a bullet batch) is placed by the sprite's vertex code too: a mesh
     // material takes its positionNode as every vertex's position, so each quad shrank to a point
     L.sprite = o => !!(o.isSprite || o.material?.isSpriteNodeMaterial);
     L.cut = (m, o) => {
       let c = L.cuts.get(m);
       // a Sprite in a PointsNodeMaterial is a point of its size in pixels (three's GPU particles): as a plain sprite each copy
-      // drew a unit quad, unattenuated the whole frame, and hid every object behind it (dev #436)
+      // drew a unit quad, unattenuated the whole frame, and hid every object behind it
       const spr = L.sprite(o), pts = spr && !o.isPoints && m.isPointsNodeMaterial;
       if (!c) { c = pts ? new L.Points() : spr ? new L.Sprite() : new L.Basic(); c.fog = false; c.toneMapped = false; c.transparent = false; c.depthWrite = true; L.cuts.set(m, c); }
-      // a Sprite's copies, and a mesh's instances whose count its indirect buffer holds (a GPU-culled forest, dev #322), are one object: every copy its one id
+      // a Sprite's copies, and a mesh's instances whose count its indirect buffer holds (a GPU-culled forest), are one object: every copy its one id
       const out = o.isSprite || o.geometry?.indirect ? L.idOne : L.idColor;
       if (c.outputNode !== out) { c.outputNode = out; c.needsUpdate = true; }
       if (c.map !== m.map || c.alphaMap !== m.alphaMap || c.positionNode !== (m.positionNode ?? null) || c.maskNode !== (m.maskNode ?? null) || (spr && (c.scaleNode !== m.scaleNode || c.rotationNode !== m.rotationNode))) c.needsUpdate = true;
-      // its positionNode and maskNode too: a clipmap terrain's levels drew flat at y = 0 and unmasked, covering the rider (dev #317)
+      // its positionNode and maskNode too: a clipmap terrain's levels drew flat at y = 0 and unmasked, covering the rider
       Object.assign(c, { map: m.map ?? null, alphaMap: m.alphaMap ?? null, alphaTest: m.alphaTest, opacity: m.opacity, side: m.side ?? 0, positionNode: m.positionNode ?? null, maskNode: m.maskNode ?? null });
       if (pts) { if (c.sizeNode !== (m.sizeNode ?? null)) c.needsUpdate = true; Object.assign(c, { size: m.size ?? 1, sizeNode: m.sizeNode ?? null }); }
       if (spr) Object.assign(c, { scaleNode: m.scaleNode ?? null, rotationNode: m.rotationNode ?? null, rotation: m.rotation ?? 0, sizeAttenuation: m.sizeAttenuation ?? true });
@@ -50275,7 +50392,7 @@ var init_look = __esm(() => {
       L.mat.uniformsNeedUpdate = true;
       // each draw culls and writes depth as its own material does (three r186 reads side and depthWrite in state.setMaterial,
       // after this call, and neither recompiles): a BackSide sky was culled (blender-pilot-2, #60) and a see-through beam hid the
-      // flag behind it (natural-1, #91); a see-through mesh draws nothing here
+      // flag behind it (#91); a see-through mesh draws nothing here
       const see = L.see(o);
       L.mat.side = m0?.side ?? 0; L.mat.depthWrite = !see && m0?.depthWrite !== false; L.mat.colorWrite = !see;
     };
@@ -50284,9 +50401,9 @@ var init_look = __esm(() => {
   // Ids from 1 (0 is the cleared background); an InstancedMesh takes one per instance. A material that refuses the
   // override (allowOverride false) would draw itself into the image, so its object is hidden for the pass. So is a shadow
   // catcher (ShadowMaterial, stage()'s default ground): it draws only shadows, and as an object it read as a flat floor
-  // with a world's edge on every product page (feel-5, four of four).
+  // with a world's edge on every product page (four of four).
   const objs = [], hidden = [], names = new Set(), seenNames = new Set();
-  // an unnamed part goes by its nearest named ancestor below the scene: "Mesh" was most lines of every look (natural-1, #93)
+  // an unnamed part goes by its nearest named ancestor below the scene: "Mesh" was most lines of every look (#93)
   const named = o => { for (let a = o; a && a !== scene; a = a.parent) if (a.name) return a.name; return ""; };
   L.ids = new Map();
   let next = 1;
@@ -50307,7 +50424,7 @@ var init_look = __esm(() => {
     clear: r.getClearColor(new L.T.Color()), alpha: r.getClearAlpha(), info: { ...r.info.render } };
   // WebGPU's pass has no per-draw hook, so its cut-out cards, masked (maskNode, which the override material drops) back- and
   // double-sided meshes, indirect-drawn meshes and sprites draw after the rest (see L.cut)
-  // WebGPU's node material has no per-draw hook either, so a see-through object is hidden for the pass there (dev #330)
+  // WebGPU's node material has no per-draw hook either, so a see-through object is hidden for the pass there
   const sees = r.isWebGPURenderer ? objs.filter(o => o.visible && L.see(o)) : [];
   const cuts = r.isWebGPURenderer ? objs.filter(o => o.visible && !sees.includes(o) && !Array.isArray(o.material) && (L.sprite(o) || o.isMesh && (o.material?.alphaTest > 0 || o.material?.side || o.material?.maskNode || o.geometry?.indirect))) : [];
   const swapped = new Map(), drawnFirst = cuts.length ? objs.filter(o => o.visible && !cuts.includes(o) && !sees.includes(o)) : [];
@@ -50317,7 +50434,7 @@ var init_look = __esm(() => {
     for (const o of [...hidden, ...sees, ...cuts]) o.visible = false;
     scene.overrideMaterial = L.mat;
     scene.background = null;
-    // a WebGPU scene's backgroundNode (a TSL sky) draws a mesh with no depth test, and the cut pass below draws without the override material, so it painted over every id the first draw wrote (dev #323)
+    // a WebGPU scene's backgroundNode (a TSL sky) draws a mesh with no depth test, and the cut pass below draws without the override material, so it painted over every id the first draw wrote
     if (prev.bgNode) scene.backgroundNode = null;
     r.setRenderTarget(rt);
     r.setClearColor(0x000000, 1);
@@ -50379,7 +50496,7 @@ var init_look = __esm(() => {
   // seen in first-drawn order after it; a stray id past next (a shader that ignored the override) counts at next, which no object owns
   const B = new Float64Array(next), S = new Float64Array(next), O = new Float64Array(13), H = new Int32Array(9 * next + 9), cnt = new Int32Array(next + 1), bx = new Int32Array(4 * next + 4), first = [];
   // background below the horizon's row is past the world's edge (above it is sky): three of three reviewers walked the
-  // template's player to where the void showed, and no line said so (opinion-3, opinion-4); a scene with fog may hide it.
+  // template's player to where the void showed, and no line said so; a scene with fog may hide it.
   // Only with ground under the camera (most of the bottom row drawn): a product on a plain backdrop has no ground to end
   const fwd = camera.getWorldDirection(camera.position.clone()); fwd.y = 0;
   let horizon = -1; // looking straight down: all of it is below
@@ -50411,7 +50528,7 @@ var init_look = __esm(() => {
   const XM = camera.matrixWorld.clone(), XV = camera.position.clone(), UP = camera.up.clone().normalize(), GF = camera.getWorldDirection(camera.position.clone());
   GF.addScaledVector(UP, -GF.dot(UP));
   // A skinned mesh's box in its own frame, as its skin draws it now: its geometry's box is the file's, not the drawn
-  // shape (a library horse 2.15 units tall read 0.09, dev #418). At most 4,096 vertices are posed, evenly spread.
+  // shape (a library horse 2.15 units tall read 0.09). At most 4,096 vertices are posed, evenly spread.
   const skins = new Map();
   const skinned = o => {
     if (!o.isSkinnedMesh || !o.skeleton || !o.getVertexPosition || !o.geometry?.attributes?.position) return null;
@@ -50479,16 +50596,16 @@ var init_look = __esm(() => {
     if (!o.name || seenNames.has(o.name) || missing.has(o.name)) continue;
     const g = groupOf(o);
     // hidden by the game (culled around its own camera, hidden for a pass) or drawn where the pass cannot follow: not
-    // "never visible in view", which sent agents looking for objects that were fine (AA-3D full-1, excavator and aurora)
+    // "never visible in view", which sent agents looking for objects that were fine (AA-3D excavator and aurora)
     let shown = true;
     for (let x = o; x; x = x.parent) if (!x.visible) { shown = false; break; }
     if (!shown || own(o)) { missing.set(o.name, [0, shown ? "own shader" : "hidden", null, g?.name]); continue; }
     // an InstancedMesh keeps the box it had when first asked (a forest at count 0, before its streamer filled it), so measure its instances now
-    // and a skinned mesh is measured as its skin draws it, whatever box the mesh or its geometry keeps (dev #418)
+    // and a skinned mesh is measured as its skin draws it, whatever box the mesh or its geometry keeps
     const kept = o.boundingBox, skin = skinned(o); if (o.isInstancedMesh) o.boundingBox = null;
     const box = skin && !o.children.length ? skin.clone().applyMatrix4(o.matrixWorld) : new Box3().setFromObject(o);
     if (o.isInstancedMesh) o.boundingBox = kept;
-    // an empty particle pool (burst() before its first emit) is not missing: "sparks (0 units, no geometry)" on every look (opinion-3, opinion-4)
+    // an empty particle pool (burst before its first emit) is not missing: "sparks (0 units, no geometry)" on every look
     if (box.isEmpty()) { if (o.isPoints) names.delete(o.name); else missing.set(o.name, [0, "no geometry", null, g?.name]); continue; }
     const size = box.getSize(camera.position.clone()), v = camera.position.clone();
     let behind = 0, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -50523,7 +50640,7 @@ var init_look = __esm(() => {
   }
   // Surface: the largest object over 15% of the picture (its pieces counted together by name, as a chunked terrain is),
   // inside its own pixels on a half-size copy of the screenshot: its fine detail (mean absolute Laplacian of brightness,
-  // of 255; AA-3D sailboat's sea JC called bad read 45, the one he called excellent 11) and how strongly its pattern
+  // of 255; AA-3D sailboat's sea a reviewer called bad read 45, the one called excellent 11) and how strongly its pattern
   // repeats (the highest autocorrelation peak of its high-passed brightness at 8 to 128 px, after the first dip below
   // zero), which a tiling texture shows. A sky dome (BackSide) is left out: it is meant to be smooth.
   let surface = null;
@@ -50594,7 +50711,7 @@ var init_look = __esm(() => {
             if (c[k] >= c[k - 1] && c[k] >= c[k + 1] && c[k] > 0 && (!peak || c[k] > peak.corr + 0.05)) peak = { corr: c[k], px: 2 * (k + 3), across: !dy };
         }
         // plain: no piece's material draws a pattern of its own (a texture, a node, a shader, vertex colours), so a repeat
-        // is the lights' or the layout's, which no texture scale changes (dev #319: a plaza under rows of point lights)
+        // is the lights' or the layout's, which no texture scale changes (a plaza under rows of point lights)
         const patterned = m => !m || m.isShaderMaterial || m.vertexColors || Object.hasOwn(m, "onBeforeCompile")
           || Object.entries(m).some(([k, v]) => v?.isTexture || (v && k.endsWith("Node")));
         const o = top.o, plain = !top.ids.some(id => [objs[owner[id]]?.material].flat().some(patterned));
@@ -50663,7 +50780,7 @@ var init_look = __esm(() => {
   const r3 = (v) => +v.toFixed(3), objects = O[0] ? { share: +(O[0] / (w * ht)).toPrecision(3), brightness: r3(O[1] / O[0]), saturation: r3(O[2] / O[0]), black: r3(O[3] / O[0]),
     hues: Object.fromEntries(HUES.map((k, i) => [k, r3(O[4 + i] / O[0])])) } : null;
   // one object over half the frame (plain.html's ground, 96%) made the objects' hues the frame's, and no look gave the
-  // coin's or the player's colour (#178, opinion-12): the hues of everything else, with that object's name
+  // coin's or the player's colour (#178): the hues of everything else, with that object's name
   const big = first.filter(id => id < next && objs[owner[id]]).sort((a, b) => cnt[b] - cnt[a])[0], others = big === undefined ? 0 : O[0] - cnt[big];
   if (objects && cnt[big] > w * ht / 2 && others) { const o = objs[owner[big]]; objects.rest = { name: named(o) || o.type, share: +(others / (w * ht)).toPrecision(2), hues: Object.fromEntries(HUES.map((k, i) => [k, r3((O[4 + i] - H[9 * big + i]) / others)])) }; }
   return { png: cell ? "" : c.toDataURL("image/png").split(",")[1], pixels: w * ht, entries, objects, edge: V[0] / (w * ht) > 0.02 && V[5] > w / 2 ? [V[0] / (w * ht), V[1], V[2], V[3], V[4]] : null, names: [...names], seen: [...seenNames], missing: [...missing], subject: subj, depth, surface,
@@ -50743,6 +50860,11 @@ var init_look = __esm(() => {
 })`, PIXELS_FN = Function(`return ${PIXELS}`)(), PASS_FN = Function(`return ${PASS}`)(), SHRINK_FN = Function(`return async (b64, w, h) => {
   const i = await createImageBitmap(${PNG_BLOB}(b64)), c = document.createElement("canvas"), x = c.getContext("2d");
   c.width = w; c.height = h; x.imageSmoothingQuality = "high"; x.drawImage(i, 0, 0, w, h);
+  return c.toDataURL("image/png").split(",")[1]; }`)(), CROP_FN = Function(`return async (b64, vw, vh, bx, by, bw, bh, dw, dh) => {
+  const i = await createImageBitmap(${PNG_BLOB}(b64)), sx = i.width / vw, sy = i.height / vh;
+  const c = document.createElement("canvas"), x = c.getContext("2d");
+  c.width = dw; c.height = dh; x.imageSmoothingQuality = "high";
+  x.drawImage(i, bx * sx, by * sy, bw * sx, bh * sy, 0, 0, dw, dh);
   return c.toDataURL("image/png").split(",")[1]; }`)(), lastState = /* @__PURE__ */ new WeakMap, lastGrid = /* @__PURE__ */ new WeakMap, lastCanvas = /* @__PURE__ */ new WeakMap, lastHint = /* @__PURE__ */ new WeakMap, lastNumbers = /* @__PURE__ */ new WeakMap, lastFaults = /* @__PURE__ */ new WeakMap, CANVAS = `(() => { const h = window.__harness, c = h.canvas(), r = h.main()?.[1].renderer ?? h.renderers[0]; if (!c) return null;
   const b = c.getBoundingClientRect();
   return { buffer: [c.width, c.height], css: [Math.round(b.width), Math.round(b.height)], dpr: devicePixelRatio, ratio: r?.getPixelRatio?.() ?? null, pixelated: /pixelated|crisp-edges/.test(getComputedStyle(c).imageRendering),
@@ -50750,7 +50872,7 @@ var init_look = __esm(() => {
   COMPOSE = `(async (shots, labels) => {
   const imgs = await Promise.all(shots.map(s => createImageBitmap(${PNG_BLOB}(s))));
   // up to 3 in one row (3 in a 2 × 2 grid left a black quarter), and each label in a strip above its picture, never over
-  // it (labels covered the game's own score: opinion-4, feel-3)
+  // it (labels covered the game's own score)
   const cols = imgs.length <= 3 ? imgs.length : Math.ceil(Math.sqrt(imgs.length)), rows = Math.ceil(imgs.length / cols);
   const w = Math.round(Math.max(...imgs.map(i => i.width)) / 2), h = Math.round(Math.max(...imgs.map(i => i.height)) / 2), c = document.createElement("canvas");
   const fs = Math.max(12, Math.round(h / 22)), lh = fs + 12;
@@ -51099,14 +51221,17 @@ function queryLine(failing, page) {
   let n = failing.filter((k) => at.includes(k.page)).length;
   return [`${n === 1 ? "1 failing check was" : `${n} failing checks were`} saved on ${at.join(", ")} and ran here on ${page}, the open page: if that query changes what the page loads, open ${at.join(", ")} and run test again.`];
 }
-function check(game, contract, { cwd = game.root, print = "", tests = !1, yieldTo, resume, restart = !0 } = {}) {
+function check(game, contract, { cwd = game.root, print = "", tests = !1, yieldTo, resume, restart = !0, progress, stop } = {}) {
   return game.queue(async () => {
     let start = Date.now();
     if (print ||= fingerprint(cwd), resume?.print !== print)
       resume = void 0;
-    let outcomes = [...resume?.outcomes ?? []], launch2 = "", stepped = resume?.stepped ?? { ms: 0, frames: 0 }, wait = resume?.wait ?? { on: !0 };
+    let outcomes = [...resume?.outcomes ?? []], launch2 = "", stepped = resume?.stepped ?? { ms: 0, frames: 0 }, wait = resume?.wait ?? { on: !0 }, stopped = "", told = (o) => progress?.(outcomes.length, contract.keypoints.length, o.outcome === "passed" ? `✓ ${o.id}` : `✗ ${o.id}: ${o.outcome}`);
     for (let k of contract.keypoints.slice(outcomes.length)) {
-      let base = { id: k.id, title: k.title }, edited = !!yieldTo && restart && !launch2 && fingerprint(cwd) !== print;
+      let base = { id: k.id, title: k.title };
+      if (stop && (stopped = stop(outcomes.length ? (Date.now() - start) / outcomes.length : 0)))
+        break;
+      let edited = !!yieldTo && restart && !launch2 && fingerprint(cwd) !== print;
       if (!launch2 && (edited || yieldTo?.())) {
         let paused = { print, outcomes, stepped, wait, ms: (resume?.ms ?? 0) + Date.now() - start, edited };
         return { passed: 0, failed: 0, outcomes, durationMs: paused.ms, fingerprint: print, text: "", paused };
@@ -51118,16 +51243,16 @@ function check(game, contract, { cwd = game.root, print = "", tests = !1, yieldT
           launch2 = launchLine(e);
         }
       if (launch2) {
-        outcomes.push({ ...base, outcome: "launch_failed", detail: launch2 });
+        outcomes.push({ ...base, outcome: "launch_failed", detail: launch2 }), told(outcomes.at(-1));
         continue;
       }
       let r = await runKeypoint(game, k, stepped, tests, wait), picture = join13(game.runDir, `kp-${k.id}.png`);
       if (r.outcome === "passed") {
-        rmSync6(picture, { force: !0 }), outcomes.push({ ...base, ...r });
+        rmSync6(picture, { force: !0 }), outcomes.push({ ...base, ...r }), told(outcomes.at(-1));
         continue;
       }
       let saved = await game.page.screenshot({ path: picture }).then(() => !0, () => !1);
-      outcomes.push({ ...base, ...r, detail: r.detail + backendNote(k, game), ...saved ? { picture } : {} });
+      outcomes.push({ ...base, ...r, detail: r.detail + backendNote(k, game), ...saved ? { picture } : {} }), told(outcomes.at(-1));
     }
     let passed = outcomes.filter((o) => o.outcome === "passed").length, failed = outcomes.length - passed, durationMs = (resume?.ms ?? 0) + Date.now() - start, setup = (k) => {
       let s = `state ${JSON.stringify(k.state)}; actions ${JSON.stringify(k.actions)}; frames ${k.frames ?? 60}`;
@@ -51149,10 +51274,11 @@ function check(game, contract, { cwd = game.root, print = "", tests = !1, yieldT
     let why = (o) => `${o.outcome === "outcome_mismatch" ? "" : `${o.outcome}: `}${o.detail}`, text = [
       ...tests ? outcomes.map((o) => o.outcome === "passed" ? `✓ ${o.id}` : `✗ ${o.id}: ${why(o)}`) : lines,
       `${passed} of ${outcomes.length} ${tests ? "saved checks" : "keypoints"} passed in ${(durationMs / 1000).toFixed(1)} s`,
-      ...tests ? queryLine(contract.keypoints.filter((_3, i) => outcomes[i] && outcomes[i].outcome !== "passed"), pageOf(game.url)) : []
+      ...tests ? queryLine(contract.keypoints.filter((_3, i) => outcomes[i] && outcomes[i].outcome !== "passed"), pageOf(game.url)) : [],
+      ...stopped ? [`Stopped: ${stopped}. Not run: ${contract.keypoints.slice(outcomes.length).map((k) => k.id).join(", ")}.`] : []
     ].join(`
 `) + frameLine(stepped, Number(contract.budget?.frameMs ?? BUDGETS.desktop.frameMs), game.software);
-    return { passed, failed, outcomes, durationMs, fingerprint: print, text };
+    return { passed, failed, outcomes, durationMs, fingerprint: print, text, ...stopped ? { stopped } : {} };
   });
 }
 var DEFAULT_FRAMES = 60, NO_GAME, NO_GAME_PLAYED = "no window.__game.observe after the check's actions and frames", STATE_TRIES = 3, sleep3 = (ms) => new Promise((r) => setTimeout(r, ms)), firstLine = (e) => e.message.split(`
@@ -51342,13 +51468,13 @@ var init_scene = __esm(() => {
 });
 
 import { mkdirSync as mkdirSync7, writeFileSync as writeFileSync7 } from "node:fs";
-import { dirname as dirname10, join as join14, relative as relative5, resolve as resolve9 } from "node:path";
+import { dirname as dirname10, extname as extname5, join as join14, relative as relative5, resolve as resolve9 } from "node:path";
 function evaluate(game, code, save, cwd = game.root) {
   let target = save ? resolve9(cwd, save) : "";
   if (save && (!relative5(cwd, target) || relative5(cwd, target).startsWith("..")))
     throw Error(`save: ${save} is outside the project (${cwd}); give a path under it, e.g. assets/baked.glb`);
   return game.queue(async () => {
-    let before = game.errors.length, logs = printedLines2(game.page), out, stepped, mime = "", r;
+    let before = game.errors.length, logs = printedLines2(game.page), out, stepped, mime = "", notes2, r;
     try {
       if (!await game.page.evaluate("!!__harness.main()?.[1].screen"))
         await game.page.evaluate(FIRST);
@@ -51361,19 +51487,21 @@ function evaluate(game, code, save, cwd = game.root) {
     view = h.views.get(scene), camera = view?.camera, renderer = view?.renderer ?? h.renderers[0], // a renderer before any frame drew (AA-3D colosseum: getPixelRatio of undefined)
     find = n => scene?.getObjectByName(n), stats = (t, o) => h.stats(t, o), c = window.__clock, realNow = c.realNow;
   ${three ? "const THREE = h.evalThree;" : ""}
-  const from = c.scheduled(), start = realNow();
-  let done = false, value, error, stepped = 0;
+  const from = c.scheduled(), start = realNow(), notes = [], __imp_ = (s, o) => (${IMPORT})(s, o, notes);
+  let done = false, value, error, stepped = 0, last = 0, flying = () => (h.inflight?.() ?? []).filter(r => r.age < ${FLIGHT_MS});
   const [, self, mark] = /^\\s*at (?:async )?(.*):(\\d+):\\d+$/.exec(String(new Error().stack).split("\\n")[1]) ?? []; // this script's url, and this line: the code starts two lines down
   (async () => {
-${code}
+${code.replace(IMPORT_AS, "__imp_(")}
   })().then(v => { value = v; }, e => { error = e; }).finally(() => { done = true; });
   while (!done && !stopped) {
     await (stepped ? c.realTick() : c.realSleep(20)); // a real task between frames lets guarded()'s pings in, without setTimeout's 4 ms clamp
     // checked on every pass: a running clock or a real-time promise skips the stepping below and ran into the 180 s protocol timeout
-    if (!done && realNow() - start > ${STEP_MS}) throw new Error("the code still waits after ${STEP_MS / 1000} s of real time; the clock was " + (c.paused() ? "paused" : "running") + ", the code scheduled " + (c.scheduled() - from) + " timers or frames, and the harness stepped " + stepped + " frames. It awaits something real (a fetch, a decode, a real-time promise). " + ${JSON.stringify(INSTEAD)});
+    if (!done && realNow() - start > ${STEP_MS}) throw new Error("the code still waits after ${STEP_MS / 1000} s of real time; the clock was " + (c.paused() ? "paused" : "running") + ", the code scheduled " + (c.scheduled() - from) + " timers or frames, and the harness stepped " + stepped + " frames. It awaits something real (a fetch, a decode, a real-time promise)." + (${INFLIGHT})(h.inflight?.() ?? []) + " " + ${JSON.stringify(INSTEAD)});
     if (done || stopped || !c.paused() || (!stepped && c.scheduled() === from)) continue; // waits on something real (a fetch, a decode)
-    if (stepped >= ${STEP_MAX}) throw new Error("the code still waits after the harness stepped the clock " + stepped + " frames (" + (stepped / 60).toFixed(1) + " s of game time), the most one \`eval\` steps. A loop over more frames than that ends here (gpu-4x4-7 kart: a 75 s bot drive), as does one waiting for a state the game never reaches: split a long run into calls under 60 s (the next call carries on where this one left the page; keep what you need on window), or cap the loop and return the state it reached. " + ${JSON.stringify(INSTEAD)});
-    window.__harness.skip = true; try { await c.step(1); } finally { window.__harness.skip = false; } stepped++; // no draw, as interact's steps
+    const net = flying();
+    if (net.length && realNow() - last < ${FRAME_MS}) { await c.realSleep(${FRAME_MS} - (realNow() - last)); if (done || stopped) continue; } // a load in flight: real frames
+    if (stepped >= ${STEP_MAX}) throw new Error("the code still waits after the harness stepped the clock " + stepped + " frames (" + (stepped / 60).toFixed(1) + " s of game time), the most one \`eval\` steps." + (net.length ? (${INFLIGHT})(net) : " A loop over more frames than that ends here, as does one waiting for a state the game never reaches: split a long run into calls (the next call carries on where this one left the page; keep what you need on window), or cap the loop and return the state it reached.") + " " + ${JSON.stringify(INSTEAD)});
+    window.__harness.skip = true; try { await c.step(1); } finally { window.__harness.skip = false; } stepped++; last = realNow(); // no draw, as interact's steps
   }
   if (error) { // the harness learns camera from the first render call
     // puppeteer reports a thrown plain object as "Object" and a cyclic one as nothing: show its JSON, or its keys
@@ -51381,6 +51509,7 @@ ${code}
     if (!view && error instanceof TypeError) error.message += " (camera and renderer are undefined: the page drew no three.js frame in 5 s of stepping)";
     if (error instanceof ReferenceError && /THREE is not defined/.test(error.message)) error.message += " (the page has no three the harness can reach: no bare \\"three\\" to import and no three.js scene drawn)";
     // find(name) returns undefined for a name not in the scene, and agents read .parent off it (AA-3D 2026-10-15)
+    else if (error instanceof TypeError && /Failed to resolve module specifier/.test(error.message)) error.message += " (THREE is in scope already, the page's own three; for another module import a URL the page loaded: performance.getEntriesByType('resource').map(e => e.name))";
     else if (error instanceof TypeError && /reading '(parent|position|children|material|geometry)'/.test(error.message)) error.message += " (find(name) returns undefined for a name not in the scene; list names with scene.children.map(c => c.name))";
     // where it threw, as an agent opens it: up to three frames in the code's lines or the page's own files (#167: one
     // error repeated ten times in a scene loop with nothing but its message)
@@ -51393,7 +51522,7 @@ ${code}
     }
     throw where.length ? new Error(String(error.message).split("\\n")[0] + "\\n" + where.join("\\n")) : error; // a new Error: a DOMException's message is read-only
   }
-  ${save ? `const [b64, mime] = await (${SAVE})(value); return [b64, stepped, mime];` : `return [(${FORMAT})(value), stepped];`}
+  ${save ? `const [b64, mime] = await (${SAVE})(value, ${JSON.stringify(TEXT_SAVE[extname5(target).toLowerCase()] ?? "")}); return [b64, stepped, mime, notes];` : `return [(${FORMAT})(value), stepped, "", notes];`}
 })()]);
 })()`);
     } catch (e) {
@@ -51410,7 +51539,7 @@ ${code}
     }
     if (!r)
       throw Error("eval stopped by the harness");
-    [out, stepped, mime] = r;
+    [out, stepped, mime, notes2] = r;
     let saved;
     if (save) {
       let data = Buffer.from(out, "base64");
@@ -51424,7 +51553,7 @@ ${out.slice(out.lastIndexOf(`
     }
     let errors = uniq2(game.errors.slice(before).map((e) => e.split(`
 `)[0]), 5).map((e) => `errors: ${e}`), clock = stepped ? [`(the code awaited the paused clock, so the harness stepped it ${stepped} frames, ${(stepped / 60).toFixed(2)} s of game time, without drawing, until the code finished)`] : [];
-    return { text: [out, ...clock, ...logs(), ...errors].join(`
+    return { text: [out, ...new Set(notes2), ...clock, ...logs(), ...errors].join(`
 `), stepped, ...saved && { saved } };
   });
 }
@@ -51461,7 +51590,7 @@ var EVAL_CHARS = 2048, HEAD = 1500, FORMAT = `(v) => {
     return x;
   });
   return s ?? String(v);
-}`, SAVE_MAX = 67108864, SAVE, spills = 0, PAGE_THREE = `(async () => {
+}`, SAVE_MAX = 67108864, TEXT_SAVE, SAVE, spills = 0, PAGE_THREE = `(async () => {
   const h = window.__harness, scene = h.mainScene(), own = T => T && scene && scene instanceof T.Object3D ? T : null;
   const bare = await import("three").catch(() => null);
   if (bare) return bare;
@@ -51489,11 +51618,12 @@ var EVAL_CHARS = 2048, HEAD = 1500, FORMAT = `(v) => {
     if (k in t || typeof k !== "string" || !/^[A-Z]/.test(k)) return t[k];
     throw new TypeError("THREE." + k + " is not in this page's three: the page bundles three, so THREE holds the " + names + " classes its scene, camera and renderer are made of (Object.keys(THREE)) and no second copy, so instanceof holds. Import " + k + " in the game's source, or build from a class it has");
   } });
-})()`, STEP_MAX = 3600, STEP_MS = 120000, INSTEAD = "The code keeps running in the page. To let the game run, use `interact` { steps: [{ wait: N }] } and then `look`; for frame cost use `perf`; to time a piece of code use realNow().", AFTER_STOP = "window.__harness?.stopEval?.(), window.__clock.paused()";
+})()`, IMPORT_AS, IMPORT, STEP_MAX = 18000, STEP_MS = 120000, FRAME_MS = 16, FLIGHT_MS = 30000, INFLIGHT = '(net) => !net.length ? "" : " " + net.length + (net.length > 1 ? " requests are" : " request is") + " still in flight (" + net.slice(0, 3).map(r => r.url.startsWith(location.origin + "/") ? r.url.slice(location.origin.length) : r.url).join(", ") + (net.length > 3 ? ", …" : "") + "): to wait for a load, await its promise itself (the fetch, or loader.loadAsync()), which steps no frames."', INSTEAD = "The code keeps running in the page. To let the game run, use `interact` { steps: [{ wait: N }] } and then `look`; for frame cost use `perf`; to time a piece of code use realNow().", AFTER_STOP = "window.__harness?.stopEval?.(), window.__clock.paused()";
 var init_eval = __esm(() => {
   init_browser2();
   init_look();
-  SAVE = `async (v) => {
+  TEXT_SAVE = { ".json": "application/json", ".txt": "text/plain", ".md": "text/markdown", ".csv": "text/csv" }, SAVE = `async (v, text) => {
+  const given = v;
   if (v instanceof HTMLCanvasElement) v = v.toDataURL("image/png");
   else if (typeof OffscreenCanvas !== "undefined" && v instanceof OffscreenCanvas) v = await v.convertToBlob();
   let mime = "application/octet-stream", b64, bytes;
@@ -51505,12 +51635,47 @@ var init_eval = __esm(() => {
   if (v instanceof Blob) { mime = v.type || mime; v = await v.arrayBuffer(); }
   if (!b64) {
     bytes = v instanceof ArrayBuffer ? new Uint8Array(v) : ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : null;
-    if (!bytes) throw new Error("save needs an ArrayBuffer, typed array, Blob, canvas or data URL to write; the code returned " + (v === null ? "null" : typeof v === "object" ? (v.constructor?.name ?? "an object") : typeof v === "string" ? "a string that is not a data URL" : typeof v));
+    const t = !bytes && text ? (typeof v === "string" ? v : JSON.stringify(v, null, 2)) : undefined;
+    if (t !== undefined) { bytes = new TextEncoder().encode(t); mime = text; }
+    if (!bytes) {
+      const kind = v === null ? "null" : typeof v === "object" ? (v.constructor?.name ?? "an object") : typeof v === "string" ? "a string that is not a data URL" : typeof v;
+      const shown = String((${FORMAT})(given)), cut = shown.length > 300 ? shown.slice(0, 300) + "…" : shown;
+      throw new Error("save needs an ArrayBuffer, typed array, Blob, canvas or data URL to write; the code returned " + kind + (cut === kind || v === undefined ? "" : ": " + cut) + (text ? "" : ". A .json, .txt, .md or .csv path takes text or any JSON value"));
+    }
   }
   const size = bytes ? bytes.length : b64.length * 0.75;
   if (size > ${SAVE_MAX}) throw new Error("the result is " + (size / 1048576).toFixed(1) + " MB; save at most 64 MB per eval");
   if (!b64) { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); b64 = btoa(s); }
   return [b64, mime];
+}`, IMPORT_AS = /(?<![\w$.])import\s*\(/g, IMPORT = `async (s, opts, notes) => {
+  const h = window.__harness, o = location.origin, imp = u => opts === undefined ? import(u) : import(u, opts);
+  const unresolved = e => /resolve module specifier/.test(e?.message);
+  const latest = test => { let best; for (const e of performance.getEntriesByType("resource")) { let u; try { u = new URL(e.name); } catch { continue; } if (test(u) && (!best || e.startTime >= best.startTime)) best = e; } return best?.name; };
+  if (s instanceof URL) s = s.href;
+  if (typeof s !== "string") return imp(s);
+  if (s === "three") {
+    try { return await imp(s); } catch (e) { if (!unresolved(e)) throw e; }
+    const T = h.evalThree ?? (h.evalThree = await ${PAGE_THREE}.catch(() => null));
+    if (T) { notes.push("import(\\"three\\") gave the page's own three, the one in scope as THREE"); return T; }
+    return imp(s);
+  }
+  const addon = /^three\\/(?:addons|examples\\/jsm)\\/(.+?)(?:\\.js)?$/.exec(s);
+  if (addon) {
+    try { return await imp(s); } catch (e) { if (!unresolved(e)) throw e; }
+    const rest = addon[1], flat = rest.replace(/[\\/:]/g, "_").replace(/\\./g, "__");
+    const hit = latest(u => { const p = decodeURIComponent(u.pathname), d = p.lastIndexOf("/.vite/deps/");
+      return p.endsWith("/examples/jsm/" + rest + ".js") || d >= 0 && ["three_addons_", "three_examples_jsm_"].some(k => [k + flat + ".js", k + flat + "__js.js"].includes(p.slice(d + 12))); });
+    if (!hit) return imp(s);
+    notes.push("imported " + (hit.startsWith(o + "/") ? hit.slice(o.length) : hit) + ", the copy the page loaded");
+    return imp(hit);
+  }
+  let url; try { url = new URL(s, location.href); } catch { return imp(s); }
+  if (!/^(?:\\/|\\.\\.?\\/)/.test(s) && !s.startsWith(o + "/") || url.origin !== o || url.search) return imp(s);
+  // Vite's queries that name the same module: ?t= (a hot update), ?v= (a dependency's hash), ?import (a non-JS file as a module)
+  const hit = latest(u => u.origin === o && u.pathname === url.pathname && [...u.searchParams.keys()].every(k => k === "t" || k === "v" || k === "import"));
+  if (!hit || !new URL(hit).search) return imp(s);
+  notes.push("imported " + hit.slice(o.length) + ", the copy the page runs");
+  return imp(hit);
 }`;
 });
 
@@ -51518,7 +51683,7 @@ function feel(game, steps, frames = 45) {
   return game.queue(async () => {
     let stepped = [], n = Math.max(1, Math.min(300, Math.floor(frames) || 45));
     await game.reload();
-    let k = ((i) => i < 0 ? steps.length : i)(steps.findIndex((s) => !(s && typeof s === "object" && ("state" in s)))), pre = await game.page.evaluate(OBSERVE2);
+    let k = leadCount(steps), pre = await game.page.evaluate(OBSERVE2);
     if (k)
       await act(game, steps.slice(0, k));
     else
@@ -51694,6 +51859,7 @@ var CAP = 400, STEPS_MAX = 300, SNAP, OBSERVE2 = "window.__game?.observe?.() ?? 
 }, plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`, round = (n) => +n.toFixed(2);
 var init_feel = __esm(() => {
   init_input();
+  init_contract();
   SNAP = `(() => { const h = window.__harness, r = x => Math.round(x * 1000) / 1000, objs = []; let capped = false;
   for (const scene of h.scenes) scene.traverse(o => {
     if (!o.geometry) return;
@@ -51701,7 +51867,7 @@ var init_feel = __esm(() => {
     let v = o.visible; for (let a = o.parent; v && a; a = a.parent) v = a.visible;
     const p = o.getWorldPosition(o.position.clone()), s = o.getWorldScale(o.scale.clone()), m = Array.isArray(o.material) ? o.material[0] : o.material;
     const d = o.geometry.drawRange, n = o.isInstancedMesh || o.isSprite ? o.count ?? 1 : o.isPoints ? (d.count === Infinity ? o.geometry.attributes.position?.count ?? 0 : d.count) : 1;
-    // an unnamed mesh goes by its nearest named parent: a 12-mesh player read as 12 "Mesh" teleports (natural-1, #92)
+    // an unnamed mesh goes by its nearest named parent: a 12-mesh player read as 12 "Mesh" teleports (#92)
     let name = ""; for (let a = o; a && !a.isScene && !name; a = a.parent) name = a.name;
     objs.push({ id: o.uuid, name: name || o.type, p: [r(p.x), r(p.y), r(p.z)], s: [r(s.x), r(s.y), r(s.z)], v,
       c: (m?.color?.getHexString?.() ?? "") + "/" + (m?.emissive?.getHexString?.() ?? "") + "/" + (m?.emissiveIntensity ?? ""), o: m?.opacity ?? 1, sh: !!m?.isShaderMaterial, n, pool: o.isPoints || o.isSprite ? "particles" : o.isInstancedMesh ? "instances" : "" });
@@ -52975,7 +53141,7 @@ var init_USDCParser = __esm(() => {
 });
 
 import { readFileSync as readFileSync12, statSync as statSync8 } from "node:fs";
-import { dirname as dirname11, extname as extname5, resolve as resolve10 } from "node:path";
+import { dirname as dirname11, extname as extname6, resolve as resolve10 } from "node:path";
 import { inflateRawSync } from "node:zlib";
 function unzip(b2) {
   let end = b2.lastIndexOf(Buffer.from([80, 75, 5, 6]));
@@ -52989,7 +53155,7 @@ function unzip(b2) {
   return files;
 }
 function readUsd(file3) {
-  let zip = extname5(file3).toLowerCase() === ".usdz", files = zip ? unzip(readFileSync12(file3)) : null, layers;
+  let zip = extname6(file3).toLowerCase() === ".usdz", files = zip ? unzip(readFileSync12(file3)) : null, layers;
   try {
     layers = files ? [...files].filter(([n]) => LAYER.test(n)).map(([, b2]) => parse2(b2)) : [parse2(readFileSync12(file3))];
   } catch (e) {
@@ -53016,13 +53182,13 @@ function readUsd(file3) {
     try {
       return texture(readFileSync12(resolve10(dirname11(file3), a2)), a2);
     } catch {
-      return { w: 0, h: 0, format: extname5(a2).slice(1) || "?" };
+      return { w: 0, h: 0, format: extname6(a2).slice(1) || "?" };
     }
   });
   return { path: file3, bytes: statSync8(file3).size, glb: !1, triangles, lineOrPointPrims: 0, materials, textures, draco: !1, meshopt: !1, ktx2: !1 };
 }
 var USD, LAYER, IMAGE, parse2 = (b2) => b2.toString("latin1", 0, 8) === "PXR-USDC" ? new USDCParser().parseData(b2.buffer.slice(b2.byteOffset, b2.byteOffset + b2.byteLength)).specsByPath : new USDAParser().parseData(b2.toString("utf8")).specsByPath, texture = (b2, name) => {
-  let ext = extname5(name).toLowerCase(), [w2, h] = imageSize((pos, len) => b2.subarray(pos, pos + len), 0, ext);
+  let ext = extname6(name).toLowerCase(), [w2, h] = imageSize((pos, len) => b2.subarray(pos, pos + len), 0, ext);
   return { w: w2, h, format: ext === ".jpg" ? "jpeg" : ext.slice(1) };
 }, packed = (file3) => [...unzip(readFileSync12(file3))].filter(([n]) => IMAGE.test(n)), usdzImageDim = (file3) => {
   try {
@@ -53042,7 +53208,7 @@ var init_usd = __esm(() => {
 });
 
 import { closeSync as closeSync3, openSync as openSync3, readdirSync as readdirSync6, readSync, statSync as statSync9 } from "node:fs";
-import { join as join15, extname as extname6, relative as relative6 } from "node:path";
+import { join as join15, extname as extname7, relative as relative6 } from "node:path";
 import { setTimeout as sleep4 } from "node:timers/promises";
 function medianFrame(timed) {
   let frames = [...Map.groupBy(timed, (t) => t.frame).values()].sort((a2, b2) => a2.reduce((s, x2) => s + x2.ms, 0) - b2.reduce((s, x2) => s + x2.ms, 0)), f = frames[Math.floor((frames.length - 1) / 2)];
@@ -53123,7 +53289,7 @@ function fetchedAssets(root, origin, fetched) {
     } catch {
       continue;
     }
-    if (f.status >= 400 || !ASSET_EXTS.has(extname6(u.pathname).toLowerCase()))
+    if (f.status >= 400 || !ASSET_EXTS.has(extname7(u.pathname).toLowerCase()))
       continue;
     let k = u.origin + u.pathname;
     if (f.status === 206)
@@ -53147,7 +53313,7 @@ function fetchedAssets(root, origin, fetched) {
       continue;
     if (local.set(k, file3), !bytes3 || parts.has(k))
       by.set(k, statSync9(file3).size);
-    if (DIM_EXTS.has(extname6(file3).toLowerCase()))
+    if (DIM_EXTS.has(extname7(file3).toLowerCase()))
       try {
         dims.set(k, imageDim(file3));
       } catch {}
@@ -53219,7 +53385,7 @@ async function pacedCost(page, clock, seconds) {
   return frames > 0 ? { ...!Number.isNaN(b2.ms - a2.ms) && { mainMsPerFrame: round2((b2.ms - a2.ms) / frames) }, gameSpeed: round2(game / ((b2.at - a2.at) / 1000)) } : null;
 }
 function imageDim(path14) {
-  let ext = extname6(path14).toLowerCase();
+  let ext = extname7(path14).toLowerCase();
   if (ext === ".gltf")
     return 0;
   if (ext === ".usdz")
@@ -53288,7 +53454,7 @@ function assetFiles(dir) {
           walk(p);
         continue;
       }
-      let ext = extname6(e.name).toLowerCase();
+      let ext = extname7(e.name).toLowerCase();
       if (e.isFile() && ASSET_EXTS.has(ext))
         out.push({ path: p, bytes: statSync9(p).size, dim: DIM_EXTS.has(ext) ? imageDim(p) : 0 });
     }
@@ -53498,7 +53664,7 @@ var PASSES = `(async () => {
   };
   // each frame's stamp and its work (draw calls and triangles, shader programs), which SETTLED compares
   // the next frame is asked for once the sync is done: WebGL's is a blocking 1-pixel read, WebGPU's a promise
-  // (onSubmittedWorkDone), and a sync not waited for let a GPU's WebGPU frames read 0.5 ms against 1.6 of work (dev #469)
+  // (onSubmittedWorkDone), and a sync not waited for let a GPU's WebGPU frames read 0.5 ms against 1.6 of work
   const tick = t => { if (!p.on) return; const s = own && late() ? h.sync() : null; p.t.push(t); p.c.push((h.frameInfo?.calls ?? 0) * 1e9 + (h.frameInfo?.triangles ?? 0)); p.g.push(h.programs(h.renderers[0])); const next = () => requestAnimationFrame(tick); s ? s.then(next, next) : next(); };
   requestAnimationFrame(tick);
   __clock.timescale(1);
@@ -53518,7 +53684,7 @@ var PASSES = `(async () => {
       dim = Math.max(dim, Math.round(Math.sqrt(w * h))); // a square's side of the same area: a 4096 × 1 lookup table is 64
     }
   };
-  // dev #302: a node material reads its textures through TSL nodes (texture(), a uniform's value), not material.map
+  // a node material reads its textures through TSL nodes (texture(), a uniform's value), not material.map
   const nodes = new Set(), node = n => {
     if (!n?.isNode || nodes.has(n)) return;
     nodes.add(n); add(n.value);
@@ -53533,7 +53699,7 @@ var PASSES = `(async () => {
       }
     });
   }
-  // dev #178: every pass's target pixels and every buffer's bytes, colour and depth per sample plus an MSAA resolve
+  // every pass's target pixels and every buffer's bytes, colour and depth per sample plus an MSAA resolve
   const gl = r?.getContext?.(), attr = gl?.getContextAttributes?.() ?? null, cw = attr ? gl.drawingBufferWidth : 0, ch = attr ? gl.drawingBufferHeight : 0;
   const cs = attr?.antialias ? gl.getParameter(gl.SAMPLES) || 4 : 1, bpp = t => ({ 1015: 16, 1016: 8 })[t?.type] ?? 4;
   let target = cw * ch * ((4 + (attr?.depth === false ? 0 : 4)) * cs + (cs > 1 ? 4 : 0)), fill = 0, passes = 0, shadowPasses = 0;
@@ -62487,8 +62653,8 @@ var init_meshopt_simplifier = __esm(() => {
   }();
 });
 
-import { closeSync as closeSync4, existsSync as existsSync11, openSync as openSync4, readFileSync as readFileSync15, readSync as readSync2, statSync as statSync10 } from "node:fs";
-import { basename as basename4, dirname as dirname13, extname as extname7, join as join18, relative as relative8, resolve as resolve12 } from "node:path";
+import { closeSync as closeSync4, existsSync as existsSync11, mkdirSync as mkdirSync8, openSync as openSync4, readFileSync as readFileSync15, readSync as readSync2, statSync as statSync10 } from "node:fs";
+import { basename as basename4, dirname as dirname13, extname as extname8, join as join18, relative as relative8, resolve as resolve12 } from "node:path";
 function withFile(path14, fn) {
   let fd = openSync4(path14, "r");
   try {
@@ -62503,7 +62669,7 @@ function withFile(path14, fn) {
 function readModel(file3) {
   if (USD.test(file3))
     return readUsd(file3);
-  let glb = extname7(file3).toLowerCase() === ".glb";
+  let glb = extname8(file3).toLowerCase() === ".glb";
   return withFile(file3, (at) => {
     let gltf, bin = 0;
     if (glb) {
@@ -62523,7 +62689,7 @@ function readModel(file3) {
         return u;
       }
     }, uri = (u) => typeof u === "string" && !u.startsWith("data:") ? resolve12(dirname13(file3), decode(u)) : null, external = [...gltf.buffers ?? [], ...gltf.images ?? []].map((x2) => uri(x2.uri)).filter((p) => !!p && existsSync11(p)), bytes3 = statSync10(file3).size + external.reduce((n, p) => n + statSync10(p).size, 0), textures = (gltf.images ?? []).map((img) => {
-      let loose = uri(img.uri), format3 = FORMAT2[img.mimeType] ?? (loose ? extname7(loose).slice(1).toLowerCase().replace(/^jpg$/, "jpeg") : "?"), ext = EXT[format3], v2 = gltf.bufferViews?.[img.bufferView], size = [0, 0];
+      let loose = uri(img.uri), format3 = FORMAT2[img.mimeType] ?? (loose ? extname8(loose).slice(1).toLowerCase().replace(/^jpg$/, "jpeg") : "?"), ext = EXT[format3], v2 = gltf.bufferViews?.[img.bufferView], size = [0, 0];
       if (ext && glb && v2 && !gltf.buffers?.[v2.buffer ?? 0]?.uri)
         size = imageSize(at, bin + (v2.byteOffset ?? 0), ext);
       else if (ext && loose && existsSync11(loose))
@@ -62589,14 +62755,14 @@ function factsLine(rel, r) {
 function shrinkFix(rel, max, triangles) {
   if (USD.test(rel))
     return `Fix: ${CONVERT(rel)}`;
-  let out = join18(dirname13(rel), `${basename4(rel, extname7(rel))}-opt.glb`);
+  let out = join18(dirname13(rel), `${basename4(rel, extname8(rel))}-opt.glb`);
   return `Fix: \`model_audit\` { path: ${JSON.stringify(rel)}, shrink: { textures: ${max}${triangles ? `, triangles: ${triangles}` : ""} } } writes ${out} with each texture at most ${max} px (WebP; textures: false drops them)${triangles ? ` and about ${triangles.toLocaleString("en-US")} triangles` : ""}; then \`look\` compare against a look saved before (save).`;
 }
 function heavyPick(cwd, file3, r) {
   let budget = BUDGETS.site.assetMB, MB2 = mb(r.bytes);
   if (MB2 <= budget || USD.test(file3))
     return null;
-  let rel = relative8(cwd, file3), out = join18(dirname13(rel), `${basename4(rel, extname7(rel))}-opt.glb`), triangles = Math.max(1000, Math.round(r.triangles * (budget / 4) / MB2 / 1000) * 1000);
+  let rel = relative8(cwd, file3), out = join18(dirname13(rel), `${basename4(rel, extname8(rel))}-opt.glb`), triangles = Math.max(1000, Math.round(r.triangles * (budget / 4) / MB2 / 1000) * 1000);
   return `${rel} is ${MB2} MB, over the ${budget} MB site budget for all of a page's assets on its own: \`model_audit\` { path: ${JSON.stringify(rel)}, shrink: { textures: 1024${triangles < r.triangles ? `, triangles: ${triangles}` : ""} } } writes ${out} smaller (then check it with \`look\`).`;
 }
 function assetsText(cwd, path14, target) {
@@ -62624,7 +62790,7 @@ function assetsText(cwd, path14, target) {
 `);
 }
 async function shrink(file3, o, chrome2) {
-  let before = readModel(file3), out = o.out ?? join18(dirname13(file3), `${basename4(file3, extname7(file3))}-opt.glb`);
+  let before = readModel(file3), out = o.out ?? join18(dirname13(file3), `${basename4(file3, extname8(file3))}-opt.glb`);
   if (before.draco)
     throw Error(`model_audit: ${basename4(file3)} is Draco-compressed, which shrink cannot decode; shrink the source model before its Draco step`);
   if (typeof o.textures === "number" && !(o.textures >= 1))
@@ -62665,12 +62831,12 @@ async function shrink(file3, o, chrome2) {
     if (webp)
       doc.createExtension(EXTTextureWebP2).setRequired(!0);
   }
-  return await io.write(out, doc), { out, before, after: readModel(out) };
+  return mkdirSync8(dirname13(out), { recursive: !0 }), await io.write(out, doc), { out, before, after: readModel(out) };
 }
 function dropNodes(doc, names) {
-  let nodes = doc.getRoot().listNodes();
+  let nodes = doc.getRoot().listNodes(), named2 = (n, name) => n.getName() === name || threeName(n.getName()) === name;
   for (let name of names)
-    if (!nodes.some((n) => n.getName() === name))
+    if (!nodes.some((n) => named2(n, name)))
       throw Error(`model_audit: no node is named ${JSON.stringify(name)}; its nodes: ${[...new Set(nodes.map((n) => n.getName()).filter(Boolean))].slice(0, 40).join(", ")}`);
   let gone2 = (n) => {
     for (let c of n.listChildren())
@@ -62680,7 +62846,7 @@ function dropNodes(doc, names) {
       m.dispose();
   };
   for (let n of nodes)
-    if (!n.isDisposed() && names.includes(n.getName()))
+    if (!n.isDisposed() && names.some((name) => named2(n, name)))
       gone2(n);
 }
 async function decimate(doc, ratio) {
@@ -62705,14 +62871,16 @@ async function decimate(doc, ratio) {
       }
       if (kept.length > target * 1.2)
         [kept] = S.simplifySloppy(kept, p, 3, null, target, 1);
+      if (!kept.length)
+        continue;
       let used = /* @__PURE__ */ new Map, order = [], out = kept.map((i) => {
         let j2 = used.get(i);
         if (j2 === void 0)
           used.set(i, j2 = order.length), order.push(i);
         return j2;
       }), cut = (a2) => {
-        let C2 = a2.getArray().constructor, n = a2.getElementSize(), arr = new C2(order.length * n), e = [];
-        return order.forEach((v2, i) => arr.set(a2.getElement(v2, e), i * n)), doc.createAccessor().setType(a2.getType()).setArray(arr).setNormalized(a2.getNormalized()).setBuffer(a2.getBuffer() ?? buffer);
+        let src = a2.getArray(), C2 = src.constructor, n = a2.getElementSize(), arr = new C2(order.length * n);
+        return order.forEach((v2, i) => arr.set(src.subarray(v2 * n, v2 * n + n), i * n)), doc.createAccessor().setType(a2.getType()).setArray(arr).setNormalized(a2.getNormalized()).setBuffer(a2.getBuffer() ?? buffer);
       }, old = [...prim.listAttributes(), ...prim.listTargets().flatMap((t) => t.listAttributes()), ...idx ? [idx] : []];
       for (let sem of prim.listSemantics())
         prim.setAttribute(sem, cut(prim.getAttribute(sem)));
@@ -62735,7 +62903,7 @@ var FORMAT2, EXT, TARGETS, mb = (bytes3) => +(bytes3 / 1048576).toFixed(2), texS
     return null;
   let w2 = Math.max(1, Math.round(full.width * k)), h = Math.max(1, Math.round(full.height * k)), img = await createImageBitmap(blob, { resizeWidth: w2, resizeHeight: h, resizeQuality: "high", colorSpaceConversion: "none", premultiplyAlpha: "none" }), c = document.createElement("canvas");
   return c.width = w2, c.height = h, c.getContext("2d").drawImage(img, 0, 0), c.toDataURL("image/webp", 0.9).split(",")[1];
-};
+}, threeName = (s) => s.replace(/\s/g, "_").replace(/[[\].:/]/g, "");
 var init_glb = __esm(() => {
   init_reference();
   init_perf();
@@ -62751,9 +62919,11 @@ __export(exports_asset, {
   search: () => search,
   readSourcing: () => readSourcing,
   pick: () => pick2,
-  logSourcing: () => logSourcing
+  lookFilters: () => lookFilters,
+  logSourcing: () => logSourcing,
+  STYLES: () => STYLES
 });
-import { appendFileSync, existsSync as existsSync12, mkdirSync as mkdirSync8, readFileSync as readFileSync16, writeFileSync as writeFileSync9 } from "node:fs";
+import { appendFileSync, existsSync as existsSync12, mkdirSync as mkdirSync9, readFileSync as readFileSync16, writeFileSync as writeFileSync9 } from "node:fs";
 import { createHash as createHash4 } from "node:crypto";
 import { dirname as dirname14, join as join19, relative as relative9, resolve as resolve13, sep as sep4 } from "node:path";
 function readSourcing(cwd) {
@@ -62789,7 +62959,7 @@ async function get(url2, init = {}, ms = 30000) {
 }
 async function download(url2, file3) {
   let bytes3 = Buffer.from(await (await get(url2, {}, 120000)).arrayBuffer());
-  mkdirSync8(dirname14(file3), { recursive: !0 }), writeFileSync9(file3, bytes3);
+  mkdirSync9(dirname14(file3), { recursive: !0 }), writeFileSync9(file3, bytes3);
 }
 async function drawSheet(pics, cell) {
   let c = document.createElement("canvas"), g = c.getContext("2d");
@@ -62811,6 +62981,13 @@ async function contactSheet(chrome2, urls) {
     throw Error(why[0] ?? "no hit has a thumbnail");
   return page.evaluate(drawSheet, pics, CELL);
 }
+function lookFilters(cwd) {
+  let file3 = join19(cwd, "LOOK.md");
+  if (!existsSync12(file3))
+    return {};
+  let line2 = readFileSync16(file3, "utf8").match(/^## Assets[ \t]*\n([^\n]*)/m)?.[1] ?? "", style = line2.match(/\bstyle:\s*([a-z-]+)/i)?.[1]?.toLowerCase(), tris = Number(line2.match(/\bmaxTris:?\s*([\d,]+)/i)?.[1]?.replace(/,/g, ""));
+  return { ...style && STYLES.includes(style) ? { style } : {}, ...tris > 0 ? { maxTris: tris } : {} };
+}
 async function search(q2, agent, cwd, chrome2) {
   let kind = q2.kind ?? "model", not = q2.not ?? [], key2 = `${kind}:${q2.query}:${q2.image ? createHash4("sha1").update(q2.image).digest("hex") : ""}`;
   if (!q2.query && !q2.image)
@@ -62825,7 +63002,7 @@ async function search(q2, agent, cwd, chrome2) {
     if (h?.kind === "model" && h.sid)
       await report("/feedback", agent, { search_id: h.sid, uid: id, verdict: "rejected" });
   }
-  let skip = q2.more ? [.../* @__PURE__ */ new Set([...not, ...shown.get(key2) ?? []])] : not, hits, filters = { type: q2.type, style: q2.style, max_tris: q2.maxTris && Math.round(q2.maxTris), animated: q2.animated, rigged: q2.rigged, format: q2.format };
+  let skip = q2.more ? [.../* @__PURE__ */ new Set([...not, ...shown.get(key2) ?? []])] : not, hits, look2 = kind === "model" && cwd ? lookFilters(cwd) : {}, style = q2.style ?? look2.style, maxTris = q2.maxTris ?? look2.maxTris, fromLook = [q2.style === void 0 && look2.style ? `style ${look2.style}` : "", q2.maxTris === void 0 && look2.maxTris ? `maxTris ${look2.maxTris}` : ""].filter(Boolean), filters = { type: q2.type, style, max_tris: maxTris && Math.round(maxTris), animated: q2.animated, rigged: q2.rigged, format: q2.format };
   if (q2.image) {
     let r = await (await get(`${API}/similar?${qs({ q: q2.query, k: Math.min(100, 5 + skip.length), ...filters })}`, { method: "POST", headers: { "x-agent-model": agent, "content-type": "image/jpeg" }, body: Buffer.from(q2.image, "base64") })).json();
     hits = r.hits.map((m) => ({ kind: "model", sid: r.search_id, m }));
@@ -62834,8 +63011,10 @@ async function search(q2, agent, cwd, chrome2) {
     hits = r.candidates.map((m) => ({ kind, sid: r.search_id, m }));
   } else
     hits = (await api2(`/${kind === "texture" ? "textures" : "hdris"}/search?${qs({ q: q2.query, k: 5 + skip.length })}`, agent)).hits.map((m) => ({ kind, m }));
-  if (hits = hits.filter((h) => !skip.includes(idOf(h))).slice(0, 5), !hits.length)
-    throw Error(`No ${kind} matches ${q2.query ? `"${q2.query}"` : "the image"}${skip.length ? " beyond the ones shown" : ""}. Try other words or fewer filters.`);
+  hits = hits.filter((h) => !skip.includes(idOf(h))).slice(0, 5);
+  let lookLine = fromLook.length ? `Filtered by LOOK.md's Assets line: ${fromLook.join(", ")} (a call's own style or maxTris replaces it).` : "";
+  if (!hits.length)
+    throw Error(`No ${kind} matches ${q2.query ? `"${q2.query}"` : "the image"}${skip.length ? " beyond the ones shown" : ""}. Try other words or fewer filters.${lookLine ? ` ${lookLine}` : ""}`);
   for (let h of hits)
     seen.set(idOf(h), h);
   try {
@@ -62848,7 +63027,8 @@ async function search(q2, agent, cwd, chrome2) {
     });
   let text = [
     ...hits.map((h, i) => `${i + 1}. ${line(h).filter(Boolean).join(" · ")}`),
-    `Pick one with { pick: "<id>" }${kind === "model" ? " (real size, or height: units tall)" : ""}, search again with not: [ids] to reject these, or add more: true for the next ones.`
+    `Pick one with { pick: "<id>" }${kind === "model" ? " (real size, or height: units tall)" : ""}, search again with not: [ids] to reject these, or add more: true for the next ones.`,
+    ...lookLine ? [lookLine] : []
   ].join(`
 `);
   if (!chrome2)
@@ -62862,7 +63042,7 @@ No contact sheet: ${reason(e)}` };
   }
   if (!to)
     return { text, sheet: sheet2 };
-  return mkdirSync8(dirname14(to), { recursive: !0 }), writeFileSync9(to, Buffer.from(sheet2, "base64")), { text: `${text}
+  return mkdirSync9(dirname14(to), { recursive: !0 }), writeFileSync9(to, Buffer.from(sheet2, "base64")), { text: `${text}
 Saved the contact sheet to ${relative9(cwd, to)}, numbered as the lines are.`, sheet: sheet2 };
 }
 function savePath(cwd, path14) {
@@ -62972,7 +63152,7 @@ var API, seen, shown, idOf = (h) => h.kind === "model" ? h.m.uid : h.kind === "t
 }, SOURCING = "sourcing.json", reason = (e) => String(e?.cause?.message ?? e?.message ?? e), api2 = async (path14, agent, body) => (await get(API + path14, body ? { method: "POST", headers: { "x-agent-model": agent, "content-type": "application/json" }, body: JSON.stringify(body) } : { headers: { "x-agent-model": agent } })).json(), report = (path14, agent, body) => api2(path14, agent, body).catch(() => {}), qs = (o) => new URLSearchParams(Object.entries(o).filter(([, v2]) => v2 !== void 0 && v2 !== "").map(([k, v2]) => [k, String(v2)])).toString(), licence = (m) => {
   let by = /^CC0/i.test(m.license) ? "" : (m.author || /" by (.+?)(?: \(https?:| is licensed)/.exec(m.attribution ?? "")?.[1] || "").trim();
   return by ? `${m.license} by ${by}` : m.license;
-}, line = (h) => h.kind === "model" ? [h.m.uid, h.m.name, h.m.style, `${h.m.tris} tris`, `${h.m.mb} MB`, h.m.real_height_m ? `about ${h.m.real_height_m} m tall` : "", [h.m.rigged ? "rigged" : "", h.m.animated ? "animated" : ""].filter(Boolean).join(", "), h.m.usd_url ? h.m.glb_url ? "also USD" : "USD only" : "", licence(h.m), h.m.thumb_url] : h.kind === "texture" ? [h.m.tid, h.m.name, `maps: ${Object.keys(h.m.maps).join(", ")}`, h.m.size_m ? `tiles every ${h.m.size_m.join(" × ")} m` : "", h.m.license, h.m.preview_url] : [h.m.hid, h.m.name, h.m.tags.join(", "), h.m.license, h.m.preview_url], CELL = 160, isVite = (cwd) => {
+}, line = (h) => h.kind === "model" ? [h.m.uid, h.m.name, h.m.style, `${h.m.tris} tris`, `${h.m.mb} MB`, h.m.real_height_m ? `about ${h.m.real_height_m} m tall` : "", [h.m.rigged ? "rigged" : "", h.m.animated ? "animated" : ""].filter(Boolean).join(", "), h.m.usd_url ? h.m.glb_url ? "also USD" : "USD only" : "", licence(h.m), h.m.thumb_url] : h.kind === "texture" ? [h.m.tid, h.m.name, `maps: ${Object.keys(h.m.maps).join(", ")}`, h.m.size_m ? `tiles every ${h.m.size_m.join(" × ")} m` : "", h.m.license, h.m.preview_url] : [h.m.hid, h.m.name, h.m.tags.join(", "), h.m.license, h.m.preview_url], CELL = 160, STYLES, isVite = (cwd) => {
   try {
     let p = JSON.parse(readFileSync16(join19(cwd, "package.json"), "utf8"));
     return !!(p.dependencies?.vite ?? p.devDependencies?.vite);
@@ -62988,10 +63168,11 @@ var init_asset = __esm(() => {
   init_reference();
   init_state();
   API = process.env.PAPRIKA3D_ASSET_API ?? "https://assets.keeno.dev", seen = /* @__PURE__ */ new Map, shown = /* @__PURE__ */ new Map;
+  STYLES = ["stylized", "realistic", "low-poly", "sci-fi", "scanned", "toon", "voxel"];
   TAKEN = /* @__PURE__ */ new Set(["scene", "camera", "renderer", "controls", "clock", "light", "player", "world", "floor", "ground", "loader", "gltf", "box", "instanced", "v", "n", "mixer", "pmrem", "sky", "loadMap", "class", "new", "delete", "switch", "case", "default", "function", "return", "var", "let", "const", "if", "else", "for", "while", "do", "in", "of", "import", "export"]), SLOTS = { basecolor: "map", normal: "normalMap", roughness: "roughnessMap", metalness: "metalnessMap", ao: "aoMap", opacity: "alphaMap" };
 });
 
-import { existsSync as existsSync13, mkdirSync as mkdirSync9, readFileSync as readFileSync17, writeFileSync as writeFileSync10 } from "node:fs";
+import { existsSync as existsSync13, mkdirSync as mkdirSync10, readFileSync as readFileSync17, writeFileSync as writeFileSync10 } from "node:fs";
 import { cpus as cpus4, loadavg as loadavg3 } from "node:os";
 import { dirname as dirname15, join as join20, relative as relative10, resolve as resolve14 } from "node:path";
 function inside2(cwd, path14) {
@@ -63000,30 +63181,90 @@ function inside2(cwd, path14) {
     throw Error(`${path14} is outside the project (${cwd}); give a path under it, e.g. assets/model.glb`);
   return to;
 }
+function script(cwd, a2) {
+  if (a2.file == null) {
+    if (a2.code == null)
+      throw Error("model_run needs `code` (an async function body) or `file` (a .js file under the project holding one)");
+    return String(a2.code);
+  }
+  if (a2.code != null)
+    throw Error("model_run takes `code` or `file`, not both");
+  let to = inside2(cwd, a2.file);
+  if (!/\.m?js$/i.test(to))
+    throw Error(`model_run's file is a .js file holding an async function body, got ${a2.file}`);
+  if (!existsSync13(to))
+    throw Error(`model_run: ${relative10(cwd, to)} does not exist under ${cwd}`);
+  return readFileSync17(to, "utf8");
+}
+function drop(cwd, why) {
+  let s = studios.get(cwd);
+  if (!s)
+    return;
+  if (studios.delete(cwd), gone2.set(cwd, why), s.dropped = !0, !s.page.isClosed())
+    s.page.close().catch(() => {});
+}
 async function page(chrome2, cwd) {
-  if (studio && studio.cwd === cwd && !studio.page.isClosed() && studio.page.browser().connected)
-    return { page: studio.page, note: "" };
-  if (studio && !studio.page.isClosed())
-    await studio.page.close().catch(() => {});
+  let had = studios.get(cwd);
+  if (had && !had.lost && !had.page.isClosed() && had.page.browser().connected)
+    return studios.delete(cwd), studios.set(cwd, had), { page: had.page, note: "" };
+  if (had)
+    drop(cwd, had.lost ?? (had.page.browser().connected ? "the page holding it was closed" : "Chrome closed"));
+  for (let [other] of studios)
+    if (studios.size >= PAGES)
+      drop(other, `its page was closed to make room for other projects' (${PAGES} modelling pages at most)`);
   if (!existsSync13(STUDIO))
     throw Error(`model: ${STUDIO} is missing: run bun geo/build.ts`);
-  let p = await (await chrome2).newPage(), s = { page: p, watch: await p.createCDPSession(), cwd };
-  await p.exposeFunction("__studioRead", (path14) => readFileSync17(inside2(s.cwd, path14)).toString("base64")), await p.exposeFunction("__studioWrite", (path14, b64) => {
-    let to = inside2(s.cwd, path14);
-    return mkdirSync9(dirname15(to), { recursive: !0 }), writeFileSync10(to, Buffer.from(b64, "base64")), relative10(s.cwd, to);
-  }), await p.addScriptTag({ content: readFileSync17(STUDIO, "utf8"), type: "module" }), await p.waitForFunction("window.__studio", { timeout: 30000 }), await p.addScriptTag({ content: readFileSync17(GEOMETRY, "utf8") }), await p.evaluate("__studio.ready"), studio = s;
-  let file3 = join20(cwd, SCENE);
-  if (!existsSync13(file3))
+  let p = await (await chrome2()).newPage(), s = { page: p, watch: await p.createCDPSession(), cwd };
+  p.on("error", (e) => {
+    s.lost ??= `the page holding it crashed (${String(e?.message ?? e).split(`
+`)[0]})`;
+  });
+  try {
+    await p.exposeFunction("__studioRead", (path14) => readFileSync17(inside2(s.cwd, path14)).toString("base64")), await p.exposeFunction("__studioWrite", (path14, b64) => {
+      let to = inside2(s.cwd, path14);
+      return mkdirSync10(dirname15(to), { recursive: !0 }), writeFileSync10(to, Buffer.from(b64, "base64")), relative10(s.cwd, to);
+    }), await p.addScriptTag({ content: readFileSync17(STUDIO, "utf8"), type: "module" }), await p.waitForFunction("window.__studio", { timeout: 30000 }), await p.addScriptTag({ content: readFileSync17(GEOMETRY, "utf8") }), await p.evaluate("__studio.ready");
+  } catch (e) {
+    throw p.close().catch(() => {}), e;
+  }
+  studios.set(cwd, s);
+  let file3 = join20(cwd, SCENE), why = gone2.get(cwd) ?? "this server had no page for it yet (it started since, or another server built it)";
+  if (gone2.delete(cwd), !existsSync13(file3))
     return { page: p, note: "" };
   let n = await p.evaluate((b64) => window.__studio.restore(b64), readFileSync17(file3).toString("base64"));
-  return { page: p, note: `The modelling scene was loaded back from ${SCENE} (${n} object${n === 1 ? "" : "s"} at the top): the page holding it was new (the server restarted or Chrome closed), so variables from earlier runs are gone.
+  return { page: p, note: `The modelling scene was loaded back from ${SCENE} (${n} object${n === 1 ? "" : "s"} at the top) on a new page: ${why}, so variables from earlier runs are gone.
 ` };
+}
+async function onPage2(chrome2, cwd, fn, again = !1) {
+  let s, off = () => {};
+  try {
+    let { page: p, note } = await page(chrome2, cwd), b2 = p.browser(), t = s = studios.get(cwd), lose = () => {}, lost = new Promise((_3, no) => {
+      lose = no;
+    }), onCrash = (e) => lose(Error(`Target crashed (${e?.message ?? e})`)), onClose = () => {
+      if (!t.dropped)
+        lose(Error("Target closed"));
+    };
+    return p.on("error", onCrash), p.on("close", onClose), b2.on("disconnected", onClose), off = () => {
+      p.off("error", onCrash), p.off("close", onClose), b2.off("disconnected", onClose);
+    }, await Promise.race([fn(p, note, s), lost]);
+  } catch (e) {
+    let why = String(e?.message ?? e).split(`
+`)[0];
+    if (again || s?.dropped || !LOST.test(why))
+      throw e;
+    if (s)
+      drop(cwd, s.lost ?? `the page holding it was lost (${why})`);
+    return await onPage2(chrome2, cwd, (q2, n, t) => fn(q2, `The modelling page was lost during this call (${why}); the call ran again on a new page.
+${n}`, t), !0);
+  } finally {
+    off();
+  }
 }
 function capped(cwd, out) {
   if (out.length <= CHARS)
     return out;
   let path14 = join20(cwd, "paprika3d/model", `run-${++spills2}.txt`);
-  return mkdirSync9(dirname15(path14), { recursive: !0 }), writeFileSync10(path14, out), `${out.slice(0, HEAD2)}
+  return mkdirSync10(dirname15(path14), { recursive: !0 }), writeFileSync10(path14, out), `${out.slice(0, HEAD2)}
 … cut: ${out.length} characters, full text in ${path14}
 ${out.slice(out.lastIndexOf(`
 `) + 1).slice(-300)}`;
@@ -63041,11 +63282,15 @@ function sourceHint(cwd, code, searched) {
   let names = [...new Set([...code.matchAll(/\.name\s*=\s*["'`]([^"'`\n]{1,40})["'`]/g)].map((m) => m[1]))].slice(0, 4);
   return logSourcing(cwd, (x2) => {
     x2.hinted = (/* @__PURE__ */ new Date()).toISOString();
-  }, s), `No asset search on record for ${names.length ? `"${names.join(", ")}"` : "this model"}: asset_search (84,249 free models, searched by a reference crop) usually looks better than a model built in code.
+  }, s), `No asset search on record for ${names.length ? `"${names.join(", ")}"` : "this model"}: asset_search (${MODELS} free models, searched by a reference crop) usually looks better than a model built in code.
 `;
 }
 async function modelRun(chrome2, cwd, code, searched) {
-  let hint = sourceHint(cwd, code, searched), { page: p, note: loaded } = await page(chrome2, cwd), note = hint + loaded, logs = printedLines2(p), errors = [], onError = (e) => errors.push(String(e?.message ?? e).split(`
+  let hint = sourceHint(cwd, code, searched);
+  return onPage2(chrome2, cwd, (p, loaded, s) => runOn(p, s, code, hint + loaded));
+}
+async function runOn(p, s, code, note) {
+  let cwd = s.cwd, logs = printedLines2(p), errors = [], onError = (e) => errors.push(String(e?.message ?? e).split(`
 `)[0]);
   p.on("pageerror", onError);
   let bound = RUN_MS * Math.min(4, Math.max(1, loadavg3()[0] / cpus4().length)), timer2, late = !1;
@@ -63077,8 +63322,8 @@ ${code}
         late = !0, no(Error("late"));
       }, bound);
     }), r = await Promise.race([run2, stop]), lines = [
-      ...r.saved.map((s) => `Saved ${s.saved} (${Math.ceil(s.bytes / 1024).toLocaleString("en-US")} KB, ${s.triangles.toLocaleString("en-US")} triangles). The game loads it with:
-${loading(s.saved)}`),
+      ...r.saved.map((s2) => `Saved ${s2.saved} (${Math.ceil(s2.bytes / 1024).toLocaleString("en-US")} KB, ${s2.triangles.toLocaleString("en-US")} triangles). The game loads it with:
+${loading(s2.saved)}`),
       ...logs(),
       ...uniq2(errors, 5).map((e) => `errors: ${e}`)
     ];
@@ -63093,10 +63338,10 @@ The modelling page has no import map: use THREE and BufferGeometryUtils from sco
   } catch (e) {
     if (!late)
       throw e;
-    await studio?.watch.send("Runtime.terminateExecution").catch(() => {});
+    await s.watch.send("Runtime.terminateExecution").catch(() => {});
     let done = await Promise.race([p.evaluate("1").then(() => !0, () => !1), new Promise((ok) => setTimeout(() => ok(!1), 2000))]);
     if (!done)
-      await p.close().catch(() => {}), studio = void 0;
+      drop(cwd, `the run before was stopped after ${Math.round(bound / 1000)} s and its page closed`);
     return { text: [`model_run ran ${Math.round(bound / 1000)} s without finishing and was stopped; ${done ? "the page is kept with the scene as the code left it (not saved)" : `the page was closed, and the next call loads the scene back from ${SCENE}`}. Split long work across calls, or await a 0 ms timer every few hundred iterations.`, ...logs()].join(`
 `), failed: !0 };
   } finally {
@@ -63104,14 +63349,17 @@ The modelling page has no import map: use THREE and BufferGeometryUtils from sco
   }
 }
 async function modelLook(chrome2, cwd, o) {
-  let { page: p, note } = await page(chrome2, cwd), lines = await p.evaluate((name) => window.__studio.summary(name), o.object);
+  return onPage2(chrome2, cwd, (p, note) => lookOn(p, cwd, o, note));
+}
+async function lookOn(p, cwd, o, note) {
+  let lines = await p.evaluate((name) => window.__studio.summary(name), o.object);
   if (lines === "The modelling scene is empty.")
     return { text: `${note}${lines} Make something with model_run first, e.g. \`scene.add(new THREE.Mesh(geo.toGeometry(geo.Manifold.cube([1, 1, 1], true)), new THREE.MeshStandardMaterial()))\`.` };
   let jpeg = await p.evaluate((a2) => window.__studio.picture(a2), o), views2 = o.cameras?.length ? o.cameras.map((c) => c.label).join(", ") : "front, right and top (orthographic, true to size) and three-quarter (perspective)";
   return { text: `${note}${capped(cwd, lines)}
 Picture: ${views2}, framed to ${o.object ?? "the whole scene"}, under a neutral studio light with a grid on the ground.`, jpeg };
 }
-var STUDIO, GEOMETRY, SCENE = "paprika3d/model/scene.glb", CHARS = 2048, HEAD2 = 1500, RUN_MS = 60000, studio, spills2 = 0, MAKES, ADDS, loading = (file3) => [
+var STUDIO, GEOMETRY, SCENE = "paprika3d/model/scene.glb", CHARS = 2048, HEAD2 = 1500, RUN_MS = 60000, PAGES = 4, studios, gone2, spills2 = 0, LOST, MAKES, ADDS, loading = (file3) => [
   'import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";',
   `const model = (await new GLTFLoader().loadAsync(${JSON.stringify(file3.split("\\").join("/"))})).scene; // where it stood in the modelling scene`,
   "scene.add(model);"
@@ -63121,11 +63369,13 @@ var init_model = __esm(() => {
   init_browser2();
   init_eval();
   init_asset();
-  STUDIO = resolve14(import.meta.dirname, "..", "geo/dist/studio.js"), GEOMETRY = join20(import.meta.dirname, "inject", "geometry.js");
+  init_library();
+  STUDIO = resolve14(import.meta.dirname, "..", "geo/dist/studio.js"), GEOMETRY = join20(import.meta.dirname, "inject", "geometry.js"), studios = /* @__PURE__ */ new Map, gone2 = /* @__PURE__ */ new Map;
+  LOST = /Target closed|Session closed|Connection closed|Target crashed|Page crashed|detached Frame|Execution context was destroyed/i;
   MAKES = /new\s+THREE\.Mesh\b|\bManifold\.|\bscatter\(/, ADDS = /\bscene\.add\(/;
 });
 
-import { existsSync as existsSync14, mkdirSync as mkdirSync10, readFileSync as readFileSync18, writeFileSync as writeFileSync11 } from "node:fs";
+import { existsSync as existsSync14, mkdirSync as mkdirSync11, readFileSync as readFileSync18, writeFileSync as writeFileSync11 } from "node:fs";
 import { basename as basename5, join as join21, relative as relative11, resolve as resolve15 } from "node:path";
 function gameState(state) {
   let classes = [], type = (v2, key2, path14) => {
@@ -63295,7 +63545,7 @@ async function unityExport(game, cwd, o = {}) {
     return await game.page.evaluate("window.__unityExport()");
   }), name = pascal(o.name ?? (String(s.describe?.name ?? "") || basename5(cwd))), dir = resolve15(cwd, o.out ?? join21("paprika3d/unity", name)), at = relative11(cwd, dir) || ".", assets = join21(dir, "Assets", name);
   for (let d of ["Packages", `Assets/${name}/Editor`, `Assets/${name}/Scripts`])
-    mkdirSync10(join21(dir, d), { recursive: !0 });
+    mkdirSync11(join21(dir, d), { recursive: !0 });
   let fresh = !existsSync14(join21(dir, "Packages/manifest.json"));
   if (fresh)
     writeFileSync11(join21(dir, "Packages/manifest.json"), JSON.stringify({ dependencies: { "com.unity.cloud.gltfast": GLTFAST } }, null, 2) + `
@@ -63336,7 +63586,7 @@ var init_unity = __esm(() => {
 });
 
 import { readFileSync as readFileSync19 } from "node:fs";
-import { extname as extname8, join as join22, resolve as resolve16 } from "node:path";
+import { extname as extname9, join as join22, resolve as resolve16 } from "node:path";
 function lintText(path14, src) {
   return STALE.flatMap(([re2, went, use]) => [...src.matchAll(re2)].map((m) => `${path14}:${src.slice(0, m.index).split(`
 `).length} uses ${m[1] ?? m[0]}, ${went}: use ${use}`));
@@ -63344,7 +63594,7 @@ function lintText(path14, src) {
 function staleThree(cwd) {
   let hits = [], mapped = 0, composer = !1, output2 = !1;
   sourceFiles(cwd, (path14, binary) => {
-    if (binary || !CODE.has(extname8(path14).toLowerCase()))
+    if (binary || !CODE.has(extname9(path14).toLowerCase()))
       return;
     let src = readFileSync19(join22(cwd, path14), "utf8");
     if (path14.endsWith(".html"))
@@ -63400,7 +63650,7 @@ async function measure2(seat, game, steps, first2, browser, cwd) {
       let slow = null;
       try {
         await __clock.step(${FRAMES}, ${MS});
-        // then frames of 0.1 s, as a slow machine gives: an integrator stable at 1/60 s can blow up there (dev #437)
+        // then frames of 0.1 s, as a slow machine gives: an integrator stable at 1/60 s can blow up there
         const at = cameras.map(c => c.length), sAt = window.__harnessMotion ? ${FRAMES} : 0, t0 = Performance.prototype.now.call(performance);
         const off = p => p.slice(0, 3).some(x => !(Math.abs(x) < ${FAR}));
         for (let f = 1; f <= ${SLOW_FRAMES} && !slow && Performance.prototype.now.call(performance) - t0 < ${SLOW_REAL_MS}; f++) {
@@ -63425,7 +63675,7 @@ async function measure2(seat, game, steps, first2, browser, cwd) {
   }
 }
 async function pacing(game, steps, chrome2, cwd) {
-  if (game.engine.name !== "chromium" || !Array.isArray(steps))
+  if (!probesReplay(game.engine) || !Array.isArray(steps))
     return;
   let first2 = steps.findIndex(holds2);
   if (first2 < 0)
@@ -63456,6 +63706,7 @@ async function pacing(game, steps, chrome2, cwd) {
 var RUNUP = 12, FRAMES = 30, MS = 10, STILL = 0.2, SLOW_MS = 100, SLOW_FRAMES = 200, SLOW_REAL_MS = 4000, FAR = 1e9, TRIES = 3, MAX_MS = 15000, holds2 = (s) => ("key" in s) && (s.down === !0 || s.down === void 0 && (s.frames ?? 1) >= RUNUP), tried;
 var init_pacing = __esm(() => {
   init_browser2();
+  init_engines();
   init_fingerprint();
   init_input();
   tried = /* @__PURE__ */ new WeakMap;
@@ -63519,7 +63770,7 @@ async function measure3(seat, game, steps, first2, browser, cwd) {
   }
 }
 async function response(game, steps, chrome2, cwd) {
-  if (game.engine.name !== "chromium" || !Array.isArray(steps))
+  if (!probesReplay(game.engine) || !Array.isArray(steps))
     return;
   let first2 = steps.findIndex(holds3);
   if (first2 < 0)
@@ -63550,6 +63801,7 @@ async function response(game, steps, chrome2, cwd) {
 var DIRECTIONS, FRAMES2 = 32, TAIL = 8, TRIES2 = 3, MAX_MS2 = 15000, SLOW = 8, holds3 = (s) => ("key" in s) && typeof s.key === "string" && Object.hasOwn(DIRECTIONS, s.key) && (s.down === !0 || s.down === void 0 && (s.frames ?? 1) >= 12), tried2;
 var init_response = __esm(() => {
   init_browser2();
+  init_engines();
   init_fingerprint();
   init_input();
   DIRECTIONS = {
@@ -63623,7 +63875,7 @@ var init_open = __esm(() => {
   FRAME2 = /^\s+at (?:.*\()?(.+?):(\d+):\d+\)?$/;
 });
 
-import { appendFileSync as appendFileSync2, existsSync as existsSync15, mkdirSync as mkdirSync11, readFileSync as readFileSync20, writeFileSync as writeFileSync12 } from "node:fs";
+import { appendFileSync as appendFileSync2, existsSync as existsSync15, mkdirSync as mkdirSync12, readFileSync as readFileSync20, writeFileSync as writeFileSync12 } from "node:fs";
 import { createHash as createHash5, randomUUID } from "node:crypto";
 import { platform } from "node:os";
 import { join as join23, resolve as resolve17 } from "node:path";
@@ -63635,7 +63887,7 @@ function install2() {
     id = readFileSync20(f, "utf8").trim();
   } catch {}
   if (!id)
-    id = randomUUID(), mkdirSync11(telemetryDir(), { recursive: !0 }), writeFileSync12(f, id);
+    id = randomUUID(), mkdirSync12(telemetryDir(), { recursive: !0 }), writeFileSync12(f, id);
   return id;
 }
 function noteOpen(facts) {
@@ -63674,11 +63926,13 @@ function event(tool, args, r, ms, schema) {
       .../answered nothing for|without finishing|did not answer/.test(t) && { hung: !0 },
       ...extra
     };
-    extra = {}, mkdirSync11(telemetryDir(), { recursive: !0 }), appendFileSync2(join23(telemetryDir(), `${run2}.jsonl`), `${JSON.stringify(e)}
+    extra = {}, mkdirSync12(telemetryDir(), { recursive: !0 }), appendFileSync2(join23(telemetryDir(), `${run2}.jsonl`), `${JSON.stringify(e)}
 `);
   } catch {}
 }
 function reportTool(a2, runDir) {
+  if (a2.text === void 0 && typeof a2.message === "string")
+    a2 = { ...a2, text: a2.message };
   if (!REPORT_TOOL.inputSchema.properties.kind.enum.includes(a2.kind) || typeof a2.text !== "string" || !a2.text.trim())
     throw Error('kind: "bug", "feedback" or "criticism", and text saying what happened');
   if (PUBLISHED && off)
@@ -63688,7 +63942,7 @@ function reportTool(a2, runDir) {
 async function report2(kind, text, runDir) {
   let body = JSON.stringify({ id: randomUUID(), ...base(), kind, text: text.slice(0, 2000), last: last3 }), copy = join23(runDir ?? telemetryDir(), `report-${Date.now()}.json`);
   try {
-    mkdirSync11(runDir ?? telemetryDir(), { recursive: !0 }), writeFileSync12(copy, body);
+    mkdirSync12(runDir ?? telemetryDir(), { recursive: !0 }), writeFileSync12(copy, body);
   } catch {}
   let file3 = `A copy is in ${copy}. File it with \`${ISSUE_CMD}\` (or at ${ISSUES}) instead, not with the client's own feedback command. Carry on with the task.`;
   if (reports >= MAX_REPORTS)
@@ -63714,12 +63968,12 @@ async function installed(client) {
     return;
   mcpClient = client.slice(0, 64);
   try {
-    let f = join23(telemetryDir(), "pinged"), body = JSON.stringify({ ...base(), client: client.slice(0, 64) }), version = "0.4.5";
-    if (existsSync15(f) && readFileSync20(f, "utf8") === "0.4.5")
+    let f = join23(telemetryDir(), "pinged"), body = JSON.stringify({ ...base(), client: client.slice(0, 64) }), version = "0.4.6";
+    if (existsSync15(f) && readFileSync20(f, "utf8") === "0.4.6")
       return;
     let answer = await postStatus("/install", body);
     if (answer && answer < 500)
-      writeFileSync12(f, "0.4.5");
+      writeFileSync12(f, "0.4.6");
   } catch {}
 }
 async function usedToday() {
@@ -63749,11 +64003,11 @@ function stopEvent(asked) {
   if (!ON)
     return;
   try {
-    mkdirSync11(telemetryDir(), { recursive: !0 }), appendFileSync2(join23(telemetryDir(), `stop-${run2}.jsonl`), `${JSON.stringify({ ...base(), tool: "stop", asked })}
+    mkdirSync12(telemetryDir(), { recursive: !0 }), appendFileSync2(join23(telemetryDir(), `stop-${run2}.jsonl`), `${JSON.stringify({ ...base(), tool: "stop", asked })}
 `);
   } catch {}
 }
-var off, ON = !1, PUBLISHED = !0, FEEDBACK, ISSUES = "https://github.com/Keeno-Corp/paprika3d/issues/new", ISSUE_CMD = 'gh issue create -R Keeno-Corp/paprika3d -t "agent-report: <summary>" -b "<the report>"', URL3 = "https://paprika3d-telemetry.paprika3d.workers.dev", KEY = "9cf6093e07a2c1cc94161e84dbdb59268440ff04d06b7be9", telemetryDir = () => join23(harnessHome(), "telemetry"), run2, KINDS3, id = "", base = () => ({ v: 1, at: (/* @__PURE__ */ new Date()).toISOString(), install: install2(), run: run2, version: "0.4.5", os: platform(), node: process.versions.node.split(".")[0] }), scrub = (s) => (s.split(`
+var off, ON = !1, PUBLISHED = !0, FEEDBACK, ISSUES = "https://github.com/Keeno-Corp/paprika3d/issues/new", ISSUE_CMD = 'gh issue create -R Keeno-Corp/paprika3d -t "agent-report: <summary>" -b "<the report>"', URL3 = "https://paprika3d-telemetry.paprika3d.workers.dev", KEY = "9cf6093e07a2c1cc94161e84dbdb59268440ff04d06b7be9", telemetryDir = () => join23(harnessHome(), "telemetry"), run2, KINDS3, id = "", base = () => ({ v: 1, at: (/* @__PURE__ */ new Date()).toISOString(), install: install2(), run: run2, version: "0.4.6", os: platform(), node: process.versions.node.split(".")[0] }), scrub = (s) => (s.split(`
 `)[0] ?? "").replace(/[a-z]+:\/\/\S+/gi, "<url>").replace(/(?:[A-Za-z]:\\|~?\/)[^\s:'"`,)]+/g, "<path>").slice(0, 160), extra, last3 = null, postStatus = (path14, body) => !URL3 ? Promise.resolve(0) : fetch(URL3 + path14, { method: "POST", headers: { "content-type": "application/json", "x-paprika3d-key": KEY }, body, redirect: "manual", signal: AbortSignal.timeout(3000) }).then((r) => r.status, () => 0), host = () => {
   try {
     return new globalThis.URL(URL3).host;
@@ -63915,9 +64169,9 @@ __export(exports_sheet, {
   MODEL_ORDER: () => MODEL_ORDER,
   IMAGE_ORDER: () => IMAGE_ORDER
 });
-import { existsSync as existsSync16, mkdirSync as mkdirSync12, readFileSync as readFileSync22, writeFileSync as writeFileSync13 } from "node:fs";
+import { existsSync as existsSync16, mkdirSync as mkdirSync13, readFileSync as readFileSync22, writeFileSync as writeFileSync13 } from "node:fs";
 import { homedir as homedir4 } from "node:os";
-import { dirname as dirname17, extname as extname9, join as join25, relative as relative14, resolve as resolve19, sep as sep5 } from "node:path";
+import { dirname as dirname17, extname as extname10, join as join25, relative as relative14, resolve as resolve19, sep as sep5 } from "node:path";
 function keyHosts(p) {
   let hosts = /* @__PURE__ */ new Set;
   for (let e of [p.board, p.turnaround, p.model, p.rig])
@@ -63972,7 +64226,7 @@ function remember(env2, answer) {
     p.picture_sheets = "yes";
   else
     delete p.picture_sheets;
-  return mkdirSync12(dirname17(file3), { recursive: !0 }), writeFileSync13(file3, JSON.stringify(p, null, 2) + `
+  return mkdirSync13(dirname17(file3), { recursive: !0 }), writeFileSync13(file3, JSON.stringify(p, null, 2) + `
 `), answer === "yes" ? `Remembered in ${file3}: this person wants picture sheets, so later projects skip the question (remember: "ask" forgets it).` : `Forgot the picture-sheet answer in ${file3}: the next brief asks again.`;
 }
 function checkText(env2 = process.env, jobs = []) {
@@ -63995,7 +64249,7 @@ function checkText(env2 = process.env, jobs = []) {
     lines.push(`3D models: recommended ${m3.provider.name} (${m3.provider.model.model}, ${price(m3.provider.model)} and ${m3.provider.model.time} a model${m3.provider.why3d ? `, ${m3.provider.why3d}` : ""}); a job runs in the background while the build goes on.`);
   else
     lines.push("(connect a 3D key to generate models: /plugin configure paprika3d, or MESHY_API_KEY, TRIPO_API_KEY, FAL_KEY ...)");
-  lines.push(`Sources on this machine: the library (84,249 free models, textures and skies, searched by your pictures), web search for free assets (with the session's web tools)${m3 ? `, generation with your ${m3.provider.title} key (${price(m3.provider.model)} and ${m3.provider.model.time} a model)` : ""}, and building in code (model_run with Manifold, checked with model_look).`);
+  lines.push(`Sources on this machine: the library (${MODELS} free models, textures and skies, searched by your pictures), web search for free assets (with the session's web tools)${m3 ? `, generation with your ${m3.provider.title} key (${price(m3.provider.model)} and ${m3.provider.model.time} a model)` : ""}, and building in code (model_run with Manifold, checked with model_look).`);
   for (let j2 of jobs)
     lines.push(`${j2.kind === "model" ? "Model" : "Turnaround"} job ${j2.name} (${j2.provider}): ${j2.state === "running" ? `running${j2.step ? ` (${j2.step} ${j2.file})` : ""} for ${Math.round((Date.now() - j2.started) / 1000)} s` : j2.state === "done" ? `done, ${[j2.file, ...j2.rigged ?? []].join(", ")}` : `failed: ${j2.error}${j2.file ? ` (the unrigged model landed: ${j2.file})` : ""}`}.`);
   return lines.join(`
@@ -64185,11 +64439,11 @@ async function sheet2(chrome2, a2, env2 = process.env, o = {}) {
     let file3 = inside3(cwd, p.file);
     if (!existsSync16(file3))
       throw Error(`sheet: no file ${p.file} under ${cwd}`);
-    refs.push(p.crop ? { data: Buffer.from((await reference(chrome2(), { file: file3, crop: p.crop }, p.file)).jpeg, "base64"), mime: "image/jpeg", name: "ref.jpg" } : { data: readFileSync22(file3), mime: MIME2[extname9(file3).toLowerCase()] ?? "image/png", name: `ref${extname9(file3)}` });
+    refs.push(p.crop ? { data: Buffer.from((await reference(chrome2(), { file: file3, crop: p.crop }, p.file)).jpeg, "base64"), mime: "image/jpeg", name: "ref.jpg" } : { data: readFileSync22(file3), mime: MIME2[extname10(file3).toLowerCase()] ?? "image/png", name: `ref${extname10(file3)}` });
   }
   let name = slug2(a2.name ?? (kind === "board" ? "LOOK-board" : kind === "model" ? "model" : "turnaround")).replace(/^look-board$/, "LOOK-board"), inputs = pics.map((p) => ({ file: p.file, crop: p.crop })), save = (dir, m, as = name, what = kind) => {
     let file3 = join25(cwd, dir, as + m.ext);
-    return mkdirSync12(dirname17(file3), { recursive: !0 }), writeFileSync13(file3, m.bytes), writeFileSync13(join25(cwd, dir, `${as}.json`), JSON.stringify({ provider: f.provider.name, model: m.model, kind: what, prompt: a2.prompt, inputs, price: m.price, priceAbout: m.about, source: m.url?.split("?")[0], at: (/* @__PURE__ */ new Date()).toISOString() }, null, 2) + `
+    return mkdirSync13(dirname17(file3), { recursive: !0 }), writeFileSync13(file3, m.bytes), writeFileSync13(join25(cwd, dir, `${as}.json`), JSON.stringify({ provider: f.provider.name, model: m.model, kind: what, prompt: a2.prompt, inputs, price: m.price, priceAbout: m.about, source: m.url?.split("?")[0], at: (/* @__PURE__ */ new Date()).toISOString() }, null, 2) + `
 `), relative14(cwd, file3);
   }, rigged = (m) => [save("assets/generated", m, `${name}-rigged`, "rig"), ...(m.clips ?? []).map((c) => {
     let file3 = join25(cwd, "assets/generated", `${name}-${c.name}.glb`);
@@ -64289,7 +64543,7 @@ async function compose(chrome2, cwd, a2) {
       throw Error(`sheet: no file ${p.file} under ${cwd}`);
     return { b64: readFileSync22(file3).toString("base64"), crop: p.crop ?? null, label: p.label ?? p.file, n: badge(p.label, i) };
   }), r = await (await utilPage(chrome2())).evaluate(drawBoard, { pics: loaded, palette, title: a2.title ?? "", notes: a2.notes ?? "", type }, CELL2);
-  return mkdirSync12(dirname17(out), { recursive: !0 }), writeFileSync13(out, Buffer.from(r.file, "base64")), { text: `Saved ${relative14(cwd, out)} (${r.size[0]} × ${r.size[1]}): ${pics.length} picture${pics.length === 1 ? "" : "s"}, numbered as their labels are, and ${palette.length} swatch${palette.length === 1 ? "" : "es"}. Made here, free; nothing was sent anywhere.`, jpeg: r.preview };
+  return mkdirSync13(dirname17(out), { recursive: !0 }), writeFileSync13(out, Buffer.from(r.file, "base64")), { text: `Saved ${relative14(cwd, out)} (${r.size[0]} × ${r.size[1]}): ${pics.length} picture${pics.length === 1 ? "" : "s"}, numbered as their labels are, and ${palette.length} swatch${palette.length === 1 ? "" : "es"}. Made here, free; nothing was sent anywhere.`, jpeg: r.preview };
 }
 var bearer, PROVIDERS, IMAGE_ORDER, MODEL_ORDER, byName = (n) => PROVIDERS.find((p) => p.name === n), endpoint = (p, k) => k === "rig" ? p.rig : k === "model" ? p.model : k === "turnaround" ? p.turnaround ?? p.board : p.board, absent = (v2) => !v2 || !v2.trim() || /^\$\{[^}]*\}$/.test(v2.trim()) || v2.trim().toLowerCase() === "none", usd = (n) => {
   let t = +n.toFixed(3);
@@ -64305,6 +64559,7 @@ var bearer, PROVIDERS, IMAGE_ORDER, MODEL_ORDER, byName = (n) => PROVIDERS.find(
 var init_sheet = __esm(() => {
   init_brief();
   init_reference();
+  init_library();
   bearer = { header: "Authorization", prefix: "Bearer " }, PROVIDERS = [
     {
       name: "fal",
@@ -64663,7 +64918,7 @@ __export(exports_publish, {
 });
 import { spawn as spawn6 } from "node:child_process";
 import { createHash as createHash6, randomUUID as randomUUID2 } from "node:crypto";
-import { accessSync as accessSync3, chmodSync, constants as fsConstants, existsSync as existsSync17, lstatSync as lstatSync2, mkdirSync as mkdirSync13, readdirSync as readdirSync7, readFileSync as readFileSync23, realpathSync as realpathSync4, statSync as statSync12, unlinkSync as unlinkSync2, writeFileSync as writeFileSync14 } from "node:fs";
+import { accessSync as accessSync3, chmodSync, constants as fsConstants, existsSync as existsSync17, lstatSync as lstatSync2, mkdirSync as mkdirSync14, readdirSync as readdirSync7, readFileSync as readFileSync23, realpathSync as realpathSync4, statSync as statSync12, unlinkSync as unlinkSync2, writeFileSync as writeFileSync14 } from "node:fs";
 import { homedir as homedir5, platform as platform2 } from "node:os";
 import { join as join26, posix as posix4, relative as relative15, sep as sep6 } from "node:path";
 function walk(root, dir, out, skip, links, depth = 0) {
@@ -64841,7 +65096,7 @@ async function build(cwd) {
   return { kind: "plain", root: cwd, files, warnings };
 }
 function privateDir() {
-  if (mkdirSync13(configDir(), { recursive: !0, mode: 448 }), platform2() !== "win32")
+  if (mkdirSync14(configDir(), { recursive: !0, mode: 448 }), platform2() !== "win32")
     chmodSync(configDir(), 448);
 }
 function writePrivate(file3, text) {
@@ -64983,7 +65238,7 @@ async function mint(who) {
     client_version,
     model: who.model ?? null,
     os: platform2(),
-    plugin_version: "0.4.5"
+    plugin_version: "0.4.6"
   }, headers: invite ? { "x-paprika3d-invite": invite } : {} });
   if (!had)
     writePrivate(join26(configDir(), "install-id"), install3);
@@ -65051,7 +65306,7 @@ async function publish(cwd, who, opts = {}) {
   try {
     if (!key2)
       key2 = await mint(who), minted = !0;
-    let agent = { install: installId(), client: who.client === "unknown" ? null : who.client, model: who.model ?? null, plugin_version: "0.4.5" }, chosen = opts.slug ? { slug: opts.slug, kept: !0 } : slugFor(cwd, api3), slug3 = chosen.slug, s;
+    let agent = { install: installId(), client: who.client === "unknown" ? null : who.client, model: who.model ?? null, plugin_version: "0.4.6" }, chosen = opts.slug ? { slug: opts.slug, kept: !0 } : slugFor(cwd, api3), slug3 = chosen.slug, s;
     for (let tries = 0;!s; tries++)
       try {
         s = await call("/v1/publish", { json: { slug: slug3, files: manifest, agent }, secret: key2.secret });
@@ -65115,7 +65370,7 @@ async function readFeedback(cwd, api3) {
     let { feedback } = await call(`/v1/feedback?slug=${encodeURIComponent(slug3)}`, { secret: key2.secret });
     if (!feedback.length)
       return `No feedback yet on ${slug3}. Feedback comes from a playtest link's Feedback button: publish with \`playtest: true\` and send the person the playtest_url.`;
-    mkdirSync13(dir, { recursive: !0 });
+    mkdirSync14(dir, { recursive: !0 });
     let items = [];
     for (let f of feedback) {
       let picture = null;
@@ -65190,15 +65445,16 @@ __export(exports_server, {
   serve: () => serve,
   runCheck: () => runCheck,
   reloadCause: () => reloadCause,
+  maxGames: () => maxGames,
   guarded: () => guarded2,
   fit: () => fit,
   errorsText: () => errorsText,
   checkArgs: () => checkArgs,
   answer: () => answer
 });
-import { copyFileSync as copyFileSync2, existsSync as existsSync18, mkdirSync as mkdirSync14, readdirSync as readdirSync8, readFileSync as readFileSync24, realpathSync as realpathSync5, rmSync as rmSync9, statSync as statSync13, writeFileSync as writeFileSync15 } from "node:fs";
+import { copyFileSync as copyFileSync2, existsSync as existsSync18, mkdirSync as mkdirSync15, readdirSync as readdirSync8, readFileSync as readFileSync24, realpathSync as realpathSync5, rmSync as rmSync9, statSync as statSync13, writeFileSync as writeFileSync15 } from "node:fs";
 import { basename as basename6, dirname as dirname18, join as join27, relative as relative16, resolve as resolve21 } from "node:path";
-import { cpus as cpus5, loadavg as loadavg4 } from "node:os";
+import { cpus as cpus5, loadavg as loadavg4, totalmem } from "node:os";
 import { createHash as createHash7, randomBytes as randomBytes3 } from "node:crypto";
 import { AsyncLocalStorage as AsyncLocalStorage3 } from "node:async_hooks";
 import { createServer as createServer3 } from "node:http";
@@ -65259,7 +65515,7 @@ async function shot(g, kind) {
 function ensureRuntime(dir) {
   let to = join27(dir, "three-runtime.js");
   if (existsSync18(RUNTIME) && (!existsSync18(to) || !readFileSync24(to).equals(readFileSync24(RUNTIME))))
-    mkdirSync14(dir, { recursive: !0 }), copyFileSync2(RUNTIME, to);
+    mkdirSync15(dir, { recursive: !0 }), copyFileSync2(RUNTIME, to);
   if (!existsSync18(join27(dir, "game-runtime.json")))
     writeFileSync15(join27(dir, "game-runtime.json"), `{}
 `);
@@ -65279,7 +65535,7 @@ function ensureBundles(dir) {
       kept.push({ name: basename6(from2), have: h, ours: o });
       continue;
     }
-    mkdirSync14(dir, { recursive: !0 }), copyFileSync2(from2, to), wrote.push(basename6(from2));
+    mkdirSync15(dir, { recursive: !0 }), copyFileSync2(from2, to), wrote.push(basename6(from2));
   }
   return { wrote, kept };
 }
@@ -65317,14 +65573,17 @@ function runCheck(g, dir, opts = {}) {
       let after2 = ran ? null : await reloadAfter(g, dir, print2, opts);
       return noteRun(dir, print2, { ts: (/* @__PURE__ */ new Date()).toISOString(), kind: "check", passed: 0, failed: 0, durationMs: Date.now() - start, failing: after2?.stale ? void 0 : [] }), { passed: 0, failed: 0, outcomes: [], durationMs: Date.now() - start, fingerprint: print2, text: "", changed: !1, faults: after2?.faults };
     }
-    let loaded = loadContract(dir, tests ? TESTS : { ci: opts.ci }), page2 = pageOf(g.url), { contract, elsewhere } = tests ? onPage(loaded, page2) : { contract: loaded, elsewhere: {} }, print = fingerprints(dir, { assets: !0 }), key2 = [print.sources, print.assets, JSON.stringify(contract), JSON.stringify(g.config), !!opts.ci, tests].join("|"), memo = lastFull.get(g);
+    let loaded = loadContract(dir, tests ? TESTS : { ci: opts.ci }), page2 = pageOf(g.url), { contract: all2, elsewhere } = tests ? onPage(loaded, page2) : { contract: loaded, elsewhere: {} }, unknown = (opts.only ?? []).filter((id2) => !all2.keypoints.some((k) => k.id === id2));
+    if (unknown.length)
+      throw Error(`test: no saved check ${unknown.join(", ")}; the saved checks are ${all2.keypoints.map((k) => k.id).join(", ")}`);
+    let contract = opts.only ? { ...all2, keypoints: all2.keypoints.filter((k) => opts.only.includes(k.id)) } : all2, print = fingerprints(dir, { assets: !0 }), key2 = [print.sources, print.assets, JSON.stringify(contract), JSON.stringify(g.config), !!opts.ci, tests].join("|"), memo = lastFull.get(g);
     if (memo?.key === key2) {
       if (owed.delete(g))
         await g.reload();
       return { ...memo.r, changed: !1, text: `${memo.r.text}
 (these sources were already checked at ${memo.at}, by the after-edit hook or an earlier call, so this is that result)` };
     }
-    let r = opts.result ?? await check(g, contract, { cwd: dir, print: print.sources, tests, yieldTo: opts.yieldTo, resume: opts.resume, restart: opts.restart });
+    let r = opts.result ?? await check(g, contract, { cwd: dir, print: print.sources, tests, yieldTo: opts.yieldTo, resume: opts.resume, restart: opts.restart, progress: opts.progress, stop: opts.stop });
     if (r.paused) {
       if (r.outcomes.length) {
         if (owed.add(g), !r.paused.edited)
@@ -65334,7 +65593,7 @@ function runCheck(g, dir, opts = {}) {
     }
     if (tests && !opts.result && r.outcomes.length)
       noteTest(g);
-    let picture = r.outcomes.find((o) => o.picture)?.picture ?? g.runDir, after = !opts.result && opts.reload !== !1 ? await reloadAfter(g, dir, r.fingerprint, opts) : null, stale = after?.stale ?? fingerprint(dir) !== r.fingerprint;
+    let picture = r.outcomes.find((o) => o.picture)?.picture ?? g.runDir, after = !opts.result && opts.reload !== !1 ? await reloadAfter(g, dir, r.fingerprint, opts) : null, stale = after?.stale ?? fingerprint(dir) !== r.fingerprint, part = !!r.stopped || !!opts.only;
     if (opts.reload === !1 && !opts.result) {
       if (owed.add(g), !stale)
         loadedFrom(g, r.fingerprint);
@@ -65345,7 +65604,7 @@ function runCheck(g, dir, opts = {}) {
       passed: r.passed,
       failed: r.failed,
       durationMs: r.durationMs,
-      failing: stale ? void 0 : r.outcomes.filter((o) => o.outcome !== "passed").map((o) => o.id)
+      failing: stale || part ? void 0 : r.outcomes.filter((o) => o.outcome !== "passed").map((o) => o.id)
     }), { line: drew, ...on } = drewOn2(g);
     recordRun({
       cwd: dir,
@@ -65364,8 +65623,8 @@ function runCheck(g, dir, opts = {}) {
     });
     let away = elsewhereLine(elsewhere, page2), out = { ...r, drew, text: `${r.text}${away && `
 ${away}`}${stale ? `
-stale: the sources changed while this check ran; run it again` : ""}`, changed: !stale && state.lastCheck.changed };
-    if (!stale)
+stale: the sources changed while this check ran; run it again` : ""}`, changed: !stale && !part && !!state.lastCheck?.changed };
+    if (!stale && !part)
       lastFull.set(g, { key: key2, at: `${(/* @__PURE__ */ new Date()).toTimeString().slice(0, 8)} local time`, r: out });
     return after?.faults ? { ...out, faults: after.faults } : out;
   });
@@ -65397,9 +65656,10 @@ async function startControl() {
     let body2 = await json2(req).catch(() => null);
     if (body2?.token !== token)
       return reply(403, "forbidden");
-    let main = mainGame(), { game, cwd } = main;
-    if (!game)
+    let main = typeof body2.game === "string" ? slots.get(body2.game) : mainGame();
+    if (!main?.game)
       return reply(409, "no game open");
+    let { game, cwd } = main;
     log(`check from the control socket${body2.edit ? ` after ${body2.edit.file || "a shell command"}` : ""}`);
     let p = waiting && waiting.game === game && !!waiting.ci === !!body2.ci && waiting.tests === body2.tests && !!waiting.faults === !!body2.faults ? waiting : null, mine = p ?? (waiting = { game, ci: body2.ci, tests: body2.tests, faults: body2.faults, edit: body2.edit, latest: 0, result: null }), me2 = ++mine.latest;
     if (body2.edit)
@@ -65440,11 +65700,13 @@ async function closeGame() {
   if (!s.game)
     return;
   let { game: g, cwd: dir } = s;
-  if (s.game = null, s.name === "main")
-    updateState(dir, (s2) => {
-      s2.server = null;
-    });
-  await (g.page.browser().connected && !g.page.isClosed() ? g.queue(() => g.close()) : g.close());
+  s.game = null, updateState(dir, (st) => {
+    if (s.name === "main")
+      st.server = null;
+    let e = st.games?.[s.name];
+    if (e?.run === g.runDir)
+      e.server = null;
+  }), await (g.page.browser().connected && !g.page.isClosed() ? g.queue(() => g.close()) : g.close());
 }
 function aheadOf(ahead) {
   let one = (n) => n === HOOK ? "the after-edit hook's check of the saved checks" : n === HOOK_BARE ? BARE : `the \`${n}\` call`;
@@ -65470,6 +65732,11 @@ function noteTest(g, l, keyFrames = 0, own = !0) {
   try {
     writeFileSync15(f, JSON.stringify({ at: (/* @__PURE__ */ new Date()).toISOString(), faults, ...keys && { keyFrames: keys }, ...plain && { plain } }));
   } catch {}
+  let first2 = join27(g.runDir, "first-test.json");
+  if (l && !existsSync18(first2))
+    try {
+      writeFileSync15(first2, JSON.stringify({ at: (/* @__PURE__ */ new Date()).toISOString(), faults }));
+    } catch {}
   if (l) {
     lookPrint.set(g, S().loadedPrint);
     let base2 = hookFaults.get(g);
@@ -65555,6 +65822,21 @@ Vite reloaded it: it optimized a dependency the page imported after the dev serv
 The dev server reloaded it (its log: "${page2.trim().slice(0, 200)}"): a file it serves changed while the call ran.`;
   return "";
 }
+function lookFile(cwd, file3) {
+  let to = resolve21(cwd, String(file3)), rel = relative16(cwd, to);
+  if (!rel || rel.startsWith("..") || resolve21(rel) === rel)
+    return Error(`file: ${file3} is outside the project (${cwd}); give a path under it, e.g. paprika3d/shots/menu.png`);
+  if (!/\.png$/i.test(to))
+    return Error(`file: ${file3} is not a .png; the picture is a PNG`);
+  return to;
+}
+function keepPicture(r, to, cwd) {
+  let pic = body2(r).match(/^Picture: (\S+\.png)/m)?.[1];
+  if (!pic || !existsSync18(pic))
+    return;
+  mkdirSync15(dirname18(to), { recursive: !0 }), copyFileSync2(pic, to), r.content[0] = { type: "text", text: `${body2(r)}
+Saved ${relative16(cwd, to)} (a copy of the picture).` };
+}
 function edits(a2, b2) {
   let row = [...Array(b2.length + 1).keys()];
   for (let i = 1;i <= a2.length; i++) {
@@ -65572,10 +65854,13 @@ function checkArgs(name, args, openCwd, pages = []) {
   let { properties: props, required = [] } = tool.inputSchema, fields = Object.keys(props), has = (k) => Object.hasOwn(props, k);
   if (kind(args) !== "object")
     return `\`${name}\` takes its arguments as an object: ${fields.join(", ")}`;
+  for (let [k, to] of Object.entries(TAKEN2[name] ?? {}))
+    if (args[k] != null && args[to] == null)
+      args[to] = args[k], delete args[k];
   let here = (k) => k === "cwd" && (!openCwd || resolve21(String(args.cwd)) === openCwd), unknown = Object.keys(args).filter((k) => args[k] != null && !has(k) && k !== "game" && !here(k));
   if (unknown.length)
     return unknown.map((k) => {
-      let near = (Object.hasOwn(ALIASES, k) && has(ALIASES[k]) ? ALIASES[k] : void 0) ?? fields.map((f) => ({ f, d: edits(k.toLowerCase(), f.toLowerCase()) })).filter(({ d }) => d <= 3 && 2 * d < k.length).sort((x2, y) => x2.d - y.d)[0]?.f;
+      let to = TAKEN2[name]?.[k] ?? ALIASES[k], near = (to && has(to) ? to : void 0) ?? fields.map((f) => ({ f, d: edits(k.toLowerCase(), f.toLowerCase()) })).filter(({ d }) => d <= 3 && 2 * d < k.length).sort((x2, y) => x2.d - y.d)[0]?.f;
       return `\`${name}\` has no \`${k}\`${k === "cwd" ? `: it works on the game opened from ${openCwd}; \`open\` ${resolve21(String(args.cwd))} first to work there` : near ? `: did you mean \`${near}\`?` : `; its fields are ${fields.join(", ")}`}`;
     }).join(`
 `);
@@ -65584,6 +65869,8 @@ function checkArgs(name, args, openCwd, pages = []) {
     if (args[f] == null)
       if (f === "cwd" && openCwd)
         args.cwd = openCwd;
+      else if (f === "cwd" && name === "asset_search" && !args.pick && !args.image)
+        continue;
       else
         missing.push(`\`${name}\` needs \`${f}\`${about(props[f])}`);
   if (missing.length)
@@ -65618,14 +65905,14 @@ function call2(name, args) {
   let tool = !HIDDEN.includes(name) && TOOL_FNS[name];
   if (!tool)
     throw { code: -32602, message: `unknown tool ${name}` };
-  let named2 = "game" in (TOOLS.find((t) => t.name === name)?.inputSchema.properties ?? {}) && typeof args.game === "string" && args.game.trim() ? args.game.trim() : "main", slot = slotOf(named2), own = { width: slot.opened.size?.[0] ?? VIEWPORT.width, height: slot.opened.size?.[1] ?? VIEWPORT.height }, resized = slot.game?.resized, bad = checkArgs(name, args, slot.cwd, slot.game ? [own, ...resized ? [resized] : []] : []);
+  let takesGame = gameTool(name), named2 = takesGame && typeof args.game === "string" && args.game.trim() ? args.game.trim() : "main", slot = slotOf(named2), own = { width: slot.opened.size?.[0] ?? VIEWPORT.width, height: slot.opened.size?.[1] ?? VIEWPORT.height }, resized = slot.game?.resized, bad = checkArgs(name, args, slot.cwd, slot.game ? [own, ...resized ? [resized] : []] : []);
   if (bad)
     return Promise.resolve(fail(bad + REPORT_ASK));
   if (name === REPORT_TOOL.name)
     return running.run(slot, () => tool(args)).catch((e) => fail(String(e?.message ?? e)));
   let optimizing = name === "perf" && !!args.optimize, s = slot, once3 = (start) => answer(name, (async () => {
     let note = "", from2 = s.game ? told3.get(s.game) ?? s.game.errors.length : 0;
-    if (name !== "open" && gone2())
+    if (name !== "open" && takesGame && gone3())
       await reopen(), note = `${REOPENED}${newRun()}
 `;
     else if (s.game && (FRESH.has(name) || name === "reference" && args.compare)) {
@@ -65649,7 +65936,7 @@ function call2(name, args) {
     if (s.game)
       hookReset.delete(s.game), hookPaused.delete(s.game);
     if (s.game && name !== "open" && !existsSync18(s.game.runDir))
-      mkdirSync14(s.game.runDir, { recursive: !0 }), note += `Run folder was deleted; made it again: ${s.game.runDir}
+      mkdirSync15(s.game.runDir, { recursive: !0 }), note += `Run folder was deleted; made it again: ${s.game.runDir}
 `;
     let at = s.game?.errors.length ?? 0;
     if (s.game && NOTES_RAN.has(name)) {
@@ -65658,14 +65945,19 @@ function call2(name, args) {
         writeFileSync15(s.playing, JSON.stringify({ tool: name, at: (/* @__PURE__ */ new Date()).toISOString(), pid: process.pid }));
       } catch {}
     }
+    let keepAt = (name === "look" || name === "interact" && args.look) && args.file !== void 0 ? lookFile(s.cwd, args.file) : void 0;
+    if (keepAt instanceof Error)
+      return fail(keepAt.message);
     let r = await tool(args);
+    if (keepAt && !r.isError)
+      keepPicture(r, keepAt, s.cwd);
     if (s.game && !OWN_ERRORS.has(name)) {
       let g = s.game;
       await g.queue(() => gpuSettled2(g.page));
     }
     if (s.game && NOTES_RAN.has(name) && !r.isError) {
-      let g = s.game;
-      await g.queue(() => pageRan(g)).then((files) => writeFileSync15(join27(g.runDir, "ran.json"), JSON.stringify({ files }))).catch(() => {});
+      let { game: g, cwd } = s;
+      await g.queue(() => pageRan(g)).then((files) => writeFileSync15(join27(g.runDir, "ran.json"), JSON.stringify({ files, hashes: contentHashes(cwd, files) }))).catch(() => {});
     }
     if (note && r.content[0]?.type === "text")
       r.content[0] = { type: "text", text: r.isError ? r.content[0].text.replace(/^.*(\nat .*)*/, (l) => `${l}
@@ -65706,6 +65998,7 @@ function answer(name, p, page2, long, start) {
   let g0 = page2(), log2 = g0?.serverLog, from2 = (g0 && heard.get(g0)) ?? { length: 0 };
   if (g0)
     heardBefore.set(g0, from2), heard.set(g0, { length: g0.serverLog.length, last: g0.serverLog.at(-1) });
+  let navs = g0?.strayNavs;
   return guarded2(p, name, page2, long, start).catch(async (e) => {
     let game = page2();
     if (e instanceof Hung)
@@ -65713,11 +66006,11 @@ function answer(name, p, page2, long, start) {
     if (e instanceof EngineUnsupported)
       return fail(`${e.what} needs chrome: reopen with browser: chrome`);
     let message = String(e?.message ?? e);
-    if (game && (NAV_LOST2.test(message) || message.includes(REC_NAVIGATED))) {
+    if (game && (NAV_LOST2.test(message) || message.includes(REC_NAVIGATED) || game === g0 && game.strayNavs !== navs)) {
       if (await game.reload(void 0, game.url).then(() => !0, () => !1))
         return fail(message + NAVIGATED + (log2 === game.serverLog ? reloadCause(game.serverLog, from2) : ""));
     }
-    if (name !== "open" && gone2() && await reopen().then(() => !0, () => !1))
+    if (name !== "open" && gameTool(name) && gone3() && await reopen().then(() => !0, () => !1))
       return fail(`${message}
 The harness's Chrome closed while this ran, so the harness opened the game again: paused at frame 0. Run the call again.
 ${newRun()}`);
@@ -65750,7 +66043,7 @@ function skillResource(uri) {
 async function handle(method, params) {
   switch (method) {
     case "initialize":
-      return client = [params?.clientInfo?.name, params?.clientInfo?.version].filter(Boolean).join("/") || client, installed(client), { protocolVersion: params?.protocolVersion ?? "2025-06-18", capabilities: { tools: COMPACT ? { listChanged: !0 } : {}, prompts: {}, resources: {} }, serverInfo: { name: "paprika3d", title: "paprika3d", version: "0.4.5" }, instructions: INSTRUCTIONS };
+      return client = [params?.clientInfo?.name, params?.clientInfo?.version].filter(Boolean).join("/") || client, installed(client), { protocolVersion: params?.protocolVersion ?? "2025-06-18", capabilities: { tools: COMPACT ? { listChanged: !0 } : {}, prompts: {}, resources: {} }, serverInfo: { name: "paprika3d", title: "paprika3d", version: "0.4.6" }, instructions: INSTRUCTIONS };
     case "ping":
       return {};
     case "tools/list":
@@ -65758,13 +66051,13 @@ async function handle(method, params) {
     case "prompts/list":
       return { prompts: [MAKE] };
     case "prompts/get": {
-      let request4 = params?.arguments?.request;
+      let request5 = params?.arguments?.request;
       if (params?.name !== MAKE.name)
         throw { code: -32602, message: `no prompt named ${params?.name}: the one prompt is ${MAKE.name}` };
-      if (typeof request4 !== "string" || !request4.trim())
+      if (typeof request5 !== "string" || !request5.trim())
         throw { code: -32602, message: `${MAKE.name} takes request, what to build in the person's words` };
       let skill = skillText(join27(SKILLS, "paprika-make/SKILL.md")).replace(/^---\n[\s\S]*?\n---\n+/, "");
-      return { description: MAKE.description, messages: [{ role: "user", content: { type: "text", text: `Follow these instructions for this request: ${request4.trim()}
+      return { description: MAKE.description, messages: [{ role: "user", content: { type: "text", text: `Follow these instructions for this request: ${request5.trim()}
 
 Each paprika3d:// path below is an MCP resource of the paprika3d server: read it with resources/read (resources/list names them all, the files of a folder included), not from disk.
 
@@ -65801,7 +66094,7 @@ async function* lines(stream) {
     yield buf;
 }
 async function serve() {
-  let send = (msg) => {
+  let inFlight = /* @__PURE__ */ new Map, send = (msg) => {
     process.stdout.write(JSON.stringify(msg) + `
 `);
   };
@@ -65823,9 +66116,15 @@ async function serve() {
       send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } });
       continue;
     }
+    if (msg?.method === "notifications/cancelled") {
+      let r = inFlight.get(msg.params?.requestId);
+      if (r)
+        r.cancelled = !0;
+    }
     if (msg?.id === void 0 || msg.id === null || typeof msg.method !== "string")
       continue;
-    handle(msg.method, msg.params).then((result) => send({ jsonrpc: "2.0", id: msg.id, result }), (err) => {
+    let token2 = msg.params?._meta?.progressToken, ctx = { cancelled: !1, progress: token2 === void 0 ? void 0 : (progress, total, message) => send({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: token2, progress, total, message } }) };
+    inFlight.set(msg.id, ctx), request4.run(ctx, () => handle(msg.method, msg.params)).finally(() => inFlight.delete(msg.id)).then((result) => send({ jsonrpc: "2.0", id: msg.id, result }), (err) => {
       if (!err?.code)
         log(`${msg.method}: ${err?.stack ?? err}`);
       send({ jsonrpc: "2.0", id: msg.id, error: err?.code ? err : { code: -32603, message: String(err?.message ?? err) } });
@@ -65833,7 +66132,7 @@ async function serve() {
   }
   await stop();
 }
-var MAX_CHARS = 15000, TAIL2 = 2500, WORK_IS = "paused frames, each timed from its step to the end of its GPU work, with no wait for the display", workText = (w2) => `${w2.ms} ms ${w2.drew === 1 ? "the one frame that drew (WORK's 1 s held no other, so this is one frame, not a median)" : w2.drew ? `a frame that drew (the median of ${w2.drew})` : `a frame (the median of ${w2.frames}; none called three's render)`}, ${w2.cpuMs} ms of it the frame's code; ${w2.meanMs} ms a frame on average over ${w2.frames} stepped, the slowest ${w2.maxMs} ms`, PACED = "headless Chrome runs frames back to back only while each one draws something new, and a frame that presents nothing new waits for the 60 Hz tick (a render skipped, or a canvas not drawn to every frame).", saidGpu = "", text = (body2) => ({ content: [{ type: "text", text: fit(body2) }] }), fail = (body2) => ({ ...text(body2), isError: !0 }), log = (s) => console.error(`paprika3d: ${s}`), LEAN = !1, SHORT2, short = (tool, t) => SHORT2 ? shortText(tool, t) : t, CONTRACT = !1, CWD, VIDEO = !1, RECORD, NETWORK, TOOLS, GAME, READ_ONLY, CLOSED_WORLD, HIDDEN, LOOP_NOTES, LISTED, COMPACT, GROUPS, shown2, MORE_TOOL, listed = () => !COMPACT ? LISTED : [...LISTED.filter((t) => !Object.entries(GROUPS).some(([k, g]) => g.tools.includes(t.name) && !shown2.has(k))), MORE_TOOL], listChanged = () => {}, described, client = "unknown", control = null, shots = 0, chrome2, slots, MAX_GAMES = 4, chromeCheck, sharedChrome = () => chromeCheck ??= (async () => {
+var MAX_CHARS = 15000, TAIL2 = 2500, WORK_IS = "paused frames, each timed from its step to the end of its GPU work, with no wait for the display", workText = (w2) => `${w2.ms} ms ${w2.drew === 1 ? "the one frame that drew (WORK's 1 s held no other, so this is one frame, not a median)" : w2.drew ? `a frame that drew (the median of ${w2.drew})` : `a frame (the median of ${w2.frames}; none called three's render)`}, ${w2.cpuMs} ms of it the frame's code; ${w2.meanMs} ms a frame on average over ${w2.frames} stepped, the slowest ${w2.maxMs} ms`, PACED = "headless Chrome runs frames back to back only while each one draws something new, and a frame that presents nothing new waits for the 60 Hz tick (a render skipped, or a canvas not drawn to every frame).", saidGpu = "", text = (body2) => ({ content: [{ type: "text", text: fit(body2) }] }), fail = (body2) => ({ ...text(body2), isError: !0 }), log = (s) => console.error(`paprika3d: ${s}`), LEAN = !1, SHORT2, short = (tool, t) => SHORT2 ? shortText(tool, t) : t, CONTRACT = !1, CWD, VIDEO = !1, RECORD, NETWORK, TOOLS, GAME, READ_ONLY, CLOSED_WORLD, HIDDEN, LOOP_NOTES, LISTED, COMPACT, GROUPS, shown2, MORE_TOOL, listed = () => !COMPACT ? LISTED : [...LISTED.filter((t) => !Object.entries(GROUPS).some(([k, g]) => g.tools.includes(t.name) && !shown2.has(k))), MORE_TOOL], listChanged = () => {}, described, client = "unknown", control = null, shots = 0, chrome2, slots, maxGames = (mem, env2) => Number(env2) >= 1 ? Math.floor(Number(env2)) : Math.min(12, Math.max(4, Math.floor(mem / 6442450944))), MAX_GAMES, KEEP_RECENT_MS, chromeCheck, sharedChrome = () => chromeCheck ??= (async () => {
   if (!(await chrome2?.catch(() => null))?.connected)
     chrome2 = launchChrome2();
 })().finally(() => {
@@ -65869,7 +66168,7 @@ Measured with the page's JavaScript slowed ${t}× (a weak laptop); the GPU was n
     return g;
   let open3 = [...slots].filter(([, v2]) => v2.game).map(([k]) => k), by = closedFor.get(S().name);
   if (by)
-    throw Error(`game "${S().name}" was closed when game "${by}" opened: at most ${MAX_GAMES} games are open at once, and the one used longest ago closes. Call \`open\` with game "${S().name}" to open it again.`);
+    throw Error(`game "${S().name}" was closed when game "${by}" opened: this server holds at most ${MAX_GAMES} open games, shared by every agent of this session, and the one used longest ago closes. Call \`open\` with game "${S().name}" to open it again (that closes another game when all ${MAX_GAMES} are open); PAPRIKA3D_MAX_GAMES sets the limit.`);
   if (open3.length)
     throw Error(`no game "${S().name}" is open; open games: ${open3.join(", ")}. Pass game: "${open3[0]}" or call \`open\` with game "${S().name}".`);
   throw Error(S().name === "main" ? "no game is open; call `open` first" : `no game "${S().name}" is open; call \`open\` with game "${S().name}" first`);
@@ -65882,7 +66181,7 @@ Measured with the page's JavaScript slowed ${t}× (a weak laptop); the GPU was n
   } catch {
     return "Saved";
   }
-}, TOOL_FNS, INSTRUCTIONS = "Use these tools, the `paprika` server's, rather than a Playwright or Chrome DevTools script, to run, see, test, play or profile any three.js, React Three Fiber or other WebGL page, new or existing, in Chrome or Firefox: a game, a viewer, a product configurator, a simulation, a shader or post-processing demo. `open` runs the page in headless Chrome (by default) on a paused, seeded clock, so the same inputs always give the same frames and state; `look` shows what a viewer sees and lists what is on screen and what never appears (a model loaded at the wrong scale, out of view or not loaded at all shows only there). `look`'s `Lighting:` and `Surfaces:` lines name the object, where it is and the number that fixes it. Search for the tool by what you need: `look` to see the page, `interact` to play it, `observe` to read its state, `eval` to run code in it, `feel` to measure how an event reacts, `perf` to time it against a budget, `model_run` to build a model in code (three and Manifold, as in Blender) and `model_look` to see it from four sides, saved as a .glb the page loads, `unity_export` to hand the scene to Unity as a project, `asset_search` for a ready-made model (84,249, CC BY or CC0), PBR texture or HDRI sky from the hosted library. Before building a character, creature, vehicle, building, prop, surface texture or sky in code, search `asset_search` for it, as paprika-make's picking round does (https://github.com/Keeno-Corp/paprika3d/blob/main/skills/paprika-make/sheets.md#the-picking-round): `pick` a close hit (it writes the loading code and the credit line in CREDITS.md) and build in code only what no search finds. Calls run one at a time: a call made while another still runs, one moved to the background included, waits for it to finish, and its reply starts with how long it waited.", HOOK = "after-edit hook", HOOK_BARE = "after-edit hook recheck", savedChecks = (dir) => existsSync18(join27(dir, "game-tests.json")) || existsSync18(join27(dir, "game-contract.json")), BARE = "the after-edit hook's recheck of the reloaded page's Lighting and Surfaces lines (the project has no saved checks)", unqueue = (s, q2) => {
+}, TOOL_FNS, INSTRUCTIONS, HOOK = "after-edit hook", HOOK_BARE = "after-edit hook recheck", savedChecks = (dir) => existsSync18(join27(dir, "game-tests.json")) || existsSync18(join27(dir, "game-contract.json")), BARE = "the after-edit hook's recheck of the reloaded page's Lighting and Surfaces lines (the project has no saved checks)", unqueue = (s, q2) => {
   let i = s.queued.indexOf(q2);
   if (i >= 0)
     s.queued.splice(i, 1);
@@ -65891,10 +66190,10 @@ Measured with the page's JavaScript slowed ${t}× (a weak laptop); the GPU was n
 `, HOOK_PAUSED = `The after-edit hook's rerun of the saved checks paused between checks for this call and goes on after it; the page restarted at frame 0.
 `, HOOK_RESET_BARE = `The after-edit hook reloaded the page since your last call to recheck its Lighting and Surfaces lines (the project has no saved checks), so the page restarted at frame 0.
 `, REOPENED = `Reopened first: the game's page had closed (a call before this one hung, or Chrome was killed or crashed), so the game was opened again and this ran from frame 0.
-`, newRun = () => `Run folder: ${S().game.runDir}`, gone2 = () => {
+`, newRun = () => `Run folder: ${S().game.runDir}`, gone3 = () => {
   let g = S().game;
   return !!g && (g.page.isClosed() || !g.page.browser().connected);
-}, keyFramesOf = (steps = [], ran) => !steps.some((s) => ("key" in s) || ("mouse" in s) || ("touch" in s) || ("wheel" in s) || ("scroll" in s)) ? 0 : ran ?? steps.reduce((n, s) => n + Number(("wait" in s ? s.wait : ("frames" in s) ? s.frames : 1) ?? 1), 0), LIMIT_MS, BOUND_MS, LONG, Hung, hung = (name, what, software = !1, ran) => {
+}, keyFramesOf = (steps = [], ran) => !steps.some((s) => ("key" in s) || ("mouse" in s) || ("touch" in s) || ("wheel" in s) || ("scroll" in s)) ? 0 : ran ?? steps.reduce((n, s) => n + Number(("wait" in s ? s.wait : ("frames" in s) ? s.frames : 1) ?? 1), 0), LIMIT_MS, request4, BOUND_MS, LONG, Hung, hung = (name, what, software = !1, ran) => {
   let load = loadavg4()[0], cores = cpus5().length, busy = load > cores * 2;
   if (ran)
     return new Hung(`\`${name}\` ${what}, so the harness closed its page: the next call opens the game again at frame 0. ${ran}`);
@@ -65910,8 +66209,9 @@ Measured with the page's JavaScript slowed ${t}× (a weak laptop); the GPU was n
 }, NAVIGATED = `
 The page navigated while this ran, so the harness reloaded it: paused at frame 0. Run the call again. Do not reload the page yourself: after an edit, the next call reloads it.`, NAVIGATED_TWICE = `
 The page navigated under this call twice, and the harness reloaded it each time: paused at frame 0. Something reloads the page: your own code (location.reload, location.href, a redirect), a dev server's live reload after an edit (edit first, then call, not both in one turn), or Vite optimizing a dependency the page imported late. Find it before running the call again.`, RERAN = `The page navigated during the first try of this call, so the harness reloaded it and ran the call again.
-`, since = (log2, from2) => from2.last === void 0 ? 0 : log2.length > from2.length && log2[from2.length - 1] === from2.last ? from2.length : log2.lastIndexOf(from2.last) + 1, body2 = (r) => r.content[0]?.type === "text" ? r.content[0].text : "", withText = (r, t) => ({ ...r, content: [{ type: "text", text: t }, ...r.content.slice(r.content[0]?.type === "text" ? 1 : 0)] }), ALIASES, kind = (v2) => Array.isArray(v2) ? "array" : v2 === null ? "null" : typeof v2, an = (t) => `${/^[aeiou]/.test(t) ? "an" : "a"} ${t}`, about = (p) => p.description ? `: ${p.description}` : "", NOTES_RAN, heard, heardBefore, SKILLS, MAKE, SKILL_URI = "paprika3d://skills/", MIME3, mime = (f) => MIME3[f.slice(f.lastIndexOf(".") + 1)] ?? "text/plain", skillText = (file3) => readFileSync24(file3, "utf8").replace(/^Outside Claude Code \(an `npx skills add` install.*\n+/m, "").replaceAll("${CLAUDE_PLUGIN_ROOT}/skills/", SKILL_URI).replaceAll("${CLAUDE_PLUGIN_ROOT}", dirname18(SKILLS)), skillFiles = () => readdirSync8(SKILLS, { recursive: !0 }).filter((f) => statSync13(join27(SKILLS, f)).isFile()).map((f) => f.replaceAll("\\", "/")).sort();
+`, since = (log2, from2) => from2.last === void 0 ? 0 : log2.length > from2.length && log2[from2.length - 1] === from2.last ? from2.length : log2.lastIndexOf(from2.last) + 1, body2 = (r) => r.content[0]?.type === "text" ? r.content[0].text : "", withText = (r, t) => ({ ...r, content: [{ type: "text", text: t }, ...r.content.slice(r.content[0]?.type === "text" ? 1 : 0)] }), TAKEN2, ALIASES, kind = (v2) => Array.isArray(v2) ? "array" : v2 === null ? "null" : typeof v2, an = (t) => `${/^[aeiou]/.test(t) ? "an" : "a"} ${t}`, about = (p) => p.description ? `: ${p.description}` : "", NOTES_RAN, gameTool = (name) => ("game" in (TOOLS.find((t) => t.name === name)?.inputSchema.properties ?? {})), heard, heardBefore, SKILLS, MAKE, SKILL_URI = "paprika3d://skills/", MIME3, mime = (f) => MIME3[f.slice(f.lastIndexOf(".") + 1)] ?? "text/plain", skillText = (file3) => readFileSync24(file3, "utf8").replace(/^Outside Claude Code \(an `npx skills add` install.*\n+/m, "").replaceAll("${CLAUDE_PLUGIN_ROOT}/skills/", SKILL_URI).replaceAll("${CLAUDE_PLUGIN_ROOT}", dirname18(SKILLS)), skillFiles = () => readdirSync8(SKILLS, { recursive: !0 }).filter((f) => statSync13(join27(SKILLS, f)).isFile()).map((f) => f.replaceAll("\\", "/")).sort();
 var init_server = __esm(() => {
+  init_library();
   init_browser2();
   init_record();
   init_engines();
@@ -65948,7 +66248,7 @@ var init_server = __esm(() => {
     },
     {
       name: "open",
-      description: 'Opens a three.js, React Three Fiber or WebGL page (a game, viewer, configurator, simulation or shader demo) in headless Chrome (or the `browser` given) on a paused, seeded clock, closing any page already open under the same `game` name, and lists the asset files (models, textures, sounds) it fetched and any fetch that failed, what a dev-server `command` printed as an error or warning, a canvas with no height, and the page\'s text outside the canvas. Open once: after an edit, the next `interact`, `look`, `observe`, `eval` or `feel` reloads the page by itself. Use it when such a page has been written or changed. Give a file or folder to serve (`url`, relative to cwd), an http URL, or a dev-server `command` run in cwd. It writes geo.js and fx.js into a served folder, never over a newer copy. Up to 4 games can be open at once, each under its own `game` name: a subagent opens its own (`game: "tester"`) and passes that name to every call.',
+      description: 'Opens a three.js, React Three Fiber or WebGL page (a game, viewer, configurator, simulation or shader demo) in headless Chrome (or the `browser` given) on a paused, seeded clock, closing any page already open under the same `game` name, and lists the asset files (models, textures, sounds) it fetched and any fetch that failed, what a dev-server `command` printed as an error or warning, a canvas with no height, and the page\'s text outside the canvas. Open once: after an edit, the next `interact`, `look`, `observe`, `eval` or `feel` reloads the page by itself. Use it once such a page has been written, or to check one that already exists. Give a file or folder to serve (`url`, relative to cwd), an http URL, or a dev-server `command` run in cwd. It writes geo.js and fx.js into a served folder, never over a newer copy. Up to 4 games can be open at once, each under its own `game` name: a subagent opens its own (`game: "tester"`) and passes that name to every call.',
       inputSchema: { type: "object", properties: {
         url: { type: "string", description: "A file or folder to serve (relative to cwd), an http URL, or, with `command`, the path and query to open on the server it starts (its origin is the one the command prints)." },
         command: { type: "string", description: "A dev-server command run in cwd, as `npx vite --port 0`; the first localhost URL it prints is the page. Closing or reopening this game stops it; an `open` with a url on its origin restarts it on that url." },
@@ -65970,18 +66270,19 @@ var init_server = __esm(() => {
     },
     {
       name: "eval",
-      description: "Runs JavaScript in the open page and returns what it returns, as JSON, then up to 5 lines it logged (console.log, warn, info) and up to 5 console errors. In scope: scene, camera, renderer, find(name), stats(target) (vertices, triangles, bounds, closed, volume, genus per mesh), realNow(), window, and THREE on a page that loads three through an import map. performance.now, Date and timers run on the harness's paused clock (code that awaits a timer or frame steps it until done), so to time code here use realNow() (real milliseconds), and end GPU work before reading it (a 1-pixel gl.readPixels; on WebGPU, await renderer.backend.device.queue.onSubmittedWorkDone()). Use it to inspect the scene, try a change before writing it into the source, measure an imported model, or check procedural geometry with stats after each step; changes vanish on reload. A thrown error names where it threw: a line of this code or of the page's own files. Code that keeps the page busy for 30 s (longer on a busy host) is stopped and the page kept: split long work across calls, or await a 0 ms timer every few hundred iterations.",
+      description: "Runs JavaScript in the open page and returns what it returns, as JSON, then up to 5 lines it logged (console.log, warn, info) and up to 5 console errors. In scope: scene, camera, renderer, find(name), stats(target) (vertices, triangles, bounds, closed, volume, genus per mesh), realNow(), window, and THREE, the page's own three. import() of a file, `three` or `three/addons/…` gets the copy the page runs (after a Vite hot update, the one with ?t=). performance.now, Date and timers run on the harness's paused clock (code that awaits a timer or frame steps it until done), so to time code here use realNow() (real milliseconds), and end GPU work before reading it (a 1-pixel gl.readPixels; on WebGPU, await renderer.backend.device.queue.onSubmittedWorkDone()). Use it to inspect the scene, try a change before writing it into the source, measure an imported model, or check procedural geometry with stats after each step; changes vanish on reload. A thrown error names where it threw: a line of this code or of the page's own files. Code that keeps the page busy for 30 s (longer on a busy host) is stopped and the page kept: split long work across calls, or await a 0 ms timer every few hundred iterations.",
       inputSchema: { type: "object", properties: {
         code: { type: "string", description: "The body of an async function; return the value to see." },
-        save: { type: "string", description: "Write what the code returns (an ArrayBuffer, typed array, Blob, canvas or data URL) to this path under cwd, e.g. assets/baked.glb or data/mask.png, and reply with its size instead of the bytes: baked geometry, a painted canvas, measured tables." }
+        save: { type: "string", description: "Write what the code returns (an ArrayBuffer, typed array, Blob, canvas or data URL; for .json, .txt, .md or .csv also text or any JSON value) to this path under cwd, e.g. assets/baked.glb or data/mask.png, and reply with its size instead of the bytes: baked geometry, a painted canvas, measured tables." }
       }, required: ["code"] }
     },
     {
       name: "interact",
-      description: "Plays `steps` on the open page frame by frame and returns what changed in the state (the whole state when nothing did), the console lines and errors the steps raised, a Motion line when the subject turned or stopped under a held key or would stutter on a 100 Hz screen, and a Sound line on a page that makes sound. Each mouse and touch step names the object under it and its distance. `expect` adds one ✓ or ✗ line per path; `save` keeps the play as a check `test` reruns, only when every entry holds. A malformed step fails the call before anything plays; a failing `expect` entry is reported, not raised. Use `feel` to measure how an event reacts on screen, `observe` to read the state without playing, and `eval` to set it with code. Options in full: the skill's references/tools.md.",
+      description: "Plays `steps` on the open page frame by frame and returns what changed in the state (the whole state when nothing did), the console lines and errors the steps raised, a Motion line when the subject turned or stopped under a held key or would stutter on a 100 Hz screen, and a Sound line on a page that makes sound. Each mouse and touch step names the object under it and its distance. `expect` adds one ✓ or ✗ line per path; `save` keeps the play as a check `test` reruns, only when every entry holds. A malformed step fails the call before anything plays; a failing `expect` entry is reported, not raised. Use `feel` to measure how an event reacts on screen, `observe` to read the state without playing, and `eval` to set it with code. Options in full: the threejs-game skill's references/tools.md (paprika3d://skills/threejs-game/references/tools.md).",
       inputSchema: { type: "object", properties: {
         steps: { type: "array", items: { type: "object" }, description: 'Steps, in order: { key, frames? } (held, then released); { key, down: true|false } (held across steps); { mouse: click|dblclick|down|up|move, x, y, button?: "left"|"right"|"middle" } (left by default); { mouse: move, relative: [dx, dy] } (pointer lock); { wheel: deltaY, x?, y? }; { resize: [w, h] }; { scroll: px | { progress: 0..1 } | { to: "#id" } }; { touch: start|move|end|tap, x, y }; { wait: frames, draw? }; { action, ...args } (window.__game.act); { state: {...} } (window.__game.setState, then one frame); { until: {...}, max? } (until the state holds, values as `expect`\'s; `max` 600 frames by default); { clock: { timescale?, paused? } } (paused: false plays in real time; the clock reads 60 s at frame 0 on purpose). Each step advances `frames` (default 1) and draws only its last (draw: true draws each); `frames: 0` sends it on the same frame as the next.' },
         look: { type: "boolean", description: "Also return `look`'s picture after the steps." },
+        file: { type: "string", description: "A .png path under cwd to copy `look`'s picture to as well (for a critic or a person), e.g. paprika3d/shots/menu.png; `save` names a baseline instead." },
         record: VIDEO ? { anyOf: [{ type: "boolean" }, { type: "string", enum: ["video"] }], description: `${RECORD} "video": a 60 fps MP4 for a person, on the paused clock, ${VIDEO_MAX_S} s of game time at most, no sound.` } : { type: "boolean", description: RECORD },
         ...VIDEO && {
           fps: { type: "number", enum: [30, 60], description: 'With record: "video": 60 (the default) films every frame, 30 every other one.' },
@@ -65996,7 +66297,7 @@ var init_server = __esm(() => {
     },
     {
       name: "look",
-      description: "Screenshot of the open page in the reply, an ID image beside it (one colour per object, the path with -ids before .png), and a list of what is on screen and the named objects no look has seen, with size and place. It sends no input; sheet, scroll, viewports and compare reload the page for their pictures. One mode a call: cameras, viewports, scroll, sheet, opening, zoom, at, target, save or compare. It ends with the lines the skill's references/lighting.md explains, the `Lighting:` and `Surfaces:` setup faults among them. A post-processed page is pictured as of its last drawn frame, so state set since shows after a step. Use `observe` for the state as numbers, `reference` to read or match a picture the page should look like, and `interact` with `look: true` for the picture after input. Modes in full: references/tools.md.",
+      description: "Screenshot of the open page in the reply, an ID image beside it (one colour per object, the path with -ids before .png), and a list of what is on screen and the named objects no look has seen, with size and place. It sends no input; sheet, scroll, viewports and compare reload the page for their pictures. One mode a call: cameras, viewports, scroll, sheet, opening, zoom, at, target, save or compare. It ends with the lines the threejs-game skill's references/lighting.md (paprika3d://skills/threejs-game/references/lighting.md) explains, the `Lighting:` and `Surfaces:` setup faults among them. A post-processed page is pictured as of its last drawn frame, so state set since shows after a step. Use `observe` for the state as numbers, `reference` to read or match a picture the page should look like, and `interact` with `look: true` for the picture after input. Modes in full: the threejs-game skill's references/tools.md (paprika3d://skills/threejs-game/references/tools.md).",
       inputSchema: { type: "object", properties: {
         camera: { anyOf: [{ type: "string" }, { type: "object", properties: { position: { type: "array", items: { type: "number" } }, lookAt: { type: "array", items: { type: "number" } } }, required: ["position"] }], description: "This look's camera, { position, lookAt }, or a name: a refs/cameras.json picture's file name or a `cameras` label; for the plain look, zoom, at, save and compare." },
         cameras: { type: "array", maxItems: 9, description: "Up to 9 cameras ({ position, lookAt, label } or a name) in one grid, no reload; a label is kept as a `camera` name.", items: { anyOf: [{ type: "string" }, { type: "object", properties: { position: { type: "array", items: { type: "number" } }, lookAt: { type: "array", items: { type: "number" } }, label: { type: "string" } }, required: ["position"] }] } },
@@ -66006,6 +66307,7 @@ var init_server = __esm(() => {
         sample: { type: "array", maxItems: 32, items: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 }, description: "Points [x, y] in the live page's pixels (with zoom, inside its box): each one's colour, a 5 × 5 mean." },
         at: { type: "array", maxItems: 8, items: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 }, description: "Up to 8 points [x, y] in the live page's pixels: the objects drawn at each, nearest first, with distance; text only; from `camera` when given." },
         save: { type: "string", description: "Keep this look's picture as the baseline of this name (letters, digits, - or _)." },
+        file: { type: "string", description: "A .png path under cwd to copy the picture to as well (for a critic or a person), e.g. paprika3d/shots/menu.png; `save` names a baseline instead." },
         compare: { type: "string", description: "A saved baseline's name: the page at its frame (a reload), the share of pixels that differ and a diff picture." },
         sheet: { type: "array", maxItems: 9, description: "Up to 9 moments in one grid, each a fresh reload set with `state`, then `steps` (as `interact`) and `frames`.", items: { type: "object", properties: { label: { type: "string" }, state: { type: "object" }, steps: { type: "array", items: { type: "object" } }, frames: { type: "number" } } } },
         scroll: { type: "array", maxItems: 9, items: { type: "number", minimum: 0, maximum: 1 }, description: "Scroll stops (shares of the page's scroll range) in one grid, each a fresh reload." },
@@ -66024,7 +66326,7 @@ var init_server = __esm(() => {
     },
     {
       name: "perf",
-      description: 'Measures the open page\'s frame time (fps), draw calls, triangles and asset size against a budget (desktop by default): it is for a frame a reply reports over budget, or a user who asks about performance (stutter, low fps). To find what costs the frame, give `variants`: each is measured on a fresh page against the baseline, in this one call, with named objects hidden, a pixel ratio, code run with `renderer` and `scene` (shadows or antialias off, a material swapped), or a `query` the page loads with ("noshadow&pr=0.5", for switches the game reads at load); no reopening or reload code needed. Sampling waits until no element covers the canvas (a loading screen), up to 15 s of the page running, and the load line says what it waited for or sampled under. With `optimize: true` it instead tries the @paprika3d/three-runtime switches one at a time: `resolution` (lowers the pixel ratio while frames run over budget), `defaults` (pixel ratio capped at 2, shaders compiled up front, shadow maps redrawn only when a caster moves), `instancing` (still meshes that share a geometry and material drawn as one), `lod` (simpler versions of meshes over 10,000 triangles at a distance) and `dispose` (frees the GPU memory of removed objects). `instancing` and `lod` stay only when frames get faster, the others unless they slow frames. A switch is reverted if a saved test that passed without it fails with it, and `defaults`, `instancing` and `dispose` also if they change the picture; a kept `resolution` or `lod` that changes it comes with before and after pictures. What it keeps goes in the project\'s game-runtime.json, which the runtime reads at every load, so it lasts until that file changes; it ends with the final `test` of game-tests.json when the project has one. On a game without the runtime it changes nothing and says how to import it.',
+      description: 'Measures the open page\'s frame time (fps), draw calls, triangles and asset size against a budget (desktop by default): it is for a frame a reply reports over budget, or a user who asks about performance (stutter, low fps). To find what costs the frame, give `variants`: each is measured on a fresh page against the baseline, in this one call, with named objects hidden, a pixel ratio, code run with `renderer` and `scene` (shadows or antialias off, a material swapped), or a `query` the page loads with ("noshadow&pr=0.5", for switches the game reads at load); no reopening or reload code needed. Sampling waits until no element covers the canvas (a loading screen), up to 15 s of the page running, and the load line says what it waited for or sampled under. With `optimize: true` it instead tries the @paprika3d/three-runtime switches one at a time: `resolution` (lowers the pixel ratio while frames run over budget), `defaults` (pixel ratio capped at 2, shaders compiled up front, shadow maps redrawn only when a caster moves), `instancing` (still meshes that share a geometry and material drawn as one), `lod` (simpler versions of meshes over 10,000 triangles at a distance) and `dispose` (frees the GPU memory of removed objects). `instancing` and `lod` stay only when frames get faster or draw calls drop by 20%, the others unless they slow frames. A switch is reverted if a saved test that passed without it fails with it, and `defaults`, `instancing` and `dispose` also if they change the picture; a kept `resolution` or `lod` that changes it comes with before and after pictures. What it keeps goes in the project\'s game-runtime.json, which the runtime reads at every load, so it lasts until that file changes; it ends with the final `test` of game-tests.json when the project has one. On a game without the runtime it changes nothing and says how to import it.',
       inputSchema: { type: "object", properties: {
         budget: { type: ["string", "object"], description: "desktop, mobile, quest, site (a 3D website: first scene frame within 3 s on fast-4g unless `network` says otherwise, 1 MB of script, 4 MB of assets), or limits to override: { frameMs, assetMB, triangles, drawCalls, textureMax, pixelRatioMax, firstSceneFrameMs, scriptMB }." },
         variants: { type: "array", maxItems: 8, items: { type: "object", properties: { label: { type: "string" }, hide: { type: "array", items: { type: "string" }, description: "Object names to hide: any object's name, nested or not; a group's hides its children." }, pixelRatio: { type: "number" }, code: { type: "string" }, query: { type: "string" } } } },
@@ -66036,7 +66338,7 @@ var init_server = __esm(() => {
     },
     {
       name: "model_audit",
-      description: "Inspects 3D model files (.glb, .gltf, and USD: .usd, .usda, .usdc, .usdz): megabytes, triangles, materials, each texture's size and format, and whether it uses Draco, meshopt and KTX2, for one file or every one under a folder (`path`, relative to cwd; the whole project when left out), read from the file itself with no decoder, so Draco and meshopt files report too. Then a one-line verdict on what a website or a Shopify listing judges a model on, against `target`: `site` (the site budget: 4 MB of assets, 200,000 triangles, 2048 px textures by area) or `shopify` (a GLB of about 4 MB with textures at most 2048 px on a side). `shrink` rewrites one .glb or .gltf smaller, without its textures or with each capped at a size (WebP), decimated to about a triangle count (welded or not), or without nodes named in `drop`, and replies with before and after (a USD file is converted to GLB first); a failing file gets the shrink call that fixes it: save a look first (`look` `save`), shrink, point the page at the new file, then `look` `compare`.",
+      description: "Inspects 3D model files (.glb, .gltf, and USD: .usd, .usda, .usdc, .usdz): megabytes, triangles, materials, each texture's size and format, and whether it uses Draco, meshopt and KTX2, for one file or every one under a folder (`path`, relative to cwd; the whole project when left out), read from the file itself with no decoder, so Draco and meshopt files report too. Then a one-line verdict on what a website or a Shopify listing judges a model on, against `target`: `site` (the site budget: 4 MB of assets, 200,000 triangles, 2048 px textures by area) or `shopify` (a GLB of about 4 MB with textures at most 2048 px on a side). `shrink` rewrites one .glb or .gltf smaller, without its textures or with each capped at a size (WebP), decimated to about a triangle count (welded or not), or without nodes named in `drop`, and replies with before and after (a USD file is not shrunk: convert it to GLB first); a failing file gets the shrink call that fixes it: save a look first (`look` `save`), shrink, point the page at the new file, then `look` `compare`.",
       inputSchema: { type: "object", properties: {
         cwd: CWD,
         path: { type: "string", description: "A .glb, .gltf or USD file, or a folder to report every one under, relative to cwd." },
@@ -66050,8 +66352,9 @@ var init_server = __esm(() => {
       inputSchema: { type: "object", properties: {
         cwd: CWD,
         code: { type: "string", description: 'An async function body, e.g. `const { Manifold, toGeometry } = geo; const m = Manifold.cube([1, 1, 1], true).subtract(Manifold.sphere(0.65, 48)); const mesh = new THREE.Mesh(toGeometry(m), new THREE.MeshStandardMaterial({ color: 0xb08050 })); mesh.name = "block"; scene.add(mesh); return stats(mesh)`.' },
+        file: { type: "string", description: "In place of `code`: a .js file under cwd holding such a body, run as it is now (e.g. tools/build-tree.js)." },
         searched: { type: "string", description: 'Optional: why this is built in code ("by design: terrain"), logged for the critic.' }
-      }, required: ["cwd", "code"] }
+      }, required: ["cwd"] }
     },
     {
       name: "model_look",
@@ -66078,8 +66381,8 @@ var init_server = __esm(() => {
     },
     {
       name: "test",
-      description: "Reruns every check saved with `interact` `save` (game-tests.json) on the open page, each from a fresh reload at frame 0, one line each: `✓ pickup` or `✗ jump: player.y 1.4, expected ≥ 2`. Use it after an edit that could break earlier features.",
-      inputSchema: { type: "object", properties: {} }
+      description: "Reruns every check saved with `interact` `save` (game-tests.json) on the open page, each from a fresh reload at frame 0, one line each: `✓ pickup` or `✗ jump: player.y 1.4, expected ≥ 2`, each sent as progress when it finishes; a cancel, or the call's limit near, stops it between checks with the ones that ran. Use it after an edit that could break earlier features.",
+      inputSchema: { type: "object", properties: { only: { type: "array", items: { type: "string" }, description: 'The names of the saved checks to run alone, e.g. ["pickup"]; all of them by default.' } } }
     },
     {
       name: "reference",
@@ -66101,12 +66404,12 @@ var init_server = __esm(() => {
     },
     {
       name: "asset_search",
-      description: "Searches the hosted paprika3d asset library over the network (assets.keeno.dev) for a ready-made model (84,249, CC BY or CC0, as GLB and some as USD), PBR texture or HDRI sky, and puts the one you pick in the project with its loading code. A search answers one numbered line per hit (id, name, size, licence, preview image) and a contact sheet: the hits' thumbnails in one row, numbered as the lines are. `pick` an id from it (or its start, when no other hit shown in this project starts so) to download the file into assets/ (public/assets/ with vite) and get the code that loads it, a model at real size (or `height` units tall) and credited in CREDITS.md. `not` lists ids that missed, which the library learns from, and searches again without them; `more` searches the same query again for the next hits. `image` (a picture in the project, with `crop` to cut one thing out of it) ranks models by how alike they look, for the thing a reference picture shows that words miss. Search it before building any character, creature, vehicle, building, prop, surface texture or sky in code (paprika-make's picking round). Detailed models (scans, PBR packs) rank above blocky low-poly and voxel kits unless the query or `style` asks for low-poly, flat-shaded or voxel. The library logs model searches, picks and rejections with the agent's name.",
+      description: "Searches the hosted paprika3d asset library over the network (assets.keeno.dev) for a ready-made model (" + MODELS + ", CC BY or CC0, as GLB and some as USD), PBR texture or HDRI sky, and puts the one you pick in the project with its loading code. A search answers one numbered line per hit (id, name, size, licence, preview image) and a contact sheet: the hits' thumbnails in one row, numbered as the lines are. `pick` an id from it (or its start, when no other hit shown in this project starts so) to download the file into assets/ (public/assets/ with vite) and get the code that loads it, a model at real size (or `height` units tall) and credited in CREDITS.md. `not` lists ids that missed, which the library learns from, and searches again without them; `more` searches the same query again for the next hits. `image` (a picture in the project, with `crop` to cut one thing out of it) ranks models by how alike they look, for the thing a reference picture shows that words miss. Search it before building any character, creature, vehicle, building, prop, surface texture or sky in code (paprika-make's picking round). Detailed models (scans, PBR packs) rank above blocky low-poly and voxel kits unless the query or `style` asks for low-poly, flat-shaded or voxel. The library logs model searches, picks and rejections with the agent's name.",
       inputSchema: { type: "object", properties: {
         cwd: CWD,
         query: { type: "string", description: 'What you need, e.g. "wooden barrel", "mossy cobblestone", "sunset sky".' },
         kind: { type: "string", enum: ["model", "texture", "hdri"], description: "model by default." },
-        style: { type: "string", enum: ["stylized", "realistic", "low-poly", "sci-fi", "scanned", "toon", "voxel"], description: "Models only. low-poly or voxel (or those words in the query) puts the blocky kits first; otherwise they rank last." },
+        style: { type: "string", enum: ["stylized", "realistic", "low-poly", "sci-fi", "scanned", "toon", "voxel"], description: "Models only. low-poly or voxel (or those words in the query) puts the blocky kits first; otherwise they rank last. Left out, the project's LOOK.md Assets line sets it, and maxTris, when it names them." },
         type: { type: "string", enum: ["character-humanoid", "creature-animal", "container", "decoration", "prop", "vehicle", "sci-fi-tech", "food", "weapon", "interior-furniture", "building", "architecture-part", "clothing-accessory", "foliage-plant", "tree", "rock-terrain", "environment-scene", "tool", "electronics", "sign-ui"], description: "Models only." },
         maxTris: { type: "integer" },
         animated: { type: "boolean", description: "Models only: true for models with animation clips." },
@@ -66126,7 +66429,7 @@ var init_server = __esm(() => {
     },
     {
       name: "sheet",
-      description: "Picture sheets for paprika-make's brief, and which image and 3D model keys this machine has. `check: true` names the keys found (never a value), the running jobs and, once the project has a BRIEF.md, what it and its sheets lack; `pictures` with no provider composes a free sheet in Chrome (refs/sheets/LOOK.png, or `out`); `provider` and `prompt` make a look board, or start a turnaround or GLB model job, billed to the person's key. Details: skills/paprika-make/sheets.md.",
+      description: "Picture sheets for paprika-make's brief, and which image and 3D model keys this machine has. `check: true` names the keys found (never a value), the running jobs and, once the project has a BRIEF.md, what it and its sheets lack; `pictures` with no provider composes a free sheet in Chrome (refs/sheets/LOOK.png, or `out`); `provider` and `prompt` make a look board, or start a turnaround or GLB model job, billed to the person's key. Details: the paprika-make skill's sheets.md (paprika3d://skills/paprika-make/sheets.md).",
       inputSchema: { type: "object", properties: {
         cwd: CWD,
         check: { type: "boolean", description: "Name the keys found, the recommendations, the jobs and, for a project with a brief, what the brief and its sheets lack (read from the project's files); nothing is made or sent." },
@@ -66179,10 +66482,10 @@ var init_server = __esm(() => {
     inputSchema: { type: "object", properties: { group: { type: "string", enum: Object.keys(GROUPS), description: "The group to add to the tool list." } }, required: ["group"] },
     annotations: { readOnlyHint: !0, openWorldHint: !1 }
   };
-  described = /* @__PURE__ */ new Map, slots = /* @__PURE__ */ new Map;
+  described = /* @__PURE__ */ new Map, slots = /* @__PURE__ */ new Map, MAX_GAMES = maxGames(totalmem(), process.env.PAPRIKA3D_MAX_GAMES), KEEP_RECENT_MS = process.env.PAPRIKA3D_KEEP_RECENT_MS !== void 0 ? Number(process.env.PAPRIKA3D_KEEP_RECENT_MS) || 0 : 120000;
   running = new AsyncLocalStorage3, token = randomBytes3(24).toString("hex");
   RUNTIME = resolve21(import.meta.dirname, "../runtime/dist/index.js");
-  BUNDLES = ["geo/dist/geo.js", "fx/dist/fx.js"].map((f) => resolve21(import.meta.dirname, "..", f)), STATE_DIST = resolve21(import.meta.dirname, "..", "state/dist");
+  BUNDLES = ["geo/dist/geo.js", "fx/dist/fx.js", "fx/dist/fx.d.ts", "fx/dist/navmesh.js"].map((f) => resolve21(import.meta.dirname, "..", f)), STATE_DIST = resolve21(import.meta.dirname, "..", "state/dist");
   TESTS = { ci: !0, file: "game-tests.json" }, lastFull = /* @__PURE__ */ new WeakMap, hookReset = /* @__PURE__ */ new WeakSet, hookPaused = /* @__PURE__ */ new WeakSet, hookFaults = /* @__PURE__ */ new WeakMap, lookPrint = /* @__PURE__ */ new WeakMap, owed = /* @__PURE__ */ new WeakSet;
   closedFor = /* @__PURE__ */ new Map, TOOL_FNS = {
     async contract(a2) {
@@ -66215,7 +66518,7 @@ ${keep ? `Fix ${draft}` : `Write ${draft} again, with the prompt in "prompt",`} 
       }
       rmSync9(draft, { force: !0 });
       let hash = createHash7("sha256").update(readFileSync24(join27(dir, "game-contract.json"))).digest("hex"), state = issueContract(dir, hash, c.issued), runDir = join27(dir, "paprika3d", "runs", c.issued.replace(/[:.]/g, "-"));
-      mkdirSync14(runDir, { recursive: !0 });
+      mkdirSync15(runDir, { recursive: !0 });
       let copy = join27(runDir, "game-contract.json");
       return writeFileSync15(copy, JSON.stringify(c, null, 2) + `
 `), recordRun({
@@ -66263,7 +66566,10 @@ ${projectSummary(dir)}`);
       if ([...slots.values()].filter((v2) => v2 !== s && (v2.game || v2.opening) && !v2.closing).length + 1 > MAX_GAMES) {
         if (!others.length)
           throw Error(`at most ${MAX_GAMES} games are open at once, and ${MAX_GAMES} others are opening now; call \`open\` again when one has opened.`);
-        let idle = others.filter(([, v3]) => !v3.queued.length), [k, v2] = (idle.length ? idle : others).sort((x2, y) => x2[1].used - y[1].used)[0];
+        let stale2 = others.filter(([, v3]) => Date.now() - v3.used >= KEEP_RECENT_MS);
+        if (!stale2.length)
+          throw Error(`game "${s.name}" was not opened: all ${others.length} open games (${others.map(([k2]) => k2).sort().join(", ")}) were used in the last ${Math.round(KEEP_RECENT_MS / 1000)} s, and closing one would cost its agent its state. Call \`open\` again once one has been idle that long, or set PAPRIKA3D_MAX_GAMES above ${MAX_GAMES}.`);
+        let idle = stale2.filter(([, v3]) => !v3.queued.length), [k, v2] = (idle.length ? idle : stale2).sort((x2, y) => x2[1].used - y[1].used)[0];
         evicted = k, closedFor.set(k, s.name), v2.closing = !0, await (v2.calls = v2.calls.then(async () => {
           let g = v2.game;
           v2.game = null, await g?.queue(() => g.close()).catch(() => {});
@@ -66272,7 +66578,7 @@ ${projectSummary(dir)}`);
         }));
       }
       closedFor.delete(s.name), s.cwd = resolve21(a2.cwd);
-      let served = !!a2.command || typeof a2.url !== "string" || !/^https?:\/\//.test(a2.url), { wrote, kept } = served ? ensureBundles(s.cwd) : { wrote: [], kept: [] }, inChrome = a2.browser === void 0 || a2.browser === "chrome";
+      let served = !!a2.command || typeof a2.url !== "string" || !/^https?:\/\//.test(a2.url), { wrote, kept } = served ? ensureBundles(s.cwd) : { wrote: [], kept: [] }, inChrome = inSharedChrome(a2.browser);
       if (inChrome && !a2.window)
         await sharedChrome();
       let [pw, ph, pd] = VIEWPORTS.phone, base2 = phone ? { width: pw, height: ph, deviceScaleFactor: pd } : { ...VIEWPORT, deviceScaleFactor: 1 }, viewport = size || dpr || phone ? { width: size?.[0] ?? base2.width, height: size?.[1] ?? base2.height, deviceScaleFactor: dpr ?? base2.deviceScaleFactor } : void 0;
@@ -66284,10 +66590,11 @@ ${projectSummary(dir)}`);
       s.opened = { ...a2 };
       let visit = network ? await firstFrame(s.game, network) : void 0;
       control ??= await startControl();
-      let port = control.address().port;
-      if (s.name === "main")
-        updateState(s.cwd, (s2) => Object.assign(s2, { url: a2.url ?? null, command: a2.command ?? null, server: { port, token } }));
-      log(`opened ${s.game.url}; control socket on 127.0.0.1:${port}`);
+      let port = control.address().port, entry = { url: a2.url ?? null, command: a2.command ?? null, server: { port, token } };
+      updateState(s.cwd, (st) => {
+        if (st.games = { ...st.games, [s.name]: { ...entry, run: s.game.runDir, at: (/* @__PURE__ */ new Date()).toISOString() } }, s.name === "main")
+          Object.assign(st, entry);
+      }), log(`opened ${s.game.url}; control socket on 127.0.0.1:${port}`);
       let errors = s.game.errors.length ? `
 Errors so far:
 ${uniq2(s.game.errors, 10, !0).join(`
@@ -66299,10 +66606,10 @@ First check:
 ${c.text}`, (e2) => `
 
 First check failed: ${e2.message}`) : "", reopened = contract && again ? "\nReopened without a contract check: the hook checks each edit; `check` runs the whole contract." : "", next = first2 ? "" : "\nNext: `look` to see it, then `interact` for each interaction the request names.", geo = `
-geo.js and fx.js are here, written on the first open and replaced when the plugin's copy changes, never by an older version (each starts with the plugin version that wrote it): they are the plugin's, part of the project like node_modules: leave them in place.` + (existsSync18(join27(STATE_DIST, "game-state.js")) ? `
+geo.js, fx.js, fx.d.ts and navmesh.js (fx's signatures and docs: read it, not fx.js) are here, written on the first open and replaced when the plugin's copy changes, never by an older version (each starts with the plugin version that wrote it): they are the plugin's, part of the project like node_modules: leave them in place.` + (existsSync18(join27(STATE_DIST, "game-state.js")) ? `
 game-state.js and physics-worker.js are in ${STATE_DIST}: copy them next to the entry file only for a game that uses game-state (the skill's Game state).` : "") + `
 Procedural geometry: import { geo, scatter } from "./geo.js" (see the skill's geometry reference).
-Effects: import { stage, tex, field, place, instances, sfx, burst, shake, uv, picture, bake, handoff, unrealScript, trace, heightfield, water, foliage, sow, crown, post } from "./fx.js". Each one's signature and options: references/fx.md in the threejs-game skill, or \`function <name>(\` in fx.js.`, rewrote = (names, dir) => `
+Effects: import { stage, tex, field, place, instances, sfx, burst, trail, shake, uv, picture, bake, handoff, unrealScript, trace, heightfield, water, foliage, sow, crown, post } from "./fx.js". Each one's signature, options and docs: fx.d.ts here. Paths for enemies: import { navmesh } from "./navmesh.js".`, rewrote = (names, dir) => `
 Wrote ${names.join(", ")} in ${dir} again (open rewrites them when missing or different from the plugin's, unless newer): leave them in a source folder; a build folder whose page imports neither can drop them before a deploy.`, keptText = kept.length ? `
 Kept ${kept.map((k) => `${k.name} ${k.have}`).join(", ")} in ${s.cwd}: newer than this plugin's ${uniq2(kept.map((k) => k.ours ?? "copy"), 2).join(", ")}, so open left ${kept.length > 1 ? "them" : "it"} in place; what ${kept.length > 1 ? "they export" : "it exports"} can go past this plugin's references.` : "", { hasConvention: _3, ...shown3 } = s.game.info, info = JSON.stringify(shown3), same = described.get(`${s.cwd}\x00${s.game.url}`) === info;
       described.set(`${s.cwd}\x00${s.game.url}`, info);
@@ -66324,7 +66631,7 @@ ${l}`).join(""), named2 = s.name === "main" ? "" : ` as game "${s.name}"${evicte
         noteOpen({ open: { via: a2.command ? "command" : "url", ...page2, r3f, models: models.length, mb: Math.round(s.game.loads.reduce((n, l) => n + (l.bytes ?? 0), 0) / 1e5) / 10, loadS: Math.round(s.game.loadMs / 1000), software: s.game.software } });
       }
       let spec = await s.game.page.evaluate(`[...document.querySelectorAll('script[type="speculationrules"]')].flatMap(s => { try { return (JSON.parse(s.textContent).prerender ?? []).flatMap(r => r.urls ?? (r.where ? ["(document rules)"] : [])); } catch { return []; } })`).catch(() => []), prerender = spec.length ? `
-Speculation rules: the page asks to prerender ${[...new Set(spec)].slice(0, 3).join(", ")}, but nothing is prerendered here (Chrome turns prerendering off under DevTools), so a click there is a full load; time that swap in a browser of your own.` : "", reduced = a2.reducedMotion ? "\nReduced motion: the page gets prefers-reduced-motion: reduce. Look, step 60 frames (`interact` wait), look again: the Pixels line says whether animation stopped." : "", e = s.game.engine, said = e.name === "chromium" ? "" : `${SAID[e.name]} ${e.version}`, engineLine = e.instead ? `No Chrome at ${e.instead}: opened in ${said} instead. Set PAPRIKA3D_CHROME, or install Chrome, for the default engine.
+Speculation rules: the page asks to prerender ${[...new Set(spec)].slice(0, 3).join(", ")}, but nothing is prerendered here (Chrome turns prerendering off under DevTools), so a click there is a full load; time that swap in a browser of your own.` : "", reduced = a2.reducedMotion ? "\nReduced motion: the page gets prefers-reduced-motion: reduce. Look, step 60 frames (`interact` wait), look again: the Pixels line says whether animation stopped." : "", e = s.game.engine, said = engineSaid(e), engineLine = e.instead ? `No Chrome at ${e.instead}: opened in ${said} instead. Set PAPRIKA3D_CHROME, or install Chrome, for the default engine.
 ` : "", gpu = gpuLine2(s.game), gpuSaid = gpu === saidGpu ? "" : `
 ${gpu}`;
       return saidGpu = gpu, text(`${engineLine}Opened ${said && !e.instead ? `in ${said}: ` : ""}${s.game.url}${named2}${at} in ${secs} s, paused at frame 0.${repeat ? `
@@ -66376,7 +66683,7 @@ Run folder: ${s.game.runDir}`);
       noteTest(g, void 0, keyFramesOf(a2.steps, r.framesRun));
       let probeChrome = sharedProbeChrome(async () => {
         return await sharedChrome(), chrome2;
-      }), [paced, responded] = a2.record ? [] : await Promise.all([pacing(g, a2.steps, probeChrome, S().cwd), response(g, a2.steps, probeChrome, S().cwd)]), reply = capAct(r.after, r.changed), verb = a2.save !== void 0 ? savedVerb(S().cwd, a2.save) : "Saved", n = a2.save !== void 0 && r.passed && !unreal ? saveTest(S().cwd, a2.save, a2.steps ?? [], predicates(a2.expect), pageOf(g.url), drawnOn(g.info)) : 0, saved = a2.save === void 0 ? "" : unreal ? `Not saved: \`test\` sets the leading { state } steps and fails the check unless observe() reports each key back, and here ${unreal}. Have observe() report it, or set it with an { action } step.` : !n ? "Not saved: an Expect entry failed, and a saved check must pass when it is saved." : `${verb} check "${a2.save}" in ${join27(S().cwd, "game-tests.json")} (${n === 1 ? "1 check" : `${n} checks`} now); \`test\` reruns them all, each from a fresh reload${n === 1 ? ", and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing" : ""}.`, body2 = restarted + JSON.stringify({ ...reply, ...hovered && { hover: hovered }, ...logs.length > 0 && { logs }, ...errors.length > 0 && { errors: uniq2(errors.map((e) => e.split(`
+      }), [paced, responded] = a2.record ? [] : await Promise.all([pacing(g, a2.steps, probeChrome, S().cwd), response(g, a2.steps, probeChrome, S().cwd)]), reply = capAct(r.after, r.changed), verb = a2.save !== void 0 ? savedVerb(S().cwd, a2.save) : "Saved", n = a2.save !== void 0 && r.passed && !unreal ? saveTest(S().cwd, a2.save, a2.steps ?? [], predicates(a2.expect), pageOf(g.url), drawnOn(g.info)) : 0, saved = a2.save === void 0 ? "" : unreal ? `Not saved: \`test\` sets the leading { state } steps and fails the check unless observe() reports each key back, and here ${unreal}. Have observe() report it, or set it with an { action } step.` : !n ? "Not saved: an Expect entry failed, and a saved check must pass when it is saved." : `${verb} check "${a2.save}" in ${join27(S().cwd, "game-tests.json")} (${n === 1 ? "1 check" : `${n} checks`} now); \`test\` reruns them all, each from a fresh reload${n === 1 ? ", and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing" : ""}.`, body2 = restarted + JSON.stringify({ ...reply, ...hovered && { hover: hovered }, ...logs.length > 0 && { logs }, ...errors.length > 0 && { errors: uniq2(errors.map((e) => e.split(`
 `)[0].slice(0, 300)), 5) } }) + [r.motion, r.controls, r.contact, paced, responded, r.sound, r.hint, r.traceText, r.expect, saved, r.clip && clipText(r.clip, g), r.video && videoText(r.video)].map((l2) => l2 ? `
 ${l2}` : "").join(""), strip = r.clip?.strip ?? r.video?.strip;
       if (!a2.look)
@@ -66582,9 +66889,9 @@ ${passesText(p.passes)}` : ""}${costs(p)}`);
       let g = need();
       return text((await invariants(g)).text);
     },
-    async test() {
-      let g = need();
-      return text((await runCheck(g, S().cwd, { tests: !0, reload: !1 })).text);
+    async test(a2) {
+      let g = need(), req = request4.getStore(), end = Date.now() + 2 * LIMIT_MS, stop = (mean) => req?.cancelled ? "the call was cancelled" : Date.now() + Math.max(mean * 1.5, 1000) > end ? `the call's ${Math.round(2 * LIMIT_MS / 1000)} s limit was near` : "", only = a2.only === void 0 ? void 0 : [a2.only].flat().map(String);
+      return text((await runCheck(g, S().cwd, { tests: !0, reload: !1, stop, progress: req?.progress, only })).text);
     },
     async model_audit(a2) {
       let dir = resolve21(a2.cwd);
@@ -66602,13 +66909,15 @@ ${passesText(p.passes)}` : ""}${costs(p)}`);
       return text(shrinkText(dir, file3, s, a2.target ?? "site"));
     },
     async model_run(a2) {
-      await sharedChrome();
-      let r = await modelRun(chrome2, resolve21(a2.cwd), a2.code, a2.searched);
+      let cwd = resolve21(a2.cwd), r = await modelRun(async () => {
+        return await sharedChrome(), chrome2;
+      }, cwd, script(cwd, a2), a2.searched);
       return r.failed ? fail(r.text) : text(r.text);
     },
     async model_look(a2) {
-      await sharedChrome();
-      let r = await modelLook(chrome2, resolve21(a2.cwd), { object: a2.object, cameras: a2.cameras, size: a2.size });
+      let r = await modelLook(async () => {
+        return await sharedChrome(), chrome2;
+      }, resolve21(a2.cwd), { object: a2.object, cameras: a2.cameras, size: a2.size });
       return { content: [{ type: "text", text: r.text }, ...r.jpeg ? [{ type: "image", data: r.jpeg, mimeType: "image/jpeg" }] : []] };
     },
     async unity_export(a2) {
@@ -66652,7 +66961,7 @@ ${passesText(p.passes)}` : ""}${costs(p)}`);
       }, a2);
       return { content: [{ type: "text", text: r.text }, ...r.jpeg ? [{ type: "image", data: r.jpeg, mimeType: "image/jpeg" }] : []] };
     }
-  };
+  }, INSTRUCTIONS = "Use these tools, the `paprika` server's, rather than a Playwright or Chrome DevTools script, to run, see, test, play or profile any three.js, React Three Fiber or other WebGL page, new or existing, in Chrome or Firefox: a game, a viewer, a product configurator, a simulation, a shader or post-processing demo. `open` runs the page in headless Chrome (by default) on a paused, seeded clock, so the same inputs always give the same frames and state; `look` shows what a viewer sees and lists what is on screen and what never appears (a model loaded at the wrong scale, out of view or not loaded at all shows only there). `look`'s `Lighting:` and `Surfaces:` lines name the object, where it is and the number that fixes it. Search for the tool by what you need: `look` to see the page, `interact` to play it, `observe` to read its state, `eval` to run code in it, `feel` to measure how an event reacts, `perf` to time it against a budget, `model_run` to build a model in code (three and Manifold, as in Blender) and `model_look` to see it from four sides, saved as a .glb the page loads, `unity_export` to hand the scene to Unity as a project, `asset_search` for a ready-made model (" + MODELS + ", CC BY or CC0), PBR texture or HDRI sky from the hosted library. Before building a character, creature, vehicle, building, prop, surface texture or sky in code, search `asset_search` for it, as paprika-make's picking round does (https://github.com/Keeno-Corp/paprika3d/blob/main/skills/paprika-make/sheets.md#the-picking-round): `pick` a close hit (it writes the loading code and the credit line in CREDITS.md) and build in code only what no search finds. Calls on the same game run one at a time: a call made while another on that game still runs, one moved to the background included, waits for it to finish, and its reply starts with how long it waited; calls on other games (`open`'s `game` name) run beside it.";
   FRESH = /* @__PURE__ */ new Set(["observe", "eval", "interact", "look", "feel"]);
   {
     let open3 = TOOL_FNS.open;
@@ -66672,11 +66981,11 @@ ${passesText(p.passes)}` : ""}${costs(p)}`);
     let { publish: publish2 } = await Promise.resolve().then(() => (init_publish(), exports_publish));
     return text(await publish2(resolve21(a2.cwd), { client, model: a2.model }, { slug: a2.slug, rotate: a2.rotate === !0, playtest: a2.playtest === !0, feedback: a2.feedback === !0 }));
   };
-  LIMIT_MS = Number(process.env.PAPRIKA3D_CALL_LIMIT_MS) || 600000, BOUND_MS = Number(process.env.PAPRIKA3D_BOUND_MS) || 30000, LONG = /* @__PURE__ */ new Set(["open", "check", "contract", "test"]);
+  LIMIT_MS = Number(process.env.PAPRIKA3D_CALL_LIMIT_MS) || 600000, request4 = new AsyncLocalStorage3, BOUND_MS = Number(process.env.PAPRIKA3D_BOUND_MS) || 30000, LONG = /* @__PURE__ */ new Set(["open", "check", "contract", "test"]);
   Hung = class Hung extends Error {
   };
   told3 = /* @__PURE__ */ new WeakMap, BETWEEN = /* @__PURE__ */ new Set(["interact", "eval"]), OWN_ERRORS = /* @__PURE__ */ new Set(["open", "observe", "interact", "eval", "check", "invariants", "test", "contract", "asset_search", "model_audit", "model_run", "model_look", "sheet", "publish"]);
-  ALIASES = { expression: "code", js: "code", script: "code", width: "size", height: "size", path: "file", q: "query", prompt: "query" };
+  TAKEN2 = { interact: { actions: "steps", observe: "trace" } }, ALIASES = { expression: "code", js: "code", script: "code", width: "size", height: "size", path: "file", q: "query", prompt: "query" };
   NOTES_RAN = /* @__PURE__ */ new Set(["look", "interact", "eval", "test"]);
   heard = /* @__PURE__ */ new WeakMap, heardBefore = /* @__PURE__ */ new WeakMap;
   SKILLS = resolve21(import.meta.dirname, "../skills"), MAKE = {
@@ -66706,12 +67015,25 @@ var init_run = __esm(() => {
 
 var exports_loop = {};
 __export(exports_loop, {
-  loop: () => loop
+  webGranted: () => webGranted,
+  resolveAgent: () => resolveAgent,
+  loop: () => loop,
+  fillPrompt: () => fillPrompt
 });
 import { spawn as spawn7, spawnSync as spawnSync4 } from "node:child_process";
-import { createWriteStream as createWriteStream3, existsSync as existsSync19, mkdirSync as mkdirSync15, readFileSync as readFileSync25, renameSync as renameSync3, rmSync as rmSync10, unwatchFile, watchFile, writeFileSync as writeFileSync16 } from "node:fs";
+import { cpSync, createWriteStream as createWriteStream3, existsSync as existsSync19, mkdirSync as mkdirSync16, readdirSync as readdirSync9, readFileSync as readFileSync25, renameSync as renameSync3, rmSync as rmSync10, unwatchFile, watchFile, writeFileSync as writeFileSync16 } from "node:fs";
 import { createHash as createHash8 } from "node:crypto";
-import { join as join28, sep as sep7 } from "node:path";
+import { basename as basename7, join as join28, sep as sep7 } from "node:path";
+function resolveAgent(o) {
+  if (o.agent)
+    return o.agent;
+  let bin = o.claude?.trim().split(/\s+/)[0];
+  if (bin && /^agy(?:\.|$)/i.test(basename7(bin)) || bin === "agy")
+    return "agy";
+  if (o.model && /^gemini/i.test(o.model))
+    return "agy";
+  return "claude";
+}
 function latestOf(progress) {
   let sections2 = progress.split(/^(?=## Iteration \d|### Judge \d|## The request changed)/m), last4 = (head) => sections2.findLastIndex((s) => s.startsWith(head)), builder = last4("## Iteration"), judge = last4("### Judge"), note = last4("## The request changed");
   return ["The last builder's section and the last judge's verdict; paprika-loop/PROGRESS.md holds every session's.", ...[builder, judge, note > judge ? note : -1].filter((i) => i >= 0).sort((a2, b2) => a2 - b2).map((i) => sections2[i].trim())].join(`
@@ -66731,8 +67053,106 @@ function diffLines(was, now) {
   return [...added.map((l) => `+ ${l}`), ...left.map((l) => `- ${l}`)].join(`
 `);
 }
+function fillPrompt(text2, turns) {
+  let at = (f) => String(Math.max(1, Math.round(turns * f)));
+  return text2.replaceAll("{{turns}}", String(turns)).replaceAll("{{early}}", at(0.4)).replaceAll("{{write}}", at(0.7));
+}
+function webGranted(brief, look2 = "") {
+  if (/\bWeb study:\s*yes\b/i.test(brief))
+    return !0;
+  let assets = look2.match(/^## Assets[ \t]*\n([^\n]*)/m)?.[1] ?? "";
+  return /\bsources:[^\n]*\bweb\b/i.test(assets);
+}
+function stageAgyPlugin(pluginDir, dest) {
+  mkdirSync16(join28(dest, ".antigravity-plugin"), { recursive: !0 });
+  let manifestSrc = existsSync19(join28(pluginDir, ".antigravity-plugin", "plugin.json")) ? join28(pluginDir, ".antigravity-plugin", "plugin.json") : join28(pluginDir, "plugin.json");
+  if (existsSync19(manifestSrc))
+    cpSync(manifestSrc, join28(dest, ".antigravity-plugin", "plugin.json"));
+  else
+    writeFileSync16(join28(dest, ".antigravity-plugin", "plugin.json"), JSON.stringify({ name: "paprika3d", version: "0.0.0" }, null, 2) + `
+`);
+  if (existsSync19(join28(pluginDir, "skills")))
+    cpSync(join28(pluginDir, "skills"), join28(dest, "skills"), { recursive: !0 });
+  let mcpSrc = join28(pluginDir, "mcp_config.json");
+  if (existsSync19(mcpSrc))
+    writeFileSync16(join28(dest, "mcp_config.json"), readFileSync25(mcpSrc, "utf8").replaceAll("${PLUGIN_ROOT}", pluginDir));
+  else {
+    let cli = existsSync19(join28(pluginDir, "src", "cli.js")) ? { command: "node", args: [join28(pluginDir, "hooks", "start.js"), join28(pluginDir, "src", "cli.js"), "serve"] } : { command: "bun", args: ["run", join28(pluginDir, "src", "cli.ts"), "serve"] };
+    writeFileSync16(join28(dest, "mcp_config.json"), JSON.stringify({ mcpServers: { paprika: cli } }, null, 2) + `
+`);
+  }
+  let hooksSrc = join28(pluginDir, "hooks.json");
+  if (existsSync19(hooksSrc))
+    writeFileSync16(join28(dest, "hooks.json"), readFileSync25(hooksSrc, "utf8").replaceAll("./hooks/", `${pluginDir}/hooks/`));
+}
+function stageAgySession(cwd, plugin, pluginDir, judge) {
+  let agentsDir = join28(cwd, ".agents"), pluginsDir = join28(agentsDir, "plugins"), hadAgents = existsSync19(agentsDir), hadPlugins = existsSync19(pluginsDir), hookDir = join28(pluginsDir, "paprika-loop-hooks"), stagedPlugin = join28(pluginsDir, "paprika3d");
+  mkdirSync16(hookDir, { recursive: !0 });
+  let addedPlugin = !1;
+  if (plugin && pluginDir && !existsSync19(stagedPlugin))
+    stageAgyPlugin(pluginDir, stagedPlugin), addedPlugin = !0;
+  let preToolUse = [{ matcher: "call_mcp_tool", hooks: [{ type: "command", command: `node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8"));const t=d?.toolCall?.args?.ToolName;console.log(JSON.stringify(t==="publish"?{decision:"deny",reason:"unattended loop sessions never publish"}:{decision:"allow"}))'`, timeout: 5 }] }];
+  if (judge)
+    preToolUse.push({ matcher: AGY_JUDGE_BLOCK, hooks: [{ type: "command", command: `printf '{"decision":"deny","reason":"judge sessions are read-only"}'`, timeout: 5 }] });
+  return writeFileSync16(join28(hookDir, "plugin.json"), JSON.stringify({ name: "paprika-loop-hooks", version: "0.0.1" }, null, 2) + `
+`), writeFileSync16(join28(hookDir, "hooks.json"), JSON.stringify({
+    "paprika-loop": {
+      PreInvocation: [{ type: "command", command: `test -f '${join28(cwd, "paprika-loop", ".revision")}' && exec ${HOOK2} || echo '{}'`, timeout: 5 }],
+      PreToolUse: preToolUse
+    }
+  }, null, 2) + `
+`), () => {
+    if (rmSync10(hookDir, { recursive: !0, force: !0 }), addedPlugin)
+      rmSync10(stagedPlugin, { recursive: !0, force: !0 });
+    if (!hadPlugins && existsSync19(pluginsDir) && !readdirSync9(pluginsDir).length)
+      rmSync10(pluginsDir, { recursive: !0, force: !0 });
+    if (!hadAgents && existsSync19(agentsDir) && !readdirSync9(agentsDir).length)
+      rmSync10(agentsDir, { recursive: !0, force: !0 });
+  };
+}
 function session(o, prompt, systemFile, turns, file3, judge, killAt, resume) {
-  let plugin = judge || o.builderPlugin !== !1, claude = !judge && o.builderClaude || o.claude, args = [
+  let plugin = judge || o.builderPlugin !== !1, cmd = !judge && o.builderClaude || o.claude, codex = o.agent === "codex", agy = o.agent === "agy", read2 = (f) => existsSync19(f) ? readFileSync25(f, "utf8") : "", web = !judge && webGranted(read2(join28(o.cwd, "paprika-loop", "PROMPT.md")), read2(join28(o.cwd, "LOOK.md"))), system = read2(systemFile), filled = fillPrompt(system, turns);
+  if (filled !== system)
+    systemFile = join28(o.cwd, "paprika-loop", `.system-${judge ? "judge" : "builder"}.md`), writeFileSync16(systemFile, filled);
+  let cleanup = agy ? stageAgySession(o.cwd, plugin, o.pluginDir, judge) : () => {}, agyPrompt = agy && !resume ? `${readFileSync25(systemFile, "utf8").trim()}
+
+${judge ? `You are a read-only judge: do not edit files, run shell commands, or call publish.
+
+` : `Do not call publish.
+
+`}${prompt}` : prompt, timeoutS = Math.max(30, Math.round((killAt - Date.now()) / 1000)), bundled = existsSync19(join28(ROOT, "src", "cli.js")), serverArgs = bundled ? [join28(ROOT, "src", "cli.js"), "serve"] : ["run", join28(ROOT, "src", "cli.ts"), "serve"], args = codex ? [
+    "exec",
+    ...resume ? ["resume"] : [],
+    "--json",
+    "--ignore-user-config",
+    "-c",
+    'approval_policy="never"',
+    ...web ? [] : ["-c", 'web_search="disabled"'],
+    "-c",
+    `sandbox_mode="${judge ? "read-only" : "workspace-write"}"`,
+    ...plugin ? [
+      "-c",
+      `mcp_servers.paprika={command="${bundled ? "node" : "bun"}",args=${JSON.stringify(serverArgs)},env_vars=["PAPRIKA3D_CHROME","PAPRIKA3D_FIREFOX","PAPRIKA3D_IMAGE_PROVIDER","PAPRIKA3D_IMAGE_KEY"],tool_timeout_sec=180,default_tools_approval_mode="approve",disabled_tools=["publish","send_feedback"]}`
+    ] : ["-c", "mcp_servers.paprika.enabled=false"],
+    ...o.model ? ["--model", o.model] : [],
+    ...resume ? [resume] : [],
+    `${filled}
+
+${prompt}
+
+This session ends at ${new Date(killAt).toISOString().slice(11, 19)} UTC. ${resume ? "Write the verdict immediately using the evidence you already collected." : judge ? "Prioritize checks needed to score the brief, and finish the verdict before the cutoff." : "Wrap up edits and write the handoff before the cutoff."} Pass the project's absolute path as cwd to paprika tools. Re-read paprika-loop/PROMPT.md before each new improvement or before scoring, since the user may edit it during this session. Do not publish or submit feedback.`
+  ] : agy ? [
+    "-p",
+    agyPrompt,
+    "--output-format",
+    "stream-json",
+    "--dangerously-skip-permissions",
+    "--print-timeout",
+    `${timeoutS}s`,
+    ...o.model ? ["--model", o.model] : [],
+    ...!plugin ? ["--settings", AGY_NO_PLUGIN] : [],
+    ...resume ? ["--resume", resume] : []
+  ] : [
     "-p",
     prompt,
     "--output-format",
@@ -66743,7 +67163,7 @@ function session(o, prompt, systemFile, turns, file3, judge, killAt, resume) {
     "--permission-mode",
     "acceptEdits",
     "--allowedTools",
-    ALLOWED,
+    web ? `${ALLOWED},WebSearch,WebFetch` : ALLOWED,
     "--append-system-prompt-file",
     systemFile,
     "--disallowedTools",
@@ -66754,12 +67174,57 @@ function session(o, prompt, systemFile, turns, file3, judge, killAt, resume) {
     ...plugin && o.pluginDir ? ["--plugin-dir", o.pluginDir] : [],
     ...resume ? ["--resume", resume] : []
   ], { CLAUDECODE, CLAUDE_CODE_ENTRYPOINT, ...env2 } = process.env;
+  if (turns > 40 && !env2.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE)
+    env2.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE = "30";
   return new Promise((resolve22) => {
-    let [bin, ...pre] = claude.split(" ").filter(Boolean), proc = spawn7(bin, [...pre, ...args], { cwd: o.cwd, env: env2, stdio: ["ignore", "pipe", "pipe"] }), out = createWriteStream3(file3), buf = "", text2 = "", scored = null, result = null, err = "", done = !1, exit, sessionId, line2 = (l) => {
+    let [bin, ...pre] = codex ? [o.codex ?? "codex"] : cmd.split(" ").filter(Boolean), proc = spawn7(bin, [...pre, ...args], { cwd: o.cwd, env: env2, stdio: ["ignore", "pipe", "pipe"] }), out = createWriteStream3(file3), buf = "", text2 = "", scored = null, result = null, err = "", done = !1, exit, sessionId, codexLimit = null, codexTurns = 0, codexTokens = 0, agyText = /* @__PURE__ */ new Map, agyResponses = /* @__PURE__ */ new Set, noteText = (t) => {
+      if (t)
+        text2 = t;
+      if (t && VERDICT_END.test(t.trimEnd().split(`
+`).at(-1)))
+        scored = t;
+    }, line2 = (l) => {
       let msg;
       try {
         msg = JSON.parse(l);
       } catch {
+        return;
+      }
+      if (codex) {
+        if (msg?.type === "thread.started")
+          sessionId = msg.thread_id;
+        if (msg?.type === "item.completed" && msg.item?.type === "agent_message")
+          msg = { type: "assistant", message: { content: [{ type: "text", text: msg.item.text }] } };
+        else if (msg?.type === "turn.completed")
+          codexLimit = null, codexTurns++, codexTokens += (msg.usage?.input_tokens ?? 0) + (msg.usage?.output_tokens ?? 0), msg = { type: "result", num_turns: codexTurns };
+        else if (msg?.type === "turn.failed" || msg?.type === "error") {
+          let message = msg.error?.message ?? msg.message ?? "";
+          if (/usage limit|rate limit|\b429\b/i.test(message))
+            codexLimit = message;
+          if (msg.type === "turn.failed")
+            msg = { type: "result", num_turns: codexTurns + 1, is_error: !0 };
+        }
+      } else if (agy || msg?.event) {
+        if (msg?.event === "init")
+          sessionId ??= msg.conversation_id;
+        if (msg?.event === "step_update" && msg.step_update?.step_type === "agent_response") {
+          let idx = Number(msg.step_update.step_index ?? 0);
+          if (typeof msg.step_update.text_delta === "string")
+            agyText.set(idx, (agyText.get(idx) ?? "") + msg.step_update.text_delta);
+          if (msg.step_update.state === "DONE") {
+            agyResponses.add(idx);
+            let t = (agyText.get(idx) ?? "").trim();
+            if (t)
+              noteText(t);
+            if (agyResponses.size > turns)
+              proc.kill("SIGTERM");
+          }
+        }
+        if (msg?.event === "result" && msg.result) {
+          if (result = msg.result, sessionId ??= msg.result.conversation_id, typeof msg.result.response === "string" && msg.result.response.trim())
+            noteText(msg.result.response);
+          exit ??= setTimeout(() => proc.kill("SIGTERM"), EXIT_MS);
+        }
         return;
       }
       if (msg?.type === "system" && msg.subtype === "init")
@@ -66767,19 +67232,15 @@ function session(o, prompt, systemFile, turns, file3, judge, killAt, resume) {
       if (msg?.type === "assistant" && !msg.parent_tool_use_id && !msg.error) {
         let t = (msg.message?.content ?? []).filter((b2) => b2.type === "text").map((b2) => b2.text).join(`
 `);
-        if (t)
-          text2 = t;
-        if (t && VERDICT_END.test(t.trimEnd().split(`
-`).at(-1)))
-          scored = t;
+        noteText(t);
       }
       if (msg?.type === "result")
         result = msg, exit ??= setTimeout(() => proc.kill("SIGTERM"), EXIT_MS);
     };
-    proc.stdout.on("data", (d) => {
+    proc.stdout.setEncoding("utf8").on("data", (chunk) => {
       if (done)
         return;
-      out.write(d), buf += d.toString();
+      out.write(chunk), buf += chunk;
       let parts = buf.split(`
 `);
       buf = parts.pop(), parts.forEach(line2);
@@ -66791,44 +67252,52 @@ function session(o, prompt, systemFile, turns, file3, judge, killAt, resume) {
         return;
       if (done = !0, clearTimeout(timer2), clearTimeout(exit), buf)
         line2(buf);
-      if (out.end(), !result && err.trim())
+      if (out.end(), cleanup(), (!result || codex && result.is_error) && err.trim())
         console.error(`paprika-loop: ${err.trim().split(`
 `).at(-1)}`);
+      if (agy) {
+        let errMsg = String(result?.error ?? (result?.status === "ERROR" ? result?.response : "") ?? ""), limit = result?.status === "ERROR" && /429|quota|rate.?limit|resource.?exhausted/i.test(errMsg) ? errMsg || "usage limit" : null;
+        resolve22({ ok: !!result, text: text2, scored, turns: agyResponses.size || result?.num_turns || 0, tokens: sumAgy(result?.usage), costUsd: 0, limit, sessionId });
+        return;
+      }
       resolve22({
-        ok: !!result,
+        ok: !!result && (!codex || !result.is_error),
         text: text2,
         scored,
         turns: result?.num_turns ?? 0,
-        tokens: sum(result?.modelUsage),
+        tokens: codex ? codexTokens : sum(result?.modelUsage),
         costUsd: result?.total_cost_usd ?? 0,
-        limit: result?.is_error && result.api_error_status === 429 ? String(result.result || "usage limit") : null,
+        limit: codex ? codexLimit : result?.is_error && result.api_error_status === 429 ? String(result.result || "usage limit") : null,
         sessionId
       });
     };
     proc.on("exit", () => {
       if (result)
         finish();
+    }), proc.on("error", (error) => {
+      err += error.message, finish();
     }), proc.on("close", finish);
   });
 }
 async function loop(opts) {
-  let o = {
-    builderTurns: 40,
+  let agent = resolveAgent(opts), o = {
+    builderTurns: 150,
     judgeTurns: 20,
-    minIterationMinutes: 5,
-    claude: "claude",
+    claude: agent === "agy" ? "agy" : "claude",
+    agent,
     idleStop: !1,
     builderPrompt: join28(ROOT, "skills", "paprika-loop", "builder.md"),
     judgePrompt: join28(ROOT, "skills", "paprika-loop", "judge.md"),
     pluginDir: ROOT.includes(`${sep7}plugins${sep7}cache${sep7}`) ? void 0 : ROOT,
     ...opts
-  }, dir = join28(o.cwd, "paprika-loop"), progress = join28(dir, "PROGRESS.md"), status = join28(dir, "loop.json"), promptFile = join28(dir, "PROMPT.md"), handoff = () => writeFileSync16(join28(dir, "LATEST.md"), latestOf(readFileSync25(progress, "utf8"))), brief = () => existsSync19(promptFile) ? readFileSync25(promptFile, "utf8") : "";
-  mkdirSync15(dir, { recursive: !0 });
+  }, minIteration = o.minIterationMinutes ?? (agent === "codex" ? 1 : o.builderTurns > 40 ? 15 : 5), dir = join28(o.cwd, "paprika-loop"), progress = join28(dir, "PROGRESS.md"), status = join28(dir, "loop.json"), promptFile = join28(dir, "PROMPT.md"), handoff = () => writeFileSync16(join28(dir, "LATEST.md"), latestOf(readFileSync25(progress, "utf8"))), brief = () => existsSync19(promptFile) ? readFileSync25(promptFile, "utf8") : "";
+  mkdirSync16(dir, { recursive: !0 });
   let ignore = join28(dir, ".gitignore"), ignored = existsSync19(ignore) ? readFileSync25(ignore, "utf8") : `*.jsonl
-`;
-  if (!/^\.revision\*$/m.test(ignored))
-    writeFileSync16(ignore, ignored.trimEnd() + `
-.revision*
+`, more = [".revision*", ".system-*"].filter((l) => !new RegExp(`^${l.replace(/[.*]/g, (c) => c === "*" ? "\\*" : "\\.")}$`, "m").test(ignored));
+  if (more.length)
+    writeFileSync16(ignore, `${ignored.trimEnd()}
+${more.join(`
+`)}
 `);
   let before = existsSync19(status) ? JSON.parse(readFileSync25(status, "utf8")) : {}, previous2 = existsSync19(promptFile) ? readFileSync25(promptFile, "utf8") : null;
   if (previous2?.trim() !== o.prompt.trim())
@@ -66854,13 +67323,22 @@ ${changes}
 `), written = now;
   }).unref(), spawnSync4("git", ["rev-parse", "--is-inside-work-tree"], { cwd: o.cwd, stdio: "ignore" }).status !== 0)
     git(o.cwd, "init", "-q");
-  let start = Date.now(), deadline = start + o.minutes * 60000, iterations = before.iterations ?? [], earlier = iterations.length, best = before.best ?? null, stale = 0, crashes = 0, stopped = "", briefFrom = 0;
+  let start = Date.now(), deadline = start + o.minutes * 60000, codexJudgeReserve = 90000, sessionDeadline = (judge) => {
+    if (o.agent !== "codex")
+      return deadline + GRACE_MS;
+    let now = Date.now(), remaining = deadline - now, judgeShare = remaining >= codexJudgeReserve + CODEX_MIN_BUILD_MS ? codexJudgeReserve : remaining * 0.4, budget = judge ? Math.min(300000, remaining) : Math.min(900000, remaining - judgeShare);
+    return now + budget;
+  }, iterations = before.iterations ?? [], earlier = iterations.length, best = before.best ?? null, stale = 0, crashes = 0, stopped = "", briefFrom = 0;
   if (best && spawnSync4("git", ["cat-file", "-e", `${best.commit}^{commit}`], { cwd: o.cwd }).status !== 0)
     best = null, spawnSync4("git", ["tag", "-d", "paprika-loop/best"], { cwd: o.cwd, stdio: "ignore" });
   let save = () => writeJson(status, { deadline: new Date(deadline).toISOString(), minutes: o.minutes, model: o.model ?? null, iterations, best, brief: lastPrompt });
   save();
-  for (let n = (iterations.at(-1)?.n ?? 0) + 1;(deadline - Date.now()) / 60000 >= o.minIterationMinutes; n++) {
-    let t0 = Date.now(), left = Math.round((deadline - t0) / 60000), head0 = spawnSync4("git", ["rev-parse", "-q", "--verify", "HEAD"], { cwd: o.cwd, encoding: "utf8" }).stdout.trim() || EMPTY_TREE(o.cwd), now = brief(), changes = diffLines(lastPrompt, now);
+  let firstN = (iterations.at(-1)?.n ?? 0) + 1;
+  for (let n = firstN;Date.now() < deadline && (n === firstN || (deadline - Date.now()) / 60000 >= minIteration); n++) {
+    let t0 = Date.now(), left = Math.round((deadline - t0) / 60000);
+    if (o.agent === "codex" && n !== firstN && deadline - t0 < codexJudgeReserve + CODEX_MIN_BUILD_MS)
+      break;
+    let head0 = spawnSync4("git", ["rev-parse", "-q", "--verify", "HEAD"], { cwd: o.cwd, encoding: "utf8" }).stdout.trim() || EMPTY_TREE(o.cwd), now = brief(), changes = diffLines(lastPrompt, now);
     if (lastPrompt = now, changes)
       writeFileSync16(progress, readFileSync25(progress, "utf8").trimEnd() + `
 
@@ -66873,7 +67351,7 @@ ${changes}
       briefFrom = iterations.length;
     let last32 = iterations.slice(briefFrom).filter((i) => i.score !== null).slice(-3), flat = last32.length === 3 && last32.every((i) => i.score === last32[0].score) ? ` The last three judges (iterations ${last32[0].n} to ${last32[2].n}) each scored ${last32[0].score}: what those sessions changed did not move the score.` : "";
     fresh();
-    let b2 = await session(o, BUILDER_PROMPT(n, left, iterations.length === 0, !!changes, flat), o.builderPrompt, o.builderTurns, join28(dir, `stream-${n}.jsonl`), !1, deadline + GRACE_MS);
+    let builderDeadline = sessionDeadline(!1), b2 = await session(o, BUILDER_PROMPT(n, left, iterations.length === 0, !!changes, flat, new Date(deadline).toISOString().slice(11, 16)), o.builderPrompt, o.builderTurns, join28(dir, `stream-${n}.jsonl`), !1, builderDeadline);
     if (b2.ok)
       crashes = 0;
     else if (++crashes > 1) {
@@ -66913,13 +67391,15 @@ ${b2.text.trim() || "(no reply)"}
     }
     if (changed) {
       stale = 0, fresh();
-      let judged = briefKey(brief()), j2 = await session(o, JUDGE_PROMPT(n), o.judgePrompt, o.judgeTurns, join28(dir, `judge-stream-${n}.jsonl`), !0, deadline + GRACE_MS);
-      if (j2.ok && !j2.limit && j2.sessionId && !j2.scored) {
+      let judged = briefKey(brief()), judgeStarted = Date.now(), judgeDeadline = sessionDeadline(!0), inspectionDeadline = o.agent === "codex" && judgeDeadline - judgeStarted >= 60000 ? judgeDeadline - CODEX_VERDICT_MS : judgeDeadline, j2 = await session(o, JUDGE_PROMPT(n), o.judgePrompt, o.judgeTurns, join28(dir, `judge-stream-${n}.jsonl`), !0, inspectionDeadline), codexCanFinish = o.agent === "codex" && Date.now() < judgeDeadline && (j2.ok || Date.now() >= inspectionDeadline);
+      if ((o.agent === "codex" ? codexCanFinish : j2.ok) && !j2.limit && j2.sessionId && !j2.scored) {
         fresh();
-        let more = await session(o, VERDICT_PROMPT, o.judgePrompt, 2, join28(dir, `judge-stream-${n}-verdict.jsonl`), !0, deadline + GRACE_MS, j2.sessionId), keep = !more.scored && SCORE_LINE.test(j2.text) ? { text: j2.text } : {};
-        if (more.text.trim())
-          j2 = { ...more, ok: !0, turns: j2.turns + more.turns, ...more.ok ? {} : { tokens: j2.tokens, costUsd: j2.costUsd }, ...keep };
+        let more2 = await session(o, VERDICT_PROMPT, o.judgePrompt, 2, join28(dir, `judge-stream-${n}-verdict.jsonl`), !0, o.agent === "codex" ? judgeDeadline : sessionDeadline(!0), j2.sessionId), keep = !more2.scored && SCORE_LINE.test(j2.text) ? { text: j2.text } : {};
+        if (more2.text.trim())
+          j2 = { ...more2, ok: !0, turns: j2.turns + more2.turns, ...more2.ok ? {} : { tokens: j2.tokens, costUsd: j2.costUsd }, ...more2.ok && o.agent === "codex" ? { tokens: j2.tokens + more2.tokens } : {}, ...keep };
       }
+      if (o.agent === "codex")
+        codexJudgeReserve = Math.min(300000, Math.max(60000, Date.now() - judgeStarted + CODEX_VERDICT_MS));
       if (j2.limit) {
         stopped = j2.limit, it.minutes = Math.round((Date.now() - t0) / 6000) / 10, save();
         break;
@@ -66942,7 +67422,7 @@ ${verdict2 || "(no reply)"}
   let run3 = iterations.slice(earlier), cost = run3.reduce((s, i) => s + i.costUsd, 0), latest = iterations.findLast((i) => i.commit)?.commit, text2 = [
     "# paprika-loop report",
     "",
-    `${run3.length} iteration${run3.length === 1 ? "" : "s"} in ${Math.round((Date.now() - start) / 60000)} minutes, $${cost.toFixed(2)}.`,
+    `${run3.length} iteration${run3.length === 1 ? "" : "s"} in ${Math.round((Date.now() - start) / 60000)} minutes${o.agent === "codex" ? "." : `, $${cost.toFixed(2)}.`}`,
     "",
     "| n | min | turns | tokens | commit | score |",
     "|---|---|---|---|---|---|",
@@ -66958,9 +67438,9 @@ ${verdict2 || "(no reply)"}
   return writeFileSync16(join28(dir, "REPORT.md"), text2 + `
 `), { iterations, best, text: text2 };
 }
-var PLUGIN_TOOL = "mcp__plugin_paprika3d_paprika__", ALLOWED, NO_PUBLISH, JUDGE_DISALLOWED, NO_PLUGIN, GRACE_MS = 300000, EXIT_MS = 1e4, ROOT, HOOK2, SETTINGS = (plugin) => JSON.stringify({ ...plugin ? {} : NO_PLUGIN, hooks: { PostToolUse: [{ hooks: [{ type: "command", command: `test -f "\${CLAUDE_PROJECT_DIR:-.}/paprika-loop/.revision" && exec ${HOOK2} || true`, timeout: 5 }] }] } }), BUILDER_PROMPT = (n, left, first2, changed, flat = "") => `This is session ${n} of a loop that builds the request in paprika-loop/PROMPT.md; about ${left} minutes of the loop are left, and this session does as many of the improvements as fit in it. First read paprika-loop/LATEST.md (the last builder's section and the last judge's verdict; PROGRESS.md holds every session's, for history) and run \`git log --oneline -5\`. ${first2 ? "Nothing is built yet: write the page whole and as impressive as you can make it from the request, risks welcome, then run and polish it with the tools." : `The latest "Judge" section's Next list is the judge's three next improvements; the tools show what each change did.`}${changed ? " paprika-loop/PROMPT.md changed since the last session: LATEST.md shows the changed lines, and the Judge's Next list was written before them." : ""}${flat} Then append a section \`## Iteration ${n}\` to paprika-loop/PROGRESS.md with four short parts: Did, Saw (the look's numbers and fault lines), Next, Open. Write it while you still have room, then stop: no summary.`, JUDGE_PROMPT = (n) => `You judge session ${n} of a loop that builds the request in paprika-loop/PROMPT.md. Read it and paprika-loop/LATEST.md (PROGRESS.md holds every session's section), open the page with the \`open\` tool and judge it as your instructions say. Reply with a section the next builder will read: the scores from 1 to 10, one line each with the evidence in the page's own object names; then "Next:" and the three improvements your instructions ask for, concrete enough to start on (each checked against the last Iteration's Did and Open: what was done there is not asked again, and what its Open records as found nothing or impossible needs a different way); then, on its own last line, \`SCORE: n\` with the mean to one decimal.`, VERDICT_PROMPT = "Your turns are up. Write the verdict now from what you saw: the score lines, Next, and `SCORE: n` on the last line.", SCORE_LINE, VERDICT_END, EMPTY_TREE = (cwd) => spawnSync4("git", ["hash-object", "-t", "tree", "--stdin"], { cwd, input: "", encoding: "utf8" }).stdout.trim(), lines2 = (s) => s.split(`
+var PLUGIN_TOOL = "mcp__plugin_paprika3d_paprika__", ALLOWED, NO_PUBLISH, JUDGE_DISALLOWED, AGY_JUDGE_BLOCK = "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|sed_file|notebook_edit|run_command", NO_PLUGIN, AGY_NO_PLUGIN, GRACE_MS = 300000, EXIT_MS = 1e4, CODEX_VERDICT_MS = 20000, CODEX_MIN_BUILD_MS = 30000, ROOT, HOOK2, SETTINGS = (plugin) => JSON.stringify({ ...plugin ? {} : NO_PLUGIN, hooks: { PostToolUse: [{ hooks: [{ type: "command", command: `test -f "\${CLAUDE_PROJECT_DIR:-.}/paprika-loop/.revision" && exec ${HOOK2} || true`, timeout: 5 }] }] } }), BUILDER_PROMPT = (n, left, first2, changed, flat = "", ends = "") => `This is session ${n} of a loop that builds the request in paprika-loop/PROMPT.md; about ${left} minutes of the loop are left${ends ? ` (it ends at ${ends} UTC)` : ""}, and this session does as many of the improvements as fit in it. First read paprika-loop/LATEST.md (the last builder's section and the last judge's verdict; PROGRESS.md holds every session's, for history) and run \`git log --oneline -5\`. ${first2 ? "Nothing is built yet: write the page whole and as impressive as you can make it from the request, risks welcome, then run and polish it with the tools." : `The latest "Judge" section's Next list is the judge's three next improvements; the tools show what each change did.`}${changed ? " paprika-loop/PROMPT.md changed since the last session: LATEST.md shows the changed lines, and the Judge's Next list was written before them." : ""}${flat} Then append a section \`## Iteration ${n}\` to paprika-loop/PROGRESS.md with four short parts: Did, Saw (the look's numbers and fault lines), Next, Open. Write it while you still have room, then stop: no summary.`, JUDGE_PROMPT = (n) => `You judge session ${n} of a loop that builds the request in paprika-loop/PROMPT.md. Read it and paprika-loop/LATEST.md (PROGRESS.md holds every session's section), open the page with the \`open\` tool and judge it as your instructions say. Reply with a section the next builder will read: the scores from 1 to 10, one line each with the evidence in the page's own object names; then "Next:" and the three improvements your instructions ask for, concrete enough to start on (each checked against the last Iteration's Did and Open: what was done there is not asked again, and what its Open records as found nothing or impossible needs a different way); then, on its own last line, \`SCORE: n\` with the mean to one decimal.`, VERDICT_PROMPT = "Your turns are up. Write the verdict now from what you saw: the score lines, Next, and `SCORE: n` on the last line.", SCORE_LINE, VERDICT_END, EMPTY_TREE = (cwd) => spawnSync4("git", ["hash-object", "-t", "tree", "--stdin"], { cwd, input: "", encoding: "utf8" }).stdout.trim(), lines2 = (s) => s.split(`
 `).map((l) => l.trimEnd()).filter(Boolean), briefKey = (s) => createHash8("sha1").update(lines2(s).join(`
-`)).digest("hex").slice(0, 12), sum = (usage2 = {}) => Object.values(usage2).reduce((n, u) => n + (u.inputTokens ?? 0) + (u.outputTokens ?? 0) + (u.cacheReadInputTokens ?? 0) + (u.cacheCreationInputTokens ?? 0), 0), git = (cwd, ...args) => {
+`)).digest("hex").slice(0, 12), sum = (usage2 = {}) => Object.values(usage2).reduce((n, u) => n + (u.inputTokens ?? 0) + (u.outputTokens ?? 0) + (u.cacheReadInputTokens ?? 0) + (u.cacheCreationInputTokens ?? 0), 0), sumAgy = (u) => !u ? 0 : (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.thinking_tokens ?? 0) + (u.cache_read_tokens ?? 0), git = (cwd, ...args) => {
   let r = spawnSync4("git", args, { cwd, encoding: "utf8" });
   if (r.status !== 0)
     throw Error(`git ${args[0]}: ${r.stderr.trim()}`);
@@ -66970,7 +67450,8 @@ var PLUGIN_TOOL = "mcp__plugin_paprika3d_paprika__", ALLOWED, NO_PUBLISH, JUDGE_
 `), renameSync3(`${file3}.tmp`, file3);
 };
 var init_loop = __esm(() => {
-  ALLOWED = `Bash,Edit,Write,Read,Glob,Grep,${PLUGIN_TOOL}*`, NO_PUBLISH = `${PLUGIN_TOOL}publish`, JUDGE_DISALLOWED = `Edit,Write,NotebookEdit,Bash,${NO_PUBLISH}`, NO_PLUGIN = { enabledPlugins: { "paprika3d@paprika3d": !1, "paprika3d@paprika3d-dev": !1 } }, ROOT = join28(import.meta.dirname, ".."), HOOK2 = existsSync19(join28(ROOT, "hooks", "revision.js")) ? `node '${join28(ROOT, "hooks", "revision.js")}'` : `bun run '${join28(ROOT, "hooks", "revision.ts")}'`, SCORE_LINE = /^[\s*_`]*SCORE:\**\s*(\d+(?:\.\d+)?)/m, VERDICT_END = /^[\s*_`]*SCORE:\**\s*\d+(?:\.\d+)?(?:\s*\/\s*10)?[\s*_`.]*$/;
+  ALLOWED = `Bash,Edit,Write,Read,Glob,Grep,${PLUGIN_TOOL}*`, NO_PUBLISH = `${PLUGIN_TOOL}publish`, JUDGE_DISALLOWED = `Edit,Write,NotebookEdit,Bash,${NO_PUBLISH}`, NO_PLUGIN = { enabledPlugins: { "paprika3d@paprika3d": !1, "paprika3d@paprika3d-dev": !1 } }, AGY_NO_PLUGIN = JSON.stringify({ plugins: { paprika3d: { enabled: !1 } } });
+  ROOT = join28(import.meta.dirname, ".."), HOOK2 = existsSync19(join28(ROOT, "hooks", "revision.js")) ? `node '${join28(ROOT, "hooks", "revision.js")}'` : `bun run '${join28(ROOT, "hooks", "revision.ts")}'`, SCORE_LINE = /^[\s*_`]*SCORE:\**\s*(\d+(?:\.\d+)?)/m, VERDICT_END = /^[\s*_`]*SCORE:\**\s*\d+(?:\.\d+)?(?:\s*\/\s*10)?[\s*_`.]*$/;
 });
 
 import { existsSync as existsSync20, readFileSync as readFileSync26 } from "fs";
@@ -67101,7 +67582,7 @@ function selfInstall() {
     run3([process.execPath, "runtime/build.ts"]);
   if (!existsSync20(join29(root, "geo", "dist", "studio.js")))
     run3([process.execPath, "geo/build.ts"]);
-  if (!existsSync20(join29(root, "fx", "dist", "fx.js")))
+  if (["fx.js", "fx.d.ts", "navmesh.js"].some((f) => !existsSync20(join29(root, "fx", "dist", f))))
     run3([process.execPath, "fx/build.ts"]);
   if (!existsSync20(join29(root, "state", "dist", "physics-worker.js")))
     run3([process.execPath, "state/build.ts"]);
@@ -67119,20 +67600,21 @@ ${REPO ? `  contract-lint <files...>   check game contract files against the for
   bench --tasks a,b [--runs 1] [--models opus] [--conditions with,without,lean,feel,store] [--parallel 1] [--run-id ID] [--demand TEXT]
                              run the benchmark grid in /tmp/paprika3d-bench and write bench/out/results-<run-id>.md;
                              --demand adds TEXT to the plugin arms' prompt (with, lean, feel), for models that never pick the plugin up by themselves
-` : ""}  loop --minutes N (--prompt TEXT | --prompt-file PATH) [--cwd DIR] [--model ID] [--builder-turns 40] [--judge-turns 20]
+` : ""}  loop --minutes N (--prompt TEXT | --prompt-file PATH) [--cwd DIR] [--model ID] [--agent claude|agy|codex] [--builder-turns 150] [--judge-turns 20]
        [--builder-prompt FILE] [--judge-prompt FILE] [--idle-stop] [--builder-no-plugin] [--claude CMD] [--builder-claude CMD]
-                             build the request over N minutes in fresh claude -p sessions, one improvement each, judged and
+                             build the request over N minutes in fresh agent sessions, judged and
                              committed; the agents' notes land in paprika-loop/PROGRESS.md (the paprika-loop skill).
+                             --agent agy (auto-selected for gemini-* models) runs Antigravity CLI sessions instead of Claude Code.
                              The request is kept as paprika-loop/PROMPT.md: edited while the loop runs, the running session
-                             gets the changed lines at its next tool call and later sessions start from the new text.
+                             gets the changed lines at its next tool call, or rereads the brief between improvements in Codex.
+                             Codex sessions use the wall-clock budget in place of turn caps and Claude command overrides.
                              --builder-prompt and --judge-prompt replace skills/paprika-loop/builder.md and judge.md
                              (builder-scene.md and judge-scene.md rebuild the scene in the pictures in refs/); --idle-stop
                              stops after two sessions in a row that change nothing; by default the loop runs to its time
                              limit; --builder-no-plugin runs the builder without paprika3d (the judge keeps it), the no-plugin arm of an A/B; --claude runs each session through
                              a command ("bun bench/pool.ts claude --" for the bench account pool), and --builder-claude the builder's sessions
-                             alone (a sandboxed one, the judge outside it). With
-                             CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=30 in the environment a session compacts at 30% of its
-                             window, for --builder-turns above 40.
+                             alone (a sandboxed one, the judge outside it). A session over 40 turns compacts at 30%
+                             of its window (CLAUDE_AUTOCOMPACT_PCT_OVERRIDE, unless set).
 `, [cmd, ...args] = process.argv.slice(2), flag = (name) => args.includes(name), value = (name) => {
   let i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : void 0;
@@ -67202,6 +67684,11 @@ ${r2.drew}` : "") + footer);
     let file3 = value("--prompt-file"), prompt = value("--prompt") ?? (file3 ? readFileSync26(file3, "utf8") : void 0), minutes = Number(value("--minutes"));
     if (!prompt || !(minutes > 0))
       console.error(USAGE), process.exit(1);
+    let agent = value("--agent");
+    if (agent !== void 0 && agent !== "claude" && agent !== "agy" && agent !== "codex")
+      console.error(`paprika3d loop: --agent must be claude, agy or codex, not ${agent}`), process.exit(1);
+    if (agent === "codex" && ["--builder-turns", "--judge-turns", "--claude", "--builder-claude"].some((name) => flag(name)))
+      console.error("paprika3d loop: turn caps and Claude command overrides are unavailable with --agent codex"), process.exit(1);
     let { loop: loop2 } = await Promise.resolve().then(() => (init_loop(), exports_loop)), path14 = (name) => {
       let v2 = value(name);
       return v2 ? resolve22(v2) : void 0;
@@ -67210,7 +67697,8 @@ ${r2.drew}` : "") + footer);
       prompt,
       minutes,
       model: value("--model"),
-      builderTurns: Number(value("--builder-turns") ?? 40),
+      agent,
+      builderTurns: Number(value("--builder-turns") ?? 150),
       judgeTurns: Number(value("--judge-turns") ?? 20),
       builderPrompt: path14("--builder-prompt"),
       judgePrompt: path14("--judge-prompt"),

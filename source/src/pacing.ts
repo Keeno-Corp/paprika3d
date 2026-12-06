@@ -3,10 +3,11 @@
 // the movement stutters, though the frames are fast: a person saw it in a game `perf` called within budget (2026-11-01).
 // So the first play after an edit that holds a key is played again on a page of its own, which the agent's page never
 // sees, with its last frames stepped at 10 ms each. No real time and no GPU in it: the same game gives the same line.
-// The same page then takes frames of 0.1 s, for the Motion at 10 fps line: a position that runs away there (dev #437).
+// The same page then takes frames of 0.1 s, for the Motion at 10 fps line: a position that runs away there.
 import { rmSync } from "node:fs";
 import type { Browser } from "puppeteer-core";
 import { openGame, type Game } from "./browser.ts";
+import { probesReplay } from "./engines.ts";
 import { fingerprint } from "./fingerprint.ts";
 import { act, motionStart, statePos, type Step } from "./input.ts";
 
@@ -50,7 +51,7 @@ async function measure(seat: { probe?: Game }, game: Game, steps: Step[], first:
       let slow = null;
       try {
         await __clock.step(${FRAMES}, ${MS});
-        // then frames of 0.1 s, as a slow machine gives: an integrator stable at 1/60 s can blow up there (dev #437)
+        // then frames of 0.1 s, as a slow machine gives: an integrator stable at 1/60 s can blow up there
         const at = cameras.map(c => c.length), sAt = window.__harnessMotion ? ${FRAMES} : 0, t0 = Performance.prototype.now.call(performance);
         const off = p => p.slice(0, 3).some(x => !(Math.abs(x) < ${FAR}));
         for (let f = 1; f <= ${SLOW_FRAMES} && !slow && Performance.prototype.now.call(performance) - t0 < ${SLOW_REAL_MS}; f++) {
@@ -80,7 +81,7 @@ const tried = new WeakMap<Game, { print: string; tries: number }>();
 
 /** After a play that held a key, once per state of the project's sources: the Motion at 100 Hz line, or undefined. Chrome only. */
 export async function pacing(game: Game, steps: Step[] | undefined, chrome: () => Promise<Browser>, cwd: string): Promise<string | undefined> {
-  if (game.engine.name !== "chromium" || !Array.isArray(steps)) return;
+  if (!probesReplay(game.engine) || !Array.isArray(steps)) return;
   const first = steps.findIndex(holds);
   if (first < 0) return;
   const print = fingerprint(cwd), was = tried.get(game), tries = was?.print === print ? was.tries : 0;

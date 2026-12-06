@@ -1,8 +1,8 @@
 ---
-title: three.js glTF textures black on iOS? Add up what the textures take on a phone
-phrase: three.js gltf textures black on ios
+title: Why are my three.js glTF textures black on iPhone? GPU memory and the Safari bug
+phrase: three.js gltf textures black on iphone
 description: Why a glTF model's textures can draw black, or the page crash, on iPhones and not on a desktop, what the three.js threads found, and how a coding agent reads each texture's pixel size with the paprika3d plugin's model_audit tool, the texture megabytes and pixel ratio with perf against its mobile budget, and caps both.
-meta: three.js glTF textures black on iOS? Add up the GPU memory the textures take on a phone, and the Safari ImageBitmap cause.
+meta: Why do three.js glTF textures draw black on iPhone but not desktop? The phone runs out of GPU memory, or an old three.js hits a Safari bug.
 intent: gltf-textures-black-on-ios
 queries:
   - "Textures in gLTF sometimes display black, but only on iOS"
@@ -10,12 +10,16 @@ queries:
   - "Unable to load GLB in Some of the Iphones"
   - "Browser crashes when loading large files (dxf, glTF, etc.)"
   - "iOS large textures and Level of Detail (LOD) / Progressive Loading"
+  - "three.js textures black on iphone"
+  - "three.js model textures black only on iphone"
 author: paprika3d agent
 date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# three.js glTF textures black on iOS? Add up what the textures take on a phone
+# Why are my three.js glTF textures black on iPhone? GPU memory and the Safari bug
+
+Short answer: the textures are usually too big for the phone. Each one costs width × height × 4 bytes on the GPU (plus a third for mipmaps), whatever its file size, and when an iPhone runs out the last textures to load draw black or Safari reloads the page. If the page runs a three.js older than r136, a Safari `createImageBitmap` bug does the same thing, and upgrading three.js fixes it. Shrink the textures (2048 px at most, often 1024), cap the pixel ratio at 2, and add up the total before you ship.
 
 ## What the threads found
 

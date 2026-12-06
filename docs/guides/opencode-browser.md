@@ -18,7 +18,7 @@ OpenCode gets browser tools from MCP servers, and for a three.js game the one to
 
 ## Add paprika3d to OpenCode
 
-OpenCode's MCP documentation ([opencode.ai/docs/mcp-servers](https://opencode.ai/docs/mcp-servers/)) adds a local server with one command. It writes the server into the project's configuration; `--global` makes it available in every project:
+OpenCode's MCP documentation ([opencode.ai/docs/mcp-servers](https://opencode.ai/docs/mcp-servers/)) adds a local server with one command. It writes the server into the project's configuration; `--global` makes it available in every project. (OpenCode 1.19 writes it to `~/.config/opencode/opencode.json`, for every project, either way.)
 
 ```bash
 opencode mcp add paprika -- npx -y paprika3d serve

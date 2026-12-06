@@ -1,20 +1,20 @@
 {
  "slug": "birds",
- "generated": "2026-10-28",
- "catalog": "57732 rows",
+ "generated": "2026-11-30",
+ "catalog": "57676 rows",
  "stats": {
-  "library": 57732,
-  "matched": 569,
-  "usable": 534,
-  "ccby": 566,
+  "library": 57676,
+  "matched": 568,
+  "usable": 533,
+  "ccby": 565,
   "cc0": 3,
   "ai": 13,
   "animated": 65,
-  "rigged": 72,
+  "rigged": 71,
   "styles": [
    [
     "stylized",
-    219
+    218
    ],
    [
     "low-poly",

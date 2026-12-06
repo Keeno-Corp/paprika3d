@@ -1,12 +1,12 @@
 {
  "slug": "trees",
- "generated": "2026-10-28",
- "catalog": "57732 rows",
+ "generated": "2026-11-30",
+ "catalog": "57676 rows",
  "stats": {
-  "library": 57732,
-  "matched": 1617,
-  "usable": 1536,
-  "ccby": 1617,
+  "library": 57676,
+  "matched": 1616,
+  "usable": 1535,
+  "ccby": 1616,
   "cc0": 0,
   "ai": 7,
   "animated": 73,
@@ -18,7 +18,7 @@
    ],
    [
     "stylized",
-    478
+    477
    ],
    [
     "realistic",

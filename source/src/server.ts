@@ -12,15 +12,16 @@
 // an isError result the model reads, never a JSON-RPC error. Stdout carries protocol JSON only; logs go to stderr.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
-import { cpus, loadavg } from "node:os";
+import { cpus, loadavg, totalmem } from "node:os";
 import { createHash, randomBytes } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { MODELS } from "./library.ts";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { json } from "node:stream/consumers";
 import { drewOn, gpuLine, gpuSettled, launchChrome, NAV_LOST, openGame, printedLines, reapChromes, uniq, type Game } from "./browser.ts";
 import { clipText, REC_NAVIGATED, RECORD_MAX_S, VIDEO_MAX_S, videoText } from "./record.ts";
-import { BROWSERS, EngineUnsupported, SAID, notes, refuse, type BrowserWord } from "./engines.ts";
+import { BROWSERS, EngineUnsupported, engineSaid, inSharedChrome, notes, refuse, type BrowserWord } from "./engines.ts";
 import type { Browser } from "puppeteer-core";
 import { contractInstructions, drawnOn, elsewhereLine, leadState, loadContract, onPage, pageOf, predicates, saveContract, saveTest, VIEWPORT, VIEWPORTS } from "./contract.ts";
 import { check, realize, type CheckResult, type Paused } from "./check.ts";
@@ -37,10 +38,10 @@ import { optimize } from "./optimize.ts";
 import { assetsText, CONVERT, shrink, shrinkFix, shrinkText } from "./glb.ts";
 import { USD } from "./usd.ts";
 import { pictureFile, reference, viewpoint } from "./reference.ts";
-import { modelLook, modelRun } from "./model.ts";
+import { modelLook, modelRun, script } from "./model.ts";
 import { unityExport } from "./unity.ts";
 import { assetsOver } from "./assets.ts";
-import { fingerprint, fingerprints } from "./fingerprint.ts";
+import { contentHashes, fingerprint, fingerprints } from "./fingerprint.ts";
 import { staleThree } from "./lint.ts";
 import { pacing } from "./pacing.ts";
 import { response } from "./response.ts";
@@ -71,7 +72,7 @@ export function sharedProbeChrome(launch: () => Promise<Browser>): () => Promise
 }
 
 /** `open`'s and `perf`'s warning for a page slow to reach its first frame, or "". The judges' software-WebGL gate
-    fails a page with no frame in 60 s and a player sees the first seconds, so 15 s was too late a line (full-1 findings N4). */
+    fails a page with no frame in 60 s and a player sees the first seconds, so 15 s was too late a line (AA-3D). */
 export function slowStart(ms: number, software = false): string {
   const secs = (ms / 1000).toFixed(1), fix = "Draw a plain first frame and add the effects after it (scan materials, a noise sky, shadows, foliage(), water(), GPU simulation, post()), each in its own small renderer.compileAsync(effect, camera, scene) batch; move heavy geometry and canvas textures off the first frame too (optimize.md, Load time).";
   if (ms > 10_000) return `Slow start: the page took ${secs} s to load and set up before its first frame; a judge on software WebGL may see nothing for a minute. ${fix}`;
@@ -91,7 +92,7 @@ const fail = (body: string): Result => ({ ...text(body), isError: true });
 const log = (s: string) => console.error(`paprika3d: ${s}`);
 
 /** The picture in the reply, as a JPEG at most 1,024 pixels wide, so the agent sees it in the same turn: a path alone cost a
-    Read call per look, 27 to 50 model calls (11-20% of the turn cap) in each plugin cell of AA-3D full-1. 1,024 rather than
+    Read call per look, 27 to 50 model calls (11-20% of the turn cap) in each plugin cell of AA-3D. 1,024 rather than
     1,280: about 850 tokens a picture instead of 1,330, with Sonnet's defect recall not lower (vision-detect t5-vision-1). */
 /** A `camera` argument: `{ position, lookAt }` as given, or a camera by name (look.ts namedCam). */
 function namedOr(cwd: string, c: unknown): { position: number[]; lookAt?: number[] } { return typeof c === "string" ? namedCam(cwd, c) : c as { position: number[]; lookAt?: number[] }; }
@@ -116,7 +117,7 @@ const LEAN = process.env.PAPRIKA3D_LOOP === "lean";
 // the short reply, off by default until the reply-trim plan's A/B decides (shortText in look.ts)
 const SHORT = process.env.PAPRIKA3D_REPLY === "short";
 const short = (tool: "look" | "interact", t: string) => SHORT ? shortText(tool, t) : t;
-// the game contract runs only in the bench's contract arm until a benchmark shows it helps (docs/decisions-2026-10-16.md)
+// the game contract runs only in the bench's contract arm until a benchmark shows it helps
 const CONTRACT = process.env.PAPRIKA3D_LOOP === "contract";
 const CWD = { type: "string", description: "The game project's folder." };
 // `interact` `record: "video"` (footage for a person) is in the dev build and the repo, never in stable
@@ -127,7 +128,7 @@ const NETWORK = { type: ["string", "object"], description: "Also time a first vi
 const TOOLS = [
   { name: "contract", description: "For a game with exact rules (scoring, collisions, matching, turn order, stated numbers) or when the user asks for a locked spec or tests, call it before writing game code: it turns the user's prompt into a game contract (keypoints the game must pass). It writes a brief for a fresh subagent that has seen no game code and tells you how to start it; that subagent drafts and issues the contract and replies with the keypoints. Never edit game-contract.json by hand.",
     inputSchema: { type: "object", properties: { prompt: { type: "string", description: "The user's prompt, verbatim." }, cwd: CWD }, required: ["prompt", "cwd"] } },
-  { name: "open", description: "Opens a three.js, React Three Fiber or WebGL page (a game, viewer, configurator, simulation or shader demo) in headless Chrome (or the `browser` given) on a paused, seeded clock, closing any page already open under the same `game` name, and lists the asset files (models, textures, sounds) it fetched and any fetch that failed, what a dev-server `command` printed as an error or warning, a canvas with no height, and the page's text outside the canvas. Open once: after an edit, the next `interact`, `look`, `observe`, `eval` or `feel` reloads the page by itself. Use it when such a page has been written or changed. Give a file or folder to serve (`url`, relative to cwd), an http URL, or a dev-server `command` run in cwd. It writes geo.js and fx.js into a served folder, never over a newer copy. Up to 4 games can be open at once, each under its own `game` name: a subagent opens its own (`game: \"tester\"`) and passes that name to every call.",
+  { name: "open", description: "Opens a three.js, React Three Fiber or WebGL page (a game, viewer, configurator, simulation or shader demo) in headless Chrome (or the `browser` given) on a paused, seeded clock, closing any page already open under the same `game` name, and lists the asset files (models, textures, sounds) it fetched and any fetch that failed, what a dev-server `command` printed as an error or warning, a canvas with no height, and the page's text outside the canvas. Open once: after an edit, the next `interact`, `look`, `observe`, `eval` or `feel` reloads the page by itself. Use it once such a page has been written, or to check one that already exists. Give a file or folder to serve (`url`, relative to cwd), an http URL, or a dev-server `command` run in cwd. It writes geo.js and fx.js into a served folder, never over a newer copy. Up to 4 games can be open at once, each under its own `game` name: a subagent opens its own (`game: \"tester\"`) and passes that name to every call.",
     inputSchema: { type: "object", properties: { url: { type: "string", description: "A file or folder to serve (relative to cwd), an http URL, or, with `command`, the path and query to open on the server it starts (its origin is the one the command prints)." },
       command: { type: "string", description: "A dev-server command run in cwd, as `npx vite --port 0`; the first localhost URL it prints is the page. Closing or reopening this game stops it; an `open` with a url on its origin restarts it on that url." }, cwd: CWD, window: { type: "boolean", description: "Show the browser's window." },
       browser: { type: "string", enum: Object.keys(BROWSERS), description: "The browser engine the page runs in, chrome by default. firefox is Firefox. Every tool works in each; network (here and in `perf`), `perf`'s throttle and its main-thread time are chrome only." },
@@ -140,11 +141,11 @@ const TOOLS = [
     _meta: { "anthropic/alwaysLoad": true } },
   { name: "observe", description: "Reads the open page's state as JSON (window.__game.observe(), or its named three.js objects), renderer counts, new console errors and what changed since the last observe.",
     inputSchema: { type: "object", properties: {} } },
-  { name: "eval", description: "Runs JavaScript in the open page and returns what it returns, as JSON, then up to 5 lines it logged (console.log, warn, info) and up to 5 console errors. In scope: scene, camera, renderer, find(name), stats(target) (vertices, triangles, bounds, closed, volume, genus per mesh), realNow(), window, and THREE on a page that loads three through an import map. performance.now, Date and timers run on the harness's paused clock (code that awaits a timer or frame steps it until done), so to time code here use realNow() (real milliseconds), and end GPU work before reading it (a 1-pixel gl.readPixels; on WebGPU, await renderer.backend.device.queue.onSubmittedWorkDone()). Use it to inspect the scene, try a change before writing it into the source, measure an imported model, or check procedural geometry with stats after each step; changes vanish on reload. A thrown error names where it threw: a line of this code or of the page's own files. Code that keeps the page busy for 30 s (longer on a busy host) is stopped and the page kept: split long work across calls, or await a 0 ms timer every few hundred iterations.",
+  { name: "eval", description: "Runs JavaScript in the open page and returns what it returns, as JSON, then up to 5 lines it logged (console.log, warn, info) and up to 5 console errors. In scope: scene, camera, renderer, find(name), stats(target) (vertices, triangles, bounds, closed, volume, genus per mesh), realNow(), window, and THREE, the page's own three. import() of a file, `three` or `three/addons/…` gets the copy the page runs (after a Vite hot update, the one with ?t=). performance.now, Date and timers run on the harness's paused clock (code that awaits a timer or frame steps it until done), so to time code here use realNow() (real milliseconds), and end GPU work before reading it (a 1-pixel gl.readPixels; on WebGPU, await renderer.backend.device.queue.onSubmittedWorkDone()). Use it to inspect the scene, try a change before writing it into the source, measure an imported model, or check procedural geometry with stats after each step; changes vanish on reload. A thrown error names where it threw: a line of this code or of the page's own files. Code that keeps the page busy for 30 s (longer on a busy host) is stopped and the page kept: split long work across calls, or await a 0 ms timer every few hundred iterations.",
     inputSchema: { type: "object", properties: { code: { type: "string", description: "The body of an async function; return the value to see." },
-      save: { type: "string", description: "Write what the code returns (an ArrayBuffer, typed array, Blob, canvas or data URL) to this path under cwd, e.g. assets/baked.glb or data/mask.png, and reply with its size instead of the bytes: baked geometry, a painted canvas, measured tables." } }, required: ["code"] } },
-  { name: "interact", description: "Plays `steps` on the open page frame by frame and returns what changed in the state (the whole state when nothing did), the console lines and errors the steps raised, a Motion line when the subject turned or stopped under a held key or would stutter on a 100 Hz screen, and a Sound line on a page that makes sound. Each mouse and touch step names the object under it and its distance. `expect` adds one ✓ or ✗ line per path; `save` keeps the play as a check `test` reruns, only when every entry holds. A malformed step fails the call before anything plays; a failing `expect` entry is reported, not raised. Use `feel` to measure how an event reacts on screen, `observe` to read the state without playing, and `eval` to set it with code. Options in full: the skill's references/tools.md.",
-    inputSchema: { type: "object", properties: { steps: { type: "array", items: { type: "object" }, description: "Steps, in order: { key, frames? } (held, then released); { key, down: true|false } (held across steps); { mouse: click|dblclick|down|up|move, x, y, button?: \"left\"|\"right\"|\"middle\" } (left by default); { mouse: move, relative: [dx, dy] } (pointer lock); { wheel: deltaY, x?, y? }; { resize: [w, h] }; { scroll: px | { progress: 0..1 } | { to: \"#id\" } }; { touch: start|move|end|tap, x, y }; { wait: frames, draw? }; { action, ...args } (window.__game.act); { state: {...} } (window.__game.setState, then one frame); { until: {...}, max? } (until the state holds, values as `expect`'s; `max` 600 frames by default); { clock: { timescale?, paused? } } (paused: false plays in real time; the clock reads 60 s at frame 0 on purpose). Each step advances `frames` (default 1) and draws only its last (draw: true draws each); `frames: 0` sends it on the same frame as the next." }, look: { type: "boolean", description: "Also return `look`'s picture after the steps." },
+      save: { type: "string", description: "Write what the code returns (an ArrayBuffer, typed array, Blob, canvas or data URL; for .json, .txt, .md or .csv also text or any JSON value) to this path under cwd, e.g. assets/baked.glb or data/mask.png, and reply with its size instead of the bytes: baked geometry, a painted canvas, measured tables." } }, required: ["code"] } },
+  { name: "interact", description: "Plays `steps` on the open page frame by frame and returns what changed in the state (the whole state when nothing did), the console lines and errors the steps raised, a Motion line when the subject turned or stopped under a held key or would stutter on a 100 Hz screen, and a Sound line on a page that makes sound. Each mouse and touch step names the object under it and its distance. `expect` adds one ✓ or ✗ line per path; `save` keeps the play as a check `test` reruns, only when every entry holds. A malformed step fails the call before anything plays; a failing `expect` entry is reported, not raised. Use `feel` to measure how an event reacts on screen, `observe` to read the state without playing, and `eval` to set it with code. Options in full: the threejs-game skill's references/tools.md (paprika3d://skills/threejs-game/references/tools.md).",
+    inputSchema: { type: "object", properties: { steps: { type: "array", items: { type: "object" }, description: "Steps, in order: { key, frames? } (held, then released); { key, down: true|false } (held across steps); { mouse: click|dblclick|down|up|move, x, y, button?: \"left\"|\"right\"|\"middle\" } (left by default); { mouse: move, relative: [dx, dy] } (pointer lock); { wheel: deltaY, x?, y? }; { resize: [w, h] }; { scroll: px | { progress: 0..1 } | { to: \"#id\" } }; { touch: start|move|end|tap, x, y }; { wait: frames, draw? }; { action, ...args } (window.__game.act); { state: {...} } (window.__game.setState, then one frame); { until: {...}, max? } (until the state holds, values as `expect`'s; `max` 600 frames by default); { clock: { timescale?, paused? } } (paused: false plays in real time; the clock reads 60 s at frame 0 on purpose). Each step advances `frames` (default 1) and draws only its last (draw: true draws each); `frames: 0` sends it on the same frame as the next." }, look: { type: "boolean", description: "Also return `look`'s picture after the steps." }, file: { type: "string", description: "A .png path under cwd to copy `look`'s picture to as well (for a critic or a person), e.g. paprika3d/shots/menu.png; `save` names a baseline instead." },
       record: VIDEO ? { anyOf: [{ type: "boolean" }, { type: "string", enum: ["video"] }], description: `${RECORD} "video": a 60 fps MP4 for a person, on the paused clock, ${VIDEO_MAX_S} s of game time at most, no sound.` } : { type: "boolean", description: RECORD },
       ...VIDEO && { fps: { type: "number", enum: [30, 60], description: 'With record: "video": 60 (the default) films every frame, 30 every other one.' },
         size: { type: "number", description: 'With record: "video": the longest side at most, in px (the page\'s full size by default), as 1280 for a promo clip.' } },
@@ -153,7 +154,7 @@ const TOOLS = [
       save: { type: "string", description: "Save the steps and `expect` as a check of this name (letters, digits, - or _) in game-tests.json when every Expect entry holds; the call plays from a fresh reload, its leading state steps as setup." },
       hover: { type: "array", items: { type: "string" }, description: "After the steps, the mouse moves to each named object's centre; one diff per name after `frames`." },
       frames: { type: "number", description: "Frames to wait at each hovered object (default 1)." } } } },
-  { name: "look", description: "Screenshot of the open page in the reply, an ID image beside it (one colour per object, the path with -ids before .png), and a list of what is on screen and the named objects no look has seen, with size and place. It sends no input; sheet, scroll, viewports and compare reload the page for their pictures. One mode a call: cameras, viewports, scroll, sheet, opening, zoom, at, target, save or compare. It ends with the lines the skill's references/lighting.md explains, the `Lighting:` and `Surfaces:` setup faults among them. A post-processed page is pictured as of its last drawn frame, so state set since shows after a step. Use `observe` for the state as numbers, `reference` to read or match a picture the page should look like, and `interact` with `look: true` for the picture after input. Modes in full: references/tools.md.",
+  { name: "look", description: "Screenshot of the open page in the reply, an ID image beside it (one colour per object, the path with -ids before .png), and a list of what is on screen and the named objects no look has seen, with size and place. It sends no input; sheet, scroll, viewports and compare reload the page for their pictures. One mode a call: cameras, viewports, scroll, sheet, opening, zoom, at, target, save or compare. It ends with the lines the threejs-game skill's references/lighting.md (paprika3d://skills/threejs-game/references/lighting.md) explains, the `Lighting:` and `Surfaces:` setup faults among them. A post-processed page is pictured as of its last drawn frame, so state set since shows after a step. Use `observe` for the state as numbers, `reference` to read or match a picture the page should look like, and `interact` with `look: true` for the picture after input. Modes in full: the threejs-game skill's references/tools.md (paprika3d://skills/threejs-game/references/tools.md).",
     inputSchema: { type: "object", properties: { camera: { anyOf: [{ type: "string" }, { type: "object", properties: { position: { type: "array", items: { type: "number" } }, lookAt: { type: "array", items: { type: "number" } } }, required: ["position"] }], description: "This look's camera, { position, lookAt }, or a name: a refs/cameras.json picture's file name or a `cameras` label; for the plain look, zoom, at, save and compare." },
       cameras: { type: "array", maxItems: 9, description: "Up to 9 cameras ({ position, lookAt, label } or a name) in one grid, no reload; a label is kept as a `camera` name.", items: { anyOf: [{ type: "string" }, { type: "object", properties: { position: { type: "array", items: { type: "number" } }, lookAt: { type: "array", items: { type: "number" } }, label: { type: "string" } }, required: ["position"] }] } },
       target: { type: "string", description: "An object in the main scene, alone from front, right, top and three-quarter views." },
@@ -162,6 +163,7 @@ const TOOLS = [
       sample: { type: "array", maxItems: 32, items: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 }, description: "Points [x, y] in the live page's pixels (with zoom, inside its box): each one's colour, a 5 × 5 mean." },
       at: { type: "array", maxItems: 8, items: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 }, description: "Up to 8 points [x, y] in the live page's pixels: the objects drawn at each, nearest first, with distance; text only; from `camera` when given." },
       save: { type: "string", description: "Keep this look's picture as the baseline of this name (letters, digits, - or _)." },
+      file: { type: "string", description: "A .png path under cwd to copy the picture to as well (for a critic or a person), e.g. paprika3d/shots/menu.png; `save` names a baseline instead." },
       compare: { type: "string", description: "A saved baseline's name: the page at its frame (a reload), the share of pixels that differ and a diff picture." },
       sheet: { type: "array", maxItems: 9, description: "Up to 9 moments in one grid, each a fresh reload set with `state`, then `steps` (as `interact`) and `frames`.", items: { type: "object", properties: { label: { type: "string" }, state: { type: "object" }, steps: { type: "array", items: { type: "object" } }, frames: { type: "number" } } } },
       scroll: { type: "array", maxItems: 9, items: { type: "number", minimum: 0, maximum: 1 }, description: "Scroll stops (shares of the page's scroll range) in one grid, each a fresh reload." },
@@ -170,20 +172,21 @@ const TOOLS = [
     inputSchema: { type: "object", properties: { steps: { type: "array", items: { type: "object" }, description: "Steps as for `interact`: a { state } setup, then the inputs that cause the event." }, frames: { type: "number", description: "Frames to watch after the steps (default 45)." } }, required: ["steps"] } },
   { name: "check", description: "Runs the game contract against the open game, each keypoint on a fresh page. When the project has a game contract, it shows which keypoints a change broke or fixed.",
     inputSchema: { type: "object", properties: {} } },
-  { name: "perf", description: "Measures the open page's frame time (fps), draw calls, triangles and asset size against a budget (desktop by default): it is for a frame a reply reports over budget, or a user who asks about performance (stutter, low fps). To find what costs the frame, give `variants`: each is measured on a fresh page against the baseline, in this one call, with named objects hidden, a pixel ratio, code run with `renderer` and `scene` (shadows or antialias off, a material swapped), or a `query` the page loads with (\"noshadow&pr=0.5\", for switches the game reads at load); no reopening or reload code needed. Sampling waits until no element covers the canvas (a loading screen), up to 15 s of the page running, and the load line says what it waited for or sampled under. With `optimize: true` it instead tries the @paprika3d/three-runtime switches one at a time: `resolution` (lowers the pixel ratio while frames run over budget), `defaults` (pixel ratio capped at 2, shaders compiled up front, shadow maps redrawn only when a caster moves), `instancing` (still meshes that share a geometry and material drawn as one), `lod` (simpler versions of meshes over 10,000 triangles at a distance) and `dispose` (frees the GPU memory of removed objects). `instancing` and `lod` stay only when frames get faster, the others unless they slow frames. A switch is reverted if a saved test that passed without it fails with it, and `defaults`, `instancing` and `dispose` also if they change the picture; a kept `resolution` or `lod` that changes it comes with before and after pictures. What it keeps goes in the project's game-runtime.json, which the runtime reads at every load, so it lasts until that file changes; it ends with the final `test` of game-tests.json when the project has one. On a game without the runtime it changes nothing and says how to import it.",
+  { name: "perf", description: "Measures the open page's frame time (fps), draw calls, triangles and asset size against a budget (desktop by default): it is for a frame a reply reports over budget, or a user who asks about performance (stutter, low fps). To find what costs the frame, give `variants`: each is measured on a fresh page against the baseline, in this one call, with named objects hidden, a pixel ratio, code run with `renderer` and `scene` (shadows or antialias off, a material swapped), or a `query` the page loads with (\"noshadow&pr=0.5\", for switches the game reads at load); no reopening or reload code needed. Sampling waits until no element covers the canvas (a loading screen), up to 15 s of the page running, and the load line says what it waited for or sampled under. With `optimize: true` it instead tries the @paprika3d/three-runtime switches one at a time: `resolution` (lowers the pixel ratio while frames run over budget), `defaults` (pixel ratio capped at 2, shaders compiled up front, shadow maps redrawn only when a caster moves), `instancing` (still meshes that share a geometry and material drawn as one), `lod` (simpler versions of meshes over 10,000 triangles at a distance) and `dispose` (frees the GPU memory of removed objects). `instancing` and `lod` stay only when frames get faster or draw calls drop by 20%, the others unless they slow frames. A switch is reverted if a saved test that passed without it fails with it, and `defaults`, `instancing` and `dispose` also if they change the picture; a kept `resolution` or `lod` that changes it comes with before and after pictures. What it keeps goes in the project's game-runtime.json, which the runtime reads at every load, so it lasts until that file changes; it ends with the final `test` of game-tests.json when the project has one. On a game without the runtime it changes nothing and says how to import it.",
     inputSchema: { type: "object", properties: { budget: { type: ["string", "object"], description: "desktop, mobile, quest, site (a 3D website: first scene frame within 3 s on fast-4g unless `network` says otherwise, 1 MB of script, 4 MB of assets), or limits to override: { frameMs, assetMB, triangles, drawCalls, textureMax, pixelRatioMax, firstSceneFrameMs, scriptMB }." },
       variants: { type: "array", maxItems: 8, items: { type: "object", properties: { label: { type: "string" }, hide: { type: "array", items: { type: "string" }, description: "Object names to hide: any object's name, nested or not; a group's hides its children." }, pixelRatio: { type: "number" }, code: { type: "string" }, query: { type: "string" } } } },
       costs: { type: "boolean", description: "Also list the main scene's visible content by named group (an object goes by its nearest named ancestor, as `look` names it): triangles, those casting shadows, draw calls and texture MB, the 12 groups with the most triangles and the rest in one line. Counted, not timed, with no frustum culling; `variants` with `hide` times a group." },
       throttle: { type: "number", minimum: 1, maximum: 20, description: "Slow the page's JavaScript this many times, as on a weak laptop (4 is a typical one); GPU work is not slowed." },
       network: { ...NETWORK, description: NETWORK.description + " CPU `throttle` is separate." },
       optimize: { type: "boolean", description: "Try the runtime switches and keep those that help (above). Of the other fields it takes only `budget`." } } } },
-  { name: "model_audit", description: "Inspects 3D model files (.glb, .gltf, and USD: .usd, .usda, .usdc, .usdz): megabytes, triangles, materials, each texture's size and format, and whether it uses Draco, meshopt and KTX2, for one file or every one under a folder (`path`, relative to cwd; the whole project when left out), read from the file itself with no decoder, so Draco and meshopt files report too. Then a one-line verdict on what a website or a Shopify listing judges a model on, against `target`: `site` (the site budget: 4 MB of assets, 200,000 triangles, 2048 px textures by area) or `shopify` (a GLB of about 4 MB with textures at most 2048 px on a side). `shrink` rewrites one .glb or .gltf smaller, without its textures or with each capped at a size (WebP), decimated to about a triangle count (welded or not), or without nodes named in `drop`, and replies with before and after (a USD file is converted to GLB first); a failing file gets the shrink call that fixes it: save a look first (`look` `save`), shrink, point the page at the new file, then `look` `compare`.",
+  { name: "model_audit", description: "Inspects 3D model files (.glb, .gltf, and USD: .usd, .usda, .usdc, .usdz): megabytes, triangles, materials, each texture's size and format, and whether it uses Draco, meshopt and KTX2, for one file or every one under a folder (`path`, relative to cwd; the whole project when left out), read from the file itself with no decoder, so Draco and meshopt files report too. Then a one-line verdict on what a website or a Shopify listing judges a model on, against `target`: `site` (the site budget: 4 MB of assets, 200,000 triangles, 2048 px textures by area) or `shopify` (a GLB of about 4 MB with textures at most 2048 px on a side). `shrink` rewrites one .glb or .gltf smaller, without its textures or with each capped at a size (WebP), decimated to about a triangle count (welded or not), or without nodes named in `drop`, and replies with before and after (a USD file is not shrunk: convert it to GLB first); a failing file gets the shrink call that fixes it: save a look first (`look` `save`), shrink, point the page at the new file, then `look` `compare`.",
     inputSchema: { type: "object", properties: { cwd: CWD, path: { type: "string", description: "A .glb, .gltf or USD file, or a folder to report every one under, relative to cwd." },
       target: { type: "string", enum: ["site", "shopify"], description: "What to judge the files against (site by default)." },
       shrink: { type: "object", properties: { textures: { anyOf: [{ const: false }, { type: "number" }] }, triangles: { type: "number" }, drop: { type: "array", items: { type: "string" } }, out: { type: "string" } }, description: "Rewrite the file smaller: textures false drops them all (geometry only), a number caps each texture's longer side at that many pixels (WebP); triangles decimates the whole file to about that many (meshoptimizer, sloppy where the mesh's triangles share no vertex; lossy, so compare a look after); drop removes the nodes with those names and their children (a fence, a plinth); out is the new file (<name>-opt.glb by default). Replies with before and after." } }, required: ["cwd"] } },
   { name: "model_run", description: "Runs JavaScript against the modelling scene: a three.js scene this server keeps between calls, apart from any page, for building a model in code as in Blender, then saving it as a .glb the page loads. The code is an async function body with THREE, BufferGeometryUtils (mergeGeometries, mergeVertices), scene, geo (Manifold, started: geo.Manifold, geo.CrossSection, geo.toGeometry(manifold), geo.toManifold(geometry), geo.boolean(op, a, ...b)), scatter, find(name), stats(target) (vertices, triangles, bounds, closed, volume, genus per mesh), load(path) (a .glb, .obj or .fbx from the project, an asset_search pick included, added to the scene and returned), save(path, object = scene) (a GLB under cwd; replies with its size and the line that loads it) and clear() in scope, and returns what it returns, as JSON, with up to 5 lines it logged. What it adds to scene stays for the next call and is saved to paprika3d/model/scene.glb after each run that changed it, so a restart loads it back; variables (a Manifold) do not last between calls. Manifold works in metres with Z up and angles in degrees; three is Y up. Name every object you make: model_look lists them by name. Search `asset_search` first for a character, vehicle, building, plant or prop; build here what no search finds or the design makes by rule, saying why in `searched`.",
     inputSchema: { type: "object", properties: { cwd: CWD, code: { type: "string", description: "An async function body, e.g. `const { Manifold, toGeometry } = geo; const m = Manifold.cube([1, 1, 1], true).subtract(Manifold.sphere(0.65, 48)); const mesh = new THREE.Mesh(toGeometry(m), new THREE.MeshStandardMaterial({ color: 0xb08050 })); mesh.name = \"block\"; scene.add(mesh); return stats(mesh)`." },
-      searched: { type: "string", description: "Optional: why this is built in code (\"by design: terrain\"), logged for the critic." } }, required: ["cwd", "code"] } },
+      file: { type: "string", description: "In place of `code`: a .js file under cwd holding such a body, run as it is now (e.g. tools/build-tree.js)." },
+      searched: { type: "string", description: "Optional: why this is built in code (\"by design: terrain\"), logged for the critic." } }, required: ["cwd"] } },
   { name: "model_look", description: "Shows the modelling scene that `model_run` builds: one picture of it (or of `object`) from the front, right and top (orthographic, so sizes read true against the grid) and a three-quarter view, under a neutral studio light with a ground grid whose step it states, and one line per object: name, type, place, turn and scale, material (colour, roughness, metalness) and, for a mesh, triangles, size, whether it is closed, its volume and genus. With `object`, that object in full; with `cameras`, those views instead of the four.",
     inputSchema: { type: "object", properties: { cwd: CWD, object: { type: "string", description: "The name of an object in the modelling scene: frame the picture to it and list it in full." },
       cameras: { type: "array", maxItems: 9, description: "Up to 9 views in place of the four, each { label, position, lookAt } in the scene's metres (lookAt defaults to the middle of what is framed).", items: { type: "object", properties: { position: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 }, lookAt: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 }, label: { type: "string" } }, required: ["position", "label"] } },
@@ -193,8 +196,8 @@ const TOOLS = [
       name: { type: "string", description: "The Unity asset folder and scene name (describe().name, or the project folder's, by default)." } } } },
   { name: "invariants", description: "Runs built-in checks any game must pass, no contract needed: the window.__game convention, plain-JSON observe(), setState round-trip, inputs change the state, no console errors, and the same inputs give the same state twice. Call it once the game opens and after any change to the game's state handling.",
     inputSchema: { type: "object", properties: {} } },
-  { name: "test", description: "Reruns every check saved with `interact` `save` (game-tests.json) on the open page, each from a fresh reload at frame 0, one line each: `✓ pickup` or `✗ jump: player.y 1.4, expected ≥ 2`. Use it after an edit that could break earlier features.",
-    inputSchema: { type: "object", properties: {} } },
+  { name: "test", description: "Reruns every check saved with `interact` `save` (game-tests.json) on the open page, each from a fresh reload at frame 0, one line each: `✓ pickup` or `✗ jump: player.y 1.4, expected ≥ 2`, each sent as progress when it finishes; a cancel, or the call's limit near, stops it between checks with the ones that ran. Use it after an edit that could break earlier features.",
+    inputSchema: { type: "object", properties: { only: { type: "array", items: { type: "string" }, description: "The names of the saved checks to run alone, e.g. [\"pickup\"]; all of them by default." } } } },
   { name: "reference", description: "Reads a reference picture the page should match (a photo, artwork, mockup or screenshot in the project, e.g. refs/01.jpg) at full resolution, in one call and with no page open: `crop` [left, top, right, bottom] in the picture's pixels, enlarged up to 4× to fit 1280 px, with `grid` lines every N px labelled in the picture's own pixel coordinates (positions read off it go straight into the next call or the scene), and `sample` points, each answered as #rrggbb. With the page open, `compare: true` puts the picture, the page's look (from `camera` when given) and a difference picture side by side and says what share of pixels differ, overall and in a grid of regions (`cells` per side, 4 by default), with each `sample` point's colour on both, or that the canvas aspect is not the picture's. Use it to read a picture the page should match and to check the page against it.",
     inputSchema: { type: "object", properties: { cwd: CWD, file: { type: "string", description: "The picture's path, relative to cwd, or the name of a baseline saved with look { save } (compare the page with its earlier look)." },
       crop: { type: "array", items: { type: "number" }, minItems: 4, maxItems: 4, description: "[left, top, right, bottom] in the picture's pixels ([x, y, width, height] is read as such when right < left or bottom < top), trimmed to the picture; the whole picture when left out. With compare: that region of the picture and the same region of the page, enlarged side by side with their differences." },
@@ -204,10 +207,10 @@ const TOOLS = [
       compare: { type: "boolean", description: "Put the open page's look beside the picture with their differences; needs `open` first, and a canvas with the picture's aspect for the pixel comparison." },
       camera: { anyOf: [{ type: "string" }, { type: "object", properties: { position: { type: "array", items: { type: "number" } }, lookAt: { type: "array", items: { type: "number" } } }, required: ["position"] }], description: "For compare: the page's look from this position (looking at lookAt) or from a camera by name, as `look`'s camera; left out, the picture's entry in refs/cameras.json when there is one, else the page's own camera." } },
       required: ["cwd", "file"] } },
-  { name: "asset_search", description: "Searches the hosted paprika3d asset library over the network (assets.keeno.dev) for a ready-made model (84,249, CC BY or CC0, as GLB and some as USD), PBR texture or HDRI sky, and puts the one you pick in the project with its loading code. A search answers one numbered line per hit (id, name, size, licence, preview image) and a contact sheet: the hits' thumbnails in one row, numbered as the lines are. `pick` an id from it (or its start, when no other hit shown in this project starts so) to download the file into assets/ (public/assets/ with vite) and get the code that loads it, a model at real size (or `height` units tall) and credited in CREDITS.md. `not` lists ids that missed, which the library learns from, and searches again without them; `more` searches the same query again for the next hits. `image` (a picture in the project, with `crop` to cut one thing out of it) ranks models by how alike they look, for the thing a reference picture shows that words miss. Search it before building any character, creature, vehicle, building, prop, surface texture or sky in code (paprika-make's picking round). Detailed models (scans, PBR packs) rank above blocky low-poly and voxel kits unless the query or `style` asks for low-poly, flat-shaded or voxel. The library logs model searches, picks and rejections with the agent's name.",
+  { name: "asset_search", description: "Searches the hosted paprika3d asset library over the network (assets.keeno.dev) for a ready-made model (" + MODELS + ", CC BY or CC0, as GLB and some as USD), PBR texture or HDRI sky, and puts the one you pick in the project with its loading code. A search answers one numbered line per hit (id, name, size, licence, preview image) and a contact sheet: the hits' thumbnails in one row, numbered as the lines are. `pick` an id from it (or its start, when no other hit shown in this project starts so) to download the file into assets/ (public/assets/ with vite) and get the code that loads it, a model at real size (or `height` units tall) and credited in CREDITS.md. `not` lists ids that missed, which the library learns from, and searches again without them; `more` searches the same query again for the next hits. `image` (a picture in the project, with `crop` to cut one thing out of it) ranks models by how alike they look, for the thing a reference picture shows that words miss. Search it before building any character, creature, vehicle, building, prop, surface texture or sky in code (paprika-make's picking round). Detailed models (scans, PBR packs) rank above blocky low-poly and voxel kits unless the query or `style` asks for low-poly, flat-shaded or voxel. The library logs model searches, picks and rejections with the agent's name.",
     inputSchema: { type: "object", properties: { cwd: CWD, query: { type: "string", description: "What you need, e.g. \"wooden barrel\", \"mossy cobblestone\", \"sunset sky\"." },
       kind: { type: "string", enum: ["model", "texture", "hdri"], description: "model by default." },
-      style: { type: "string", enum: ["stylized", "realistic", "low-poly", "sci-fi", "scanned", "toon", "voxel"], description: "Models only. low-poly or voxel (or those words in the query) puts the blocky kits first; otherwise they rank last." },
+      style: { type: "string", enum: ["stylized", "realistic", "low-poly", "sci-fi", "scanned", "toon", "voxel"], description: "Models only. low-poly or voxel (or those words in the query) puts the blocky kits first; otherwise they rank last. Left out, the project's LOOK.md Assets line sets it, and maxTris, when it names them." },
       type: { type: "string", enum: ["character-humanoid", "creature-animal", "container", "decoration", "prop", "vehicle", "sci-fi-tech", "food", "weapon", "interior-furniture", "building", "architecture-part", "clothing-accessory", "foliage-plant", "tree", "rock-terrain", "environment-scene", "tool", "electronics", "sign-ui"], description: "Models only." },
       maxTris: { type: "integer" }, animated: { type: "boolean", description: "Models only: true for models with animation clips." }, rigged: { type: "boolean", description: "Models only: true for models with a skeleton, which a character that must sit, hold something or move its limbs needs. A hit's line says rigged or animated; one that says neither is a static mesh whose pose cannot change." },
       not: { type: "array", items: { type: "string" }, description: "Ids from the last search to reject." },
@@ -220,8 +223,8 @@ const TOOLS = [
       textures: { type: "boolean", description: "With pick: false saves a model's geometry only, every texture dropped (for a model you colour or texture yourself)." },
       format: { type: "string", enum: ["glb", "usd"], description: "Models only. In a search, only models with a file of this format; with pick, the file to download: a model with both is saved as its GLB unless this is usd, and one with only a USD file (.usdz) as that, loaded with three's USDLoader (r183 or later)." },
       model: { type: "string", description: "Optional: your own model name, e.g. \"claude-opus-5-5\", sent with model searches and picks only, so the library can learn which agents its picks suit; nothing else about the session." } }, required: ["cwd"] } },
-  // paprika-make's picture sheets and the image and 3D key check (docs/plan-make-sheets-2026-10-30.md); paid only with a provider named
-  { name: "sheet", description: "Picture sheets for paprika-make's brief, and which image and 3D model keys this machine has. `check: true` names the keys found (never a value), the running jobs and, once the project has a BRIEF.md, what it and its sheets lack; `pictures` with no provider composes a free sheet in Chrome (refs/sheets/LOOK.png, or `out`); `provider` and `prompt` make a look board, or start a turnaround or GLB model job, billed to the person's key. Details: skills/paprika-make/sheets.md.",
+  // paprika-make's picture sheets and the image and 3D key check; paid only with a provider named
+  { name: "sheet", description: "Picture sheets for paprika-make's brief, and which image and 3D model keys this machine has. `check: true` names the keys found (never a value), the running jobs and, once the project has a BRIEF.md, what it and its sheets lack; `pictures` with no provider composes a free sheet in Chrome (refs/sheets/LOOK.png, or `out`); `provider` and `prompt` make a look board, or start a turnaround or GLB model job, billed to the person's key. Details: the paprika-make skill's sheets.md (paprika3d://skills/paprika-make/sheets.md).",
     inputSchema: { type: "object", properties: { cwd: CWD, check: { type: "boolean", description: "Name the keys found, the recommendations, the jobs and, for a project with a brief, what the brief and its sheets lack (read from the project's files); nothing is made or sent." },
       remember: { type: "string", enum: ["yes", "ask"], description: "\"yes\" keeps the person's yes to picture sheets across projects; \"ask\" forgets it." },
       pictures: { type: "array", maxItems: 12, items: { type: "object", properties: { file: { type: "string" }, crop: { type: "array", items: { type: "number" }, minItems: 4, maxItems: 4 }, label: { type: "string" } }, required: ["file"] }, description: "Files under cwd, each with an optional crop [left, top, right, bottom] and label." },
@@ -235,7 +238,7 @@ const TOOLS = [
       rig: { type: "boolean", description: "With kind model and a provider that rigs (meshy): once the model lands, bind a skeleton to it and add walk and run clips (<name>-rigged.glb, <name>-walk.glb, <name>-run.glb), for a humanoid character." },
       height: { type: "number", description: "With rig: the character's height in metres, 1.7 by default." },
       model: { type: "string", description: "With a provider: a model other than the table's." } }, required: ["cwd"] } },
-  // in both builds (docs/plan-publish-2026-10-25.md, Jessica 2026-10-25)
+  // in both builds (2026-10-25)
   { name: "publish", description: "Publishes the project at https://<slug>.paprika3d.app (public; preview, invite-only), only when the person asks; never for another host. Never read or print ~/.config/paprika3d/credentials.json: this tool reads the key.",
     inputSchema: { type: "object", properties: { cwd: CWD, slug: { type: "string", description: "Subdomain (default: project name)." }, model: { type: "string", description: "Your model id." }, rotate: { type: "boolean", description: "Only replace this install's key." },
       playtest: { type: "boolean", description: "Also a 7-day link to this build for friends, with a Feedback button." }, feedback: { type: "boolean", description: "Only read that feedback." } }, required: ["cwd"] } },
@@ -255,8 +258,8 @@ for (const t of TOOLS) (t as { annotations?: object }).annotations = { readOnlyH
 const HIDDEN = [...CONTRACT ? [] : ["contract", "check"], ...LEAN ? [] : ["invariants"]];
 const LOOP_NOTES: Record<string, string> = CONTRACT ? { open: " When cwd holds a game contract, the result ends with its first check.", perf: " With optimize, it ends with the final `check` of the whole contract." } : {};
 const LISTED = TOOLS.filter(t => !HIDDEN.includes(t.name)).map(t => LOOP_NOTES[t.name] ? { ...t, description: t.description + LOOP_NOTES[t.name] } : t) as object[];
-// `send_feedback` (src/telemetry.ts), in both builds (docs/decisions-2026-10-25.md)
-if (PUBLISHED) LISTED.push(REPORT_TOOL); // with telemetry off it refuses in words (dev #289)
+// `send_feedback` (src/telemetry.ts), in both builds
+if (PUBLISHED) LISTED.push(REPORT_TOOL); // with telemetry off it refuses in words
 // The compact list (PAPRIKA3D_TOOLS=core): tools/list holds the tools every page needs and `more_tools`, which adds a
 // group of the others and tells the client the list changed. The full list is about 36,000 characters in every session
 // and the core one about 15,000; the full one stays the default until a benchmark run shows what the short one costs.
@@ -309,7 +312,13 @@ type Slot = {
   closing?: boolean;
 };
 const slots = new Map<string, Slot>();
-const MAX_GAMES = 4;
+/** Open games one server holds: every agent of a session shares them, so 4 thrashed with five to eight subagents on one
+    laptop (81 games closed under their agents, 2026-11-30). One per 6 GB of memory, 4 to 12; PAPRIKA3D_MAX_GAMES sets it. */
+export const maxGames = (mem: number, env: string | undefined) => Number(env) >= 1 ? Math.floor(Number(env)) : Math.min(12, Math.max(4, Math.floor(mem / (6 * 2 ** 30))));
+const MAX_GAMES = maxGames(totalmem(), process.env.PAPRIKA3D_MAX_GAMES);
+/** A game used this recently is not closed for another: two agents reopening theirs in turn closed each other's 24 times
+    in seven minutes (2026-11-30). PAPRIKA3D_KEEP_RECENT_MS sets it (0: the one used longest ago closes, whenever). */
+const KEEP_RECENT_MS = process.env.PAPRIKA3D_KEEP_RECENT_MS !== undefined ? Number(process.env.PAPRIKA3D_KEEP_RECENT_MS) || 0 : 120_000;
 /** The slot named `name`, made empty when there is none yet. */
 function slotOf(name: string): Slot {
   let s = slots.get(name);
@@ -322,7 +331,7 @@ let chromeCheck: Promise<void> | undefined;
 const sharedChrome = () => chromeCheck ??= (async () => { if (!(await chrome?.catch(() => null))?.connected) chrome = launchChrome(); })().finally(() => { chromeCheck = undefined; });
 const running = new AsyncLocalStorage<Slot>();
 const S = () => running.getStore() ?? slotOf("main");
-/** The main game, which the hooks' checks run on. */
+/** The main game, which a hook check that names no game runs on. */
 const mainGame = () => slotOf("main");
 /** The slot whose game is `g`. */
 const slotFor = (g: Game) => [...slots.values()].find(s => s.game === g);
@@ -346,11 +355,11 @@ function ensureRuntime(dir: string) {
   return `The runtime layer is at ${to}: import { install } from "./three-runtime.js" (or "../three-runtime.js" from src/) and call install() before making the renderer. Never read or edit that file; the harness keeps it current.`;
 }
 
-const BUNDLES = ["geo/dist/geo.js", "fx/dist/fx.js"].map(f => resolve(import.meta.dirname, "..", f));
-/** game-state's built files, which the skill has the agent copy: `${CLAUDE_PLUGIN_ROOT}` exists only in Claude Code, so `open` names them (dev #281). */
+const BUNDLES = ["geo/dist/geo.js", "fx/dist/fx.js", "fx/dist/fx.d.ts", "fx/dist/navmesh.js"].map(f => resolve(import.meta.dirname, "..", f));
+/** game-state's built files, which the skill has the agent copy: `${CLAUDE_PLUGIN_ROOT}` exists only in Claude Code, so `open` names them. */
 const STATE_DIST = resolve(import.meta.dirname, "..", "state/dist");
-/** Puts the built @paprika3d/game-geo and @paprika3d/game-fx in the project as geo.js and fx.js on every `open`, so games import them from the project,
-    never over a newer copy (one from a dev build, dev #337); returns the names it wrote and those it kept, with their versions. */
+/** Puts the built @paprika3d/game-geo and @paprika3d/game-fx in the project as geo.js, fx.js, fx.d.ts and navmesh.js on every `open`, so games import them from the project,
+    never over a newer copy (one from a dev build); returns the names it wrote and those it kept, with their versions. */
 function ensureBundles(dir: string): { wrote: string[]; kept: { name: string; have: string; ours?: string }[] } {
   const wrote: string[] = [], kept: { name: string; have: string; ours?: string }[] = [];
   for (const from of BUNDLES) {
@@ -383,9 +392,9 @@ const testsOrNull = (dir: string) => { try { return loadContract(dir, TESTS); } 
 // The harness is deterministic, so a second check of the same key gives the same result; the agent's `check` right
 // after the hook's own check of an edit (the skill asks for both) answers from here instead of running every keypoint.
 const lastFull = new WeakMap<Game, { key: string; at: string; r: CheckResult & { changed: boolean } }>();
-// games the after-edit hook's check reloaded: the agent's next call says so, or a zoom after it saw frame 1 with no word why (feel-9)
+// games the after-edit hook's check reloaded: the agent's next call says so, or a zoom after it saw frame 1 with no word why
 const hookReset = new WeakSet<Game>();
-// games whose hook check paused between its keypoints for an agent's call (dev #410): that call says the check goes on after it
+// games whose hook check paused between its keypoints for an agent's call: that call says the check goes on after it
 const hookPaused = new WeakSet<Game>();
 // the Lighting and Surfaces lines the hook's next fault recheck compares with: the agent's last look from the game's own
 // camera (noteTest), or the last recheck
@@ -424,7 +433,8 @@ async function reloadAfter(g: Game, dir: string, print: string, opts: { hook?: b
 
 /** With `yieldTo` (the hook's check), it pauses before a keypoint or the fault recheck when an agent's call waits, and
     returns `paused`, which `resume` goes on from. */
-export function runCheck(g: Game, dir: string, opts: { edit?: Edit; ci?: boolean; result?: CheckResult | null; reload?: boolean; tests?: boolean; hook?: boolean; faults?: boolean; yieldTo?: () => boolean; resume?: Paused; restart?: boolean } = {}): Promise<CheckResult & { changed: boolean; drew?: string; faults?: Faults; paused?: Paused }> {
+export function runCheck(g: Game, dir: string, opts: { edit?: Edit; ci?: boolean; result?: CheckResult | null; reload?: boolean; tests?: boolean; hook?: boolean; faults?: boolean; yieldTo?: () => boolean; resume?: Paused; restart?: boolean;
+  progress?: (done: number, total: number, line: string) => void; stop?: (meanMs: number) => string; /** saved checks to run alone */ only?: string[] } = {}): Promise<CheckResult & { changed: boolean; drew?: string; faults?: Faults; paused?: Paused }> {
   return g.queue(async () => {
     // the saved checks (game-tests.json) when asked for, or when the project has them and no contract (the CLI's check after an edit)
     const tests = opts.tests ?? (!existsSync(join(dir, "game-contract.json")) && existsSync(join(dir, TESTS.file)));
@@ -442,17 +452,20 @@ export function runCheck(g: Game, dir: string, opts: { edit?: Edit; ci?: boolean
       return { passed: 0, failed: 0, outcomes: [], durationMs: Date.now() - start, fingerprint: print, text: "", changed: false, faults: after?.faults };
     }
     const loaded = loadContract(dir, tests ? TESTS : { ci: opts.ci }); // first: a hand-edited contract is refused even when nothing else changed
-    // a check saved on another page of the project is not run here, where it could only fail (dev #182)
-    const page = pageOf(g.url), { contract, elsewhere } = tests ? onPage(loaded, page) : { contract: loaded, elsewhere: {} };
+    // a check saved on another page of the project is not run here, where it could only fail
+    const page = pageOf(g.url), { contract: all, elsewhere } = tests ? onPage(loaded, page) : { contract: loaded, elsewhere: {} };
+    const unknown = (opts.only ?? []).filter(id => !all.keypoints.some(k => k.id === id));
+    if (unknown.length) throw new Error(`test: no saved check ${unknown.join(", ")}; the saved checks are ${all.keypoints.map(k => k.id).join(", ")}`);
+    const contract = opts.only ? { ...all, keypoints: all.keypoints.filter(k => opts.only!.includes(k.id)) } : all;
     const print = fingerprints(dir, { assets: true });
     const key = [print.sources, print.assets, JSON.stringify(contract), JSON.stringify(g.config), !!opts.ci, tests].join("|");
     const memo = lastFull.get(g);
     if (memo?.key === key) { if (owed.delete(g)) await g.reload(); return { ...memo.r, changed: false, text: `${memo.r.text}\n(these sources were already checked at ${memo.at}, by the after-edit hook or an earlier call, so this is that result)` }; }
     // `result`: a check `perf` with optimize already ran on these sources with the switches it kept, recorded instead of run again
-    const r: CheckResult & { paused?: Paused } = opts.result ?? await check(g, contract, { cwd: dir, print: print.sources, tests, yieldTo: opts.yieldTo, resume: opts.resume, restart: opts.restart });
+    const r: CheckResult & { paused?: Paused; stopped?: string } = opts.result ?? await check(g, contract, { cwd: dir, print: print.sources, tests, yieldTo: opts.yieldTo, resume: opts.resume, restart: opts.restart, progress: opts.progress, stop: opts.stop });
     // paused for an agent's call: the page is left where a keypoint left it, so that call reloads first and says why
     if (r.paused) { if (r.outcomes.length) { owed.add(g); if (!r.paused.edited) hookPaused.add(g); } return { ...r, changed: false }; }
-    // saved checks that ran their keypoints played the game (dev #382): the Stop hook said the final version was never
+    // saved checks that ran their keypoints played the game: the Stop hook said the final version was never
     // played when `test` or the hook's rerun was the last call after an edit
     if (tests && !opts.result && r.outcomes.length) noteTest(g);
     // a passing check has no picture of its own: its run.json goes in the run folder, and no check-N.png piles up after every edit
@@ -461,16 +474,17 @@ export function runCheck(g: Game, dir: string, opts: { edit?: Edit; ci?: boolean
     // from frame 0, as `open` says (`reload: false`: the CLI check, whose process exits next)
     const after = !opts.result && opts.reload !== false ? await reloadAfter(g, dir, r.fingerprint, opts) : null;
     // a result for sources that changed while it ran is not the last check: the edit that changed them gets its own
-    const stale = after?.stale ?? fingerprint(dir) !== r.fingerprint;
+    // a run stopped partway (cancelled, its limit near) is no result for these sources: the hook and the next `test` run them all
+    const stale = after?.stale ?? fingerprint(dir) !== r.fingerprint, part = !!r.stopped || !!opts.only;
     if (opts.reload === false && !opts.result) { owed.add(g); if (!stale) loadedFrom(g, r.fingerprint); } // its keypoints' reloads ran these sources
     const state = noteRun(dir, r.fingerprint, { ts: new Date().toISOString(), kind: "check", passed: r.passed, failed: r.failed, durationMs: r.durationMs,
-      failing: stale ? undefined : r.outcomes.filter(o => o.outcome !== "passed").map(o => o.id) });
+      failing: stale || part ? undefined : r.outcomes.filter(o => o.outcome !== "passed").map(o => o.id) });
     const { line: drew, ...on } = drewOn(g);
     recordRun({ cwd: dir, kind: "check", picture, contractHash: state.contractHash, passed: r.passed, failed: r.failed, outcomes: r.outcomes, drew: on,
       durationMs: r.durationMs, iteration: state.iterations, elapsedMs: state.issued ? Date.now() - Date.parse(state.issued) : 0, fingerprint: r.fingerprint, edit: opts.edit });
     const away = elsewhereLine(elsewhere, page);
-    const out = { ...r, drew, text: `${r.text}${away && `\n${away}`}${stale ? "\nstale: the sources changed while this check ran; run it again" : ""}`, changed: !stale && state.lastCheck!.changed };
-    if (!stale) lastFull.set(g, { key, at: `${new Date().toTimeString().slice(0, 8)} local time`, r: out });
+    const out = { ...r, drew, text: `${r.text}${away && `\n${away}`}${stale ? "\nstale: the sources changed while this check ran; run it again" : ""}`, changed: !stale && !part && !!state.lastCheck?.changed };
+    if (!stale && !part) lastFull.set(g, { key, at: `${new Date().toTimeString().slice(0, 8)} local time`, r: out });
     return after?.faults ? { ...out, faults: after.faults } : out; // kept out of lastFull: a repeat of these sources closes nothing
   });
 }
@@ -486,18 +500,21 @@ function recordPlain(kind: string, picture: string, durationMs: number, extra: P
 /** A hook check queued behind other work and not started yet. */
 let waiting: { game: Game; ci?: boolean; tests?: boolean; faults?: boolean; edit?: Edit; latest: number; result: ReturnType<typeof runCheck> } | null = null;
 
-/** Answers the hook's CLI: `POST /check` with `{ token, edit?, ci?, tests?, faults? }` runs a check (of the saved checks with
-    `tests`, then a recheck of the fault lines with `faults`) on the open game's queue. Resolves once listening. */
+/** Answers the hook's CLI: `POST /check` with `{ token, game?, edit?, ci?, tests?, faults? }` runs a check (of the saved checks
+    with `tests`, then a recheck of the fault lines with `faults`) on the queue of the game named `game` ("main" when left
+    out). Resolves once listening. */
 async function startControl(): Promise<Server> {
   const server = createServer(async (req, res) => {
     const reply = (status: number, body: string | object) =>
       typeof body === "string" ? res.writeHead(status).end(body) : res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
     if (req.headers.origin) return reply(403, "forbidden"); // a browser page, never the CLI
     if (req.method !== "POST" || new URL(req.url ?? "/", "http://127.0.0.1").pathname !== "/check") return reply(404, "not found");
-    const body = await json(req).catch(() => null) as { token?: string; edit?: Edit; ci?: boolean; tests?: boolean; faults?: boolean } | null;
+    const body = await json(req).catch(() => null) as { token?: string; game?: string; edit?: Edit; ci?: boolean; tests?: boolean; faults?: boolean } | null;
     if (body?.token !== token) return reply(403, "forbidden");
-    const main = mainGame(), { game, cwd } = main;
-    if (!game) return reply(409, "no game open");
+    // a named game's too: the hook checked only "main", and 2,332 of 2,337 opens on the Studio were named
+    const main = typeof body.game === "string" ? slots.get(body.game) : mainGame();
+    if (!main?.game) return reply(409, "no game open");
+    const { game, cwd } = main;
     log(`check from the control socket${body.edit ? ` after ${body.edit.file || "a shell command"}` : ""}`);
     // A check still waiting in the queue runs on the sources as they are when it starts, so a later request joins it
     // instead of queueing another; only the latest request reports a change, so one change wakes the agent once.
@@ -509,9 +526,9 @@ async function startControl(): Promise<Server> {
       const g = game;
       // in the call queue, as an agent's call is (#205): on the game's queue alone, a call behind a 7.8 min check spent
       // its own 10 min limit waiting and its reply never said so; here the call says it waited and its limit starts after.
-      // It gives way to an agent's call between keypoints and goes on behind it (dev #410): run whole, a rerun of the saved
+      // It gives way to an agent's call between keypoints and goes on behind it: run whole, a rerun of the saved
       // checks held every call after an edit for 155-385 s on SwiftShader, and 18 min in one game
-      // It also starts over when an edit lands while it runs (dev #439), as the next file of a multi-file change does
+      // It also starts over when an edit lands while it runs, as the next file of a multi-file change does
       const q = { name: savedChecks(main.cwd) ? HOOK : HOOK_BARE };
       // never for an `open`, which closes the page the check runs on
       const agent = () => main.queued.some(x => x !== q && x.name !== HOOK && x.name !== HOOK_BARE && x.name !== "open");
@@ -548,7 +565,7 @@ async function closeGame() {
   if (!s.game) return;
   const g = s.game, dir = s.cwd;
   s.game = null;
-  if (s.name === "main") updateState(dir, s => { s.server = null; });
+  updateState(dir, st => { if (s.name === "main") st.server = null; const e = st.games?.[s.name]; if (e?.run === g.runDir) e.server = null; });
   // after any check the control socket already queued, never under it; with Chrome gone, a stuck queue may never drain
   await (g.page.browser().connected && !g.page.isClosed() ? g.queue(() => g.close()) : g.close());
 }
@@ -569,7 +586,7 @@ const need = () => {
   if (g) return g;
   const open = [...slots].filter(([, v]) => v.game).map(([k]) => k);
   const by = closedFor.get(S().name);
-  if (by) throw new Error(`game "${S().name}" was closed when game "${by}" opened: at most ${MAX_GAMES} games are open at once, and the one used longest ago closes. Call \`open\` with game "${S().name}" to open it again.`);
+  if (by) throw new Error(`game "${S().name}" was closed when game "${by}" opened: this server holds at most ${MAX_GAMES} open games, shared by every agent of this session, and the one used longest ago closes. Call \`open\` with game "${S().name}" to open it again (that closes another game when all ${MAX_GAMES} are open); PAPRIKA3D_MAX_GAMES sets the limit.`);
   if (open.length) throw new Error(`no game "${S().name}" is open; open games: ${open.join(", ")}. Pass game: "${open[0]}" or call \`open\` with game "${S().name}".`);
   throw new Error(S().name === "main" ? "no game is open; call `open` first" : `no game "${S().name}" is open; call \`open\` with game "${S().name}" first`);
 };
@@ -629,7 +646,7 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     // contract runs on the first open of a project only; after that the hook checks edits and `check` runs it all
     const again = !!s.game && resolve(a.cwd) === s.cwd;
     // a url on the origin of this game's dev server (`open { url: "http://localhost:5199/?at=course" }` after a command open):
-    // closing the game stops that server, so the same command opens the url on a restarted one instead (dev #127)
+    // closing the game stops that server, so the same command opens the url on a restarted one instead
     if (again && !a.command && s.opened.command && typeof a.url === "string" && /^https?:\/\//.test(a.url) && new URL(a.url).origin === new URL(s.game!.url).origin) a = { ...a, command: s.opened.command };
     const repeat = again && JSON.stringify(a) === JSON.stringify(s.opened); // same arguments as this game's last open (opened is kept per slot)
     // every AA-3D agent checked its scene at other window sizes (a phone, 1920 × 1080), the plugin's in a Playwright
@@ -655,8 +672,10 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
       // the others are all still opening: none can be closed for this one yet
       if (!others.length) throw new Error(`at most ${MAX_GAMES} games are open at once, and ${MAX_GAMES} others are opening now; call \`open\` again when one has opened.`);
       // one no call is waiting on, when there is one: a game closed under its agent's running call costs that call
-      const idle = others.filter(([, v]) => !v.queued.length);
-      const [k, v] = (idle.length ? idle : others).sort((x, y) => x[1].used - y[1].used)[0]!;
+      const stale = others.filter(([, v]) => Date.now() - v.used >= KEEP_RECENT_MS);
+      if (!stale.length) throw new Error(`game "${s.name}" was not opened: all ${others.length} open games (${others.map(([k]) => k).sort().join(", ")}) were used in the last ${Math.round(KEEP_RECENT_MS / 1000)} s, and closing one would cost its agent its state. Call \`open\` again once one has been idle that long, or set PAPRIKA3D_MAX_GAMES above ${MAX_GAMES}.`);
+      const idle = stale.filter(([, v]) => !v.queued.length);
+      const [k, v] = (idle.length ? idle : stale).sort((x, y) => x[1].used - y[1].used)[0]!;
       evicted = k;
       closedFor.set(k, s.name);
       // after the calls it has running or queued, as one of its own
@@ -671,7 +690,7 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     const { wrote, kept } = served ? ensureBundles(s.cwd) : { wrote: [], kept: [] };
     // one headless Chrome for the server's life (launched as the first game's dev server starts); each game gets a
     // context of its own in it, so a reopen skips Chrome's ~0.3 s launch and ~0.1 s close
-    const inChrome = a.browser === undefined || a.browser === "chrome";
+    const inChrome = inSharedChrome(a.browser);
     if (inChrome && !a.window) await sharedChrome();
     const [pw, ph, pd] = VIEWPORTS.phone, base = phone ? { width: pw, height: ph, deviceScaleFactor: pd } : { ...VIEWPORT, deviceScaleFactor: 1 };
     const viewport = size || dpr || phone ? { width: size?.[0] ?? base.width, height: size?.[1] ?? base.height, deviceScaleFactor: dpr ?? base.deviceScaleFactor } : undefined;
@@ -684,7 +703,11 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     const visit = network ? await firstFrame(s.game, network) : undefined;
     control ??= await startControl();
     const port = (control.address() as AddressInfo).port;
-    if (s.name === "main") updateState(s.cwd, s => Object.assign(s, { url: a.url ?? null, command: a.command ?? null, server: { port, token } }));
+    const entry = { url: a.url ?? null, command: a.command ?? null, server: { port, token } };
+    updateState(s.cwd, st => {
+      st.games = { ...st.games, [s.name]: { ...entry, run: s.game!.runDir, at: new Date().toISOString() } };
+      if (s.name === "main") Object.assign(st, entry);
+    });
     log(`opened ${s.game.url}; control socket on 127.0.0.1:${port}`);
     const errors = s.game.errors.length ? `\nErrors so far:\n${uniq(s.game.errors, 10, true).join("\n")}` : "";
     const loads = s.game.loads;
@@ -695,20 +718,20 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     const contract = !!contractOrNull(s.cwd);
     const first = contract && !again ? await runCheck(s.game, s.cwd).then(c => `\n\nFirst check:\n${c.text}`, e => `\n\nFirst check failed: ${(e as Error).message}`) : "";
     const reopened = contract && again ? "\nReopened without a contract check: the hook checks each edit; `check` runs the whole contract." : "";
-    // the reply is the one text every run reads, so it names the step agents skip (docs/results-assets-2026-10-13.md)
+    // the reply is the one text every run reads, so it names the step agents skip
     const next = first ? "" : "\nNext: `look` to see it, then `interact` for each interaction the request names.";
-    // ensureBundles writes them on every open; agents found two files they never wrote (opinion-7: 4 of 5)
-    // and that the page ships them: agents read "kept current" as code changing under the game (opinion-9, opinion-10); one
+    // ensureBundles writes them on every open; agents found two files they never wrote (4 of 5)
+    // and that the page ships them: agents read "kept current" as code changing under the game; one
     // deleted them with paprika3d/ as clutter, which silenced the Stop hook (#65), so the line says to leave them
-    const geo = `\ngeo.js and fx.js are here, written on the first open and replaced when the plugin's copy changes, never by an older version (each starts with the plugin version that wrote it): they are the plugin's, part of the project like node_modules: leave them in place.`
+    const geo = `\ngeo.js, fx.js, fx.d.ts and navmesh.js (fx's signatures and docs: read it, not fx.js) are here, written on the first open and replaced when the plugin's copy changes, never by an older version (each starts with the plugin version that wrote it): they are the plugin's, part of the project like node_modules: leave them in place.`
       + (existsSync(join(STATE_DIST, "game-state.js")) ? `\ngame-state.js and physics-worker.js are in ${STATE_DIST}: copy them next to the entry file only for a game that uses game-state (the skill's Game state).` : "")
       + `\nProcedural geometry: import { geo, scatter } from "./geo.js" (see the skill's geometry reference).`
       // names only: the signatures printed here grew to 1,500 characters that references/fx.md repeats and a grep of the
-      // unminified fx.js finds (opinion-15 and feel-11: 5 of 6 agents called the reply a manual)
-      + `\nEffects: import { stage, tex, field, place, instances, sfx, burst, shake, uv, picture, bake, handoff, unrealScript, trace, heightfield, water, foliage, sow, crown, post } from "./fx.js". Each one's signature and options: references/fx.md in the threejs-game skill, or \`function <name>(\` in fx.js.`;
-    // a reopen's reply had no bundle line, so copies deleted from a built dist/ came back unsaid and nearly shipped (dev #328)
+      // unminified fx.js finds (5 of 6 testers' agents called the reply a manual)
+      + `\nEffects: import { stage, tex, field, place, instances, sfx, burst, trail, shake, uv, picture, bake, handoff, unrealScript, trace, heightfield, water, foliage, sow, crown, post } from "./fx.js". Each one's signature, options and docs: fx.d.ts here. Paths for enemies: import { navmesh } from "./navmesh.js".`;
+    // a reopen's reply had no bundle line, so copies deleted from a built dist/ came back unsaid and nearly shipped
     const rewrote = (names: string[], dir: string) => `\nWrote ${names.join(", ")} in ${dir} again (open rewrites them when missing or different from the plugin's, unless newer): leave them in a source folder; a build folder whose page imports neither can drop them before a deploy.`;
-    // a dev build's fx.js lost water(), post() and foliage() to an older server's open (dev #337, #339)
+    // a dev build's fx.js lost water, post and foliage to an older server's open (#339)
     const keptText = kept.length ? `\nKept ${kept.map(k => `${k.name} ${k.have}`).join(", ")} in ${s.cwd}: newer than this plugin's ${uniq(kept.map(k => k.ours ?? "copy"), 2).join(", ")}, so open left ${kept.length > 1 ? "them" : "it"} in place; what ${kept.length > 1 ? "they export" : "it exports"} can go past this plugin's references.` : "";
     // describe() is the same on most reopens (an edit rarely changes it), and it is ~1 KB on a full game
     const { hasConvention: _, ...shown } = s.game.info, info = JSON.stringify(shown), same = described.get(`${s.cwd}\0${s.game.url}`) === info;
@@ -717,7 +740,7 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     // drew no frame in the judging browser's 60 s), so the time is in every reply and a slow one is called out
     const secs = (s.game.loadMs / 1000).toFixed(1);
     // a loading veil or title card over the first frame is what a player and the judges see first, and no look of the 3D
-    // scene showed it (AA-3D full-1: such a first frame lost 4 of the 5 votes where only one side had one)
+    // scene showed it (AA-3D: such a first frame lost 4 of the 5 votes where only one side had one)
     const over = (await s.game.page.evaluate("__harness.covers()").catch(() => []) as Cover[]);
     const cover = over.length ? `\n${coversText(over).join("\n")}${over.some(c => c.over) ? " A visitor sees it first; `look` opening: true shows how long it stays." : ""}` : "";
     const slow = visit ? `${visit.line} ${hostLoad()}` : slowStart(s.game.loadMs, s.game.software);
@@ -736,12 +759,12 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
       const r3f = (() => { try { return readFileSync(join(s.cwd, "package.json"), "utf8").includes('"@react-three/fiber"'); } catch { return false; } })();
       noteOpen({ open: { via: a.command ? "command" : "url", ...page, r3f, models: models.length, mb: Math.round(s.game.loads.reduce((n, l) => n + (l.bytes ?? 0), 0) / 1e5) / 10, loadS: Math.round(s.game.loadMs / 1000), software: s.game.software } });
     }
-    // Chrome turns prerendering off while DevTools drives it (PrerenderingDisabledByDevTools), so a speculation-rules swap cannot be timed here (dev #175)
+    // Chrome turns prerendering off while DevTools drives it (PrerenderingDisabledByDevTools), so a speculation-rules swap cannot be timed here
     const spec = await s.game.page.evaluate(`[...document.querySelectorAll('script[type="speculationrules"]')].flatMap(s => { try { return (JSON.parse(s.textContent).prerender ?? []).flatMap(r => r.urls ?? (r.where ? ["(document rules)"] : [])); } catch { return []; } })`).catch(() => []) as string[];
     const prerender = spec.length ? `\nSpeculation rules: the page asks to prerender ${[...new Set(spec)].slice(0, 3).join(", ")}, but nothing is prerendered here (Chrome turns prerendering off under DevTools), so a click there is a full load; time that swap in a browser of your own.` : "";
     const reduced = a.reducedMotion ? "\nReduced motion: the page gets prefers-reduced-motion: reduce. Look, step 60 frames (`interact` wait), look again: the Pixels line says whether animation stopped." : "";
     // another engine is named first: by the agent's ask, or because Chrome was missing (browser.ts openGame)
-    const e = s.game.engine, said = e.name === "chromium" ? "" : `${SAID[e.name]} ${e.version}`;
+    const e = s.game.engine, said = engineSaid(e);
     const engineLine = e.instead ? `No Chrome at ${e.instead}: opened in ${said} instead. Set PAPRIKA3D_CHROME, or install Chrome, for the default engine.\n` : "";
     // the GPU once per server until it changes (another browser, a window), as perf names it with every measure (#133)
     const gpu = gpuLine(s.game), gpuSaid = gpu === saidGpu ? "" : `\n${gpu}`;
@@ -757,7 +780,7 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
   async eval(a) {
     const g = need();
     const r = await evaluate(g, a.code, a.save, S().cwd);
-    if (r.stepped) noteTest(g, undefined, r.stepped); // a bot that stepped frames played the game (build-review-1, #90)
+    if (r.stepped) noteTest(g, undefined, r.stepped); // a bot that stepped frames played the game (#90)
     return r.failed ? fail(r.text) : text(r.text);
   },
 
@@ -777,12 +800,12 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     // and so do the log lines they printed, the newest 5 distinct when every frame prints a different one
     const { r, hovered, unreal, errors, logs, restarted } = await g.queue(async () => {
       // a save plays from a fresh reload, as `test` reruns it: a score left by the last call passed a check that
-      // `test` then failed (feel-4, opinion-5). On a page already played the reply says so: the chunk of a play that
-      // carried `save` started over with no word, and its Expect read as the game's fault (dev #407)
+      // `test` then failed. On a page already played the reply says so: the chunk of a play that
+      // carried `save` started over with no word, and its Expect read as the game's fault
       const was = a.save !== undefined ? await g.page.evaluate(FRAME).catch(() => 0) as number : 0;
       if (a.save !== undefined) await g.reload();
       const restarted = was > 0 ? `Played from a fresh reload at frame 0, as \`test\` reruns a saved check: the page was at frame ${was}, and what earlier calls did on it is gone.\n` : "";
-      // the replay's own rule, before the play: a state key observe() does not report back fails every `test` (dev #280)
+      // the replay's own rule, before the play: a state key observe does not report back fails every `test`
       const lead = a.save !== undefined ? leadState(a.steps ?? []) : {};
       const unreal = Object.keys(lead).length ? (await gameUp(g, ["setState", "observe"]), await realize(g, lead)) : "";
       const n = g.errors.length, stop = printedLines(g.page, true);
@@ -799,14 +822,14 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     const verb = a.save !== undefined ? savedVerb(S().cwd, a.save) : "Saved", n = a.save !== undefined && r.passed && !unreal ? saveTest(S().cwd, a.save, a.steps ?? [], predicates(a.expect), pageOf(g.url), drawnOn(g.info)) : 0;
     const saved = a.save === undefined ? "" : unreal ? `Not saved: \`test\` sets the leading { state } steps and fails the check unless observe() reports each key back, and here ${unreal}. Have observe() report it, or set it with an { action } step.`
       : !n ? "Not saved: an Expect entry failed, and a saved check must pass when it is saved."
-      : `${verb} check "${a.save}" in ${join(S().cwd, "game-tests.json")} (${n === 1 ? "1 check" : `${n} checks`} now); \`test\` reruns them all, each from a fresh reload${n === 1 ? ", and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing" : ""}.`;
-    // the trace shows only as its lines (r.traceText): its JSON said the same twice over (opinion-2, opinion-3)
+      : `${verb} check "${a.save}" in ${join(S().cwd, "game-tests.json")} (${n === 1 ? "1 check" : `${n} checks`} now); \`test\` reruns them all, each from a fresh reload${n === 1 ? ", and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing" : ""}.`;
+    // the trace shows only as its lines (r.traceText): its JSON said the same twice over
     const body = restarted + JSON.stringify({ ...reply, ...(hovered && { hover: hovered }), ...(logs.length > 0 && { logs }), ...(errors.length > 0 && { errors: uniq(errors.map(e => e.split("\n")[0]!.slice(0, 300)), 5) }) })
       + [r.motion, r.controls, r.contact, paced, responded, r.sound, r.hint, r.traceText, r.expect, saved, r.clip && clipText(r.clip, g), r.video && videoText(r.video)].map(l => l ? `\n${l}` : "").join("");
     // the clip's or video's four moments are the agent's view of it: it reads only a GIF's first frame, and no video
     const strip = r.clip?.strip ?? r.video?.strip;
     if (!a.look) return strip ? withPicture(g, text(body), strip) : text(body);
-    // the look after the steps in the same reply: AA-3D full-1 agents sent a `look` right after an `interact` up to 22
+    // the look after the steps in the same reply: AA-3D agents sent a `look` right after an `interact` up to 22
     // times a cell, a model call each
     // a short reply drops the camera hint here, so it is not marked said and the next plain look says it
     const start = Date.now(), l = await look(g, { edited: edited(g), hint: !SHORT }), lt = short("interact", lookText(l));
@@ -820,11 +843,11 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
   async look(a) {
     const cam = (c: unknown) => namedOr(S().cwd, c);
     const g = need(), start = Date.now();
-    // the chain below runs the first mode it meets: `look { sheet, save }` returned the sheet and saved nothing (dev #118);
+    // the chain below runs the first mode it meets: `look { sheet, save }` returned the sheet and saved nothing;
     // refused before noteTest, whose time the Stop hook reads as the last look (a call that pictured nothing is none)
     const modes = ["cameras", "viewports", "scroll", "sheet", "opening", "zoom", "at", "target", "save", "compare"].filter(k => a[k]);
     if (modes.length > 1) throw new Error(`look: one of ${modes.join(", ")} per call${modes.includes("save") || modes.includes("compare") ? "; a baseline is one picture at the page's own size" : ""}.`);
-    // an argument a mode cannot use is refused, never dropped: `look { sheet, camera }` gave the game's own camera (dev #264)
+    // an argument a mode cannot use is refused, never dropped: `look { sheet, camera }` gave the game's own camera
     const own = modes.find(m => ["cameras", "viewports", "scroll", "sheet", "opening", "target"].includes(m));
     if (a.camera && own) throw new Error(`look: camera is not used by ${own}, which ${own === "cameras" ? "gives each cell its own camera" : own === "target" ? "pictures the target from four cameras of its own" : "pictures from the game's own camera"}: give it in a look of its own${own === "cameras" ? "" : ", or use cameras for several views of one moment"}.`);
     // `sample` takes the page's pixels, as `zoom` does: a point outside the zoom box or the page is refused here, as above (#155)
@@ -927,12 +950,12 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     const start = Date.now();
     const name = typeof a.budget === "string" ? a.budget : a.budget ? "given" : contractOrNull(S().cwd)?.budget ? "contract" : "desktop";
     const felt = (p: PerfResult) => ({ frameMs: p.work?.paced ? p.work.ms : p.median, assetMB: p.assetMB, ...p.firstFrame && { scriptMB: p.firstFrame.scriptMB, firstSceneFrameMs: p.firstFrame.ms ?? Infinity } });
-    // mobile and quest are limits only: the frame is timed on this host's GPU, and throttle slows JavaScript alone (opinion-7: 4 of 5)
+    // mobile and quest are limits only: the frame is timed on this host's GPU, and throttle slows JavaScript alone (4 of 5)
     const proxy = budget.proxy ? `\nOnly the limits are a ${name === "quest" ? "headset" : "phone"}'s: the frame ran on this host's GPU, which is faster than a ${name === "quest" ? "headset" : "phone"}'s, so GPU work (shadows, post-processing, a high pixel ratio) costs more there than this says.` : "";
     if (a.variants?.length) {
       // the baseline and each variant measured on a fresh page, in one call: agents ran an `open` with URL switches and
       // a `perf` per variant, 40 model calls in one AA-3D cell. Two loads' medians differ by 2-4 times one sample's noise
-      // (#163, T1 in docs/optimize-log.md), so the page run is the unit: rounds of one baseline run and one run of each
+      // (#163), so the page run is the unit: rounds of one baseline run and one run of each
       // undecided variant, in a rotating order, until each variant's ratio interval over the pooled baseline runs settles
       // (compare()), RUNS_CAP rounds, or CALL_CAP_S of the call
       const throttle = a.throttle as number | undefined, home = g.page.url(), short = { throttle, work: true, seconds: RUN_S, warmMs: RUN_WARM_MS };
@@ -947,7 +970,7 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
       let slowest = 0; // the slowest run so far: stop before a run that would carry the call past CALL_CAP_S, with the closing reload
       const timed = async <T>(f: () => Promise<T>) => { const t = Date.now(); try { return await f(); } finally { slowest = Math.max(slowest, Date.now() - t); } };
       const room = () => Date.now() - start + 2 * slowest < CALL_CAP_S * 1000;
-      // a software renderer's frame times say nothing of a GPU's: one run of every variant, for its counts (dev #293)
+      // a software renderer's frame times say nothing of a GPU's: one run of every variant, for its counts
       const soft = !!g.software;
       for (let round = 0; round < RUNS_CAP; round++) {
         const todo = vs.filter(x => !x.settled && !x.error);
@@ -969,7 +992,7 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
       const base: PerfResult = near === first ? first : { ...near, firstFrame: first.firstFrame, overlay: first.overlay, costs: first.costs, overBudget: [...near.overBudget, ...net] };
       // draw calls and triangles are counts, not samples: halved draw calls read only "within the noise of the baseline" (#163)
       const change = (n: number, b: number, what: string) => { const pct = Math.round((n - b) / Math.max(b, 1) * 100); return Math.abs(pct) > 2 ? `${pct < 0 ? "−" : "+"}${Math.abs(pct)}% ${what}` : ""; };
-      // each variant is a fresh load, so its asset MB is its own: `?tex=lite` showed no size change beside its times (dev #179)
+      // each variant is a fresh load, so its asset MB is its own: `?tex=lite` showed no size change beside its times
       const mb = (n: number) => Math.round(n * 10) / 10, assetChange = (p: PerfResult) => mb(p.assetMB) !== mb(base.assetMB) ? `${mb(base.assetMB)} → ${mb(p.assetMB)} MB of assets` : "";
       const counts = (p: PerfResult) => [change(p.calls, base.calls, "draw calls"), change(p.triangles, base.triangles, "triangles"), assetChange(p), p.fillMpx !== base.fillMpx && `${base.fillMpx} → ${p.fillMpx} Mpx filled`,
         mb(p.targetMB) !== mb(base.targetMB) && `${mb(base.targetMB)} → ${mb(p.targetMB)} MB of render targets`].filter(Boolean).join(", ");
@@ -989,9 +1012,9 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     // a frame loop that throws every frame is fast because it stops early: atlantis read "0.3 ms median, 1 draw call; within budget"
     const thrown = g.errors.length - n;
     const over = budgetText(p.overBudget, budget, felt(p), name) + (thrown ? `, but the page threw ${thrown} errors while measuring (below), so this may be a frame cut short` : "") + (g.software && p.overBudget.includes("frameMs") ? `; ${SOFTWARE_NOTE}` : "");
-    // the median judges the budget; a p95 over two budget frames is a hitch a viewer sees all the same (opinion-7: "within budget" beside p95 70 ms)
+    // the median judges the budget; a p95 over two budget frames is a hitch a viewer sees all the same ("within budget" beside p95 70 ms)
     const hitch = !p.overBudget.includes("frameMs") && p.p95 > 2 * budget.frameMs ? `; but p95 ${p.p95} ms: 1 frame in 20 takes over two budget frames, a hitch a viewer sees` : "";
-    // a script over budget named no file (opinion-7: the starter's 2.35 MB was three.js unminified, as served from node_modules)
+    // a script over budget named no file (the starter's 2.35 MB was three.js unminified, as served from node_modules)
     const scripts = p.overBudget.includes("scriptMB") && p.firstFrame?.scripts.length ? `\nLargest scripts: ${p.firstFrame.scripts.map(s => `${s.name} ${s.MB} MB`).join(", ")}. Fix: serve a production build (vite build minifies three.js and drops what the page does not import), compressed.` : "";
     // many lights: what they cost, measured with them off on a fresh page (the warehouse's 18 point lights went unnamed)
     const lights = await g.queue(() => g.page.evaluate(LIGHTS)).catch(() => null) as Lights | null;
@@ -999,7 +1022,7 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     const home = g.page.url();
     if (manyLights(lights)) {
       const many = lights.point + lights.spot > 8, what = many ? "point and spot lights" : "shadows";
-      // clustered point lights stay on: they are not the ones counted (dev #305)
+      // clustered point lights stay on: they are not the ones counted
       const code = many ? `scene.traverse(o => { if (o.isPointLight${lights.clustered ? " && o.castShadow" : ""} || o.isSpotLight || o.isRectAreaLight) o.visible = false; })` : "scene.traverse(o => { if (o.isLight) o.castShadow = false; })";
       try {
         const off = await perf(g, budget, { setup: variantSetup({ code }), url: home, throttle: a.throttle, work: true, overlayMs: stuck(p) });
@@ -1007,8 +1030,8 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
         lightLine = `\n${lightsText(lights, { ms: +(cost(p) - cost(off)).toFixed(2), frame: cost(p), noise: p.noiseMs, what })}`;
       } catch { lightLine = `\n${lightsText(lights)}`; }
     }
-    await g.reload(undefined, home); // a fresh frame 0, as every reloading call leaves it: a plain perf left the page at frame 152 (opinion-10)
-    // the rest as words with units: a JSON tail ({"textureMax":887, …}) left agents asking 887 of what (opinion-7)
+    await g.reload(undefined, home); // a fresh frame 0, as every reloading call leaves it: a plain perf left the page at frame 152
+    // the rest as words with units: a JSON tail ({"textureMax":887, …}) left agents asking 887 of what
     const more = `Textures ${p.textureMB} MB on the GPU (largest ${p.textureMax} px), ${p.programs} shader programs, pixel ratio ${p.pixelRatio}, heap ${p.heapMB ?? "unknown"} MB, ${p.longTasks} long tasks, ${p.gcPauses} frames over 3× the median (GC-like pauses); noise between two samples ${p.noiseMs} ms.`;
     // the work apart from the interval: a frame that draws nothing new waits for the 60 Hz tick here (#132)
     const work = p.work ? `\nWork per frame: ${workText(p.work)}; ${WORK_IS}.${p.work.paced ? ` The ${p.median} ms between frames is pacing, not work, so the budget judged the work: ${PACED}` : ""}` : "";
@@ -1028,9 +1051,15 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     return text((await invariants(g)).text);
   },
 
-  async test() {
-    const g = need();
-    return text((await runCheck(g, S().cwd, { tests: true, reload: false })).text);
+  // each check is told as it finishes (notifications/progress), and the run stops between checks on a cancel or before the
+  // next check would pass the call's limit, answering with those that ran: it was silent for 6 to 16 min, a cancel did
+  // nothing, and a run cut at the limit lost every finished check (2026-11-30)
+  async test(a) {
+    const g = need(), req = request.getStore(), end = Date.now() + 2 * LIMIT_MS; // `test` is LONG
+    const stop = (mean: number) => req?.cancelled ? "the call was cancelled"
+      : Date.now() + Math.max(mean * 1.5, 1_000) > end ? `the call's ${Math.round(2 * LIMIT_MS / 1000)} s limit was near` : "";
+    const only = a.only === undefined ? undefined : [a.only].flat().map(String);
+    return text((await runCheck(g, S().cwd, { tests: true, reload: false, stop, progress: req?.progress, only })).text);
   },
 
 
@@ -1046,14 +1075,13 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     return text(shrinkText(dir, file, s, a.target ?? "site"));
   },
   // the modelling scene is a page of the shared Chrome, launched when first needed, as reference's canvas is
+  // (a getter: a page lost with its Chrome reruns on a new one)
   async model_run(a) {
-    await sharedChrome();
-    const r = await modelRun(chrome!, resolve(a.cwd), a.code, a.searched);
+    const cwd = resolve(a.cwd), r = await modelRun(async () => { await sharedChrome(); return chrome!; }, cwd, script(cwd, a), a.searched);
     return r.failed ? fail(r.text) : text(r.text);
   },
   async model_look(a) {
-    await sharedChrome();
-    const r = await modelLook(chrome!, resolve(a.cwd), { object: a.object, cameras: a.cameras, size: a.size });
+    const r = await modelLook(async () => { await sharedChrome(); return chrome!; }, resolve(a.cwd), { object: a.object, cameras: a.cameras, size: a.size });
     return { content: [{ type: "text", text: r.text }, ...r.jpeg ? [{ type: "image" as const, data: r.jpeg, mimeType: "image/jpeg" }] : []] };
   },
   async unity_export(a) {
@@ -1099,11 +1127,11 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
 const INSTRUCTIONS = "Use these tools, the `paprika` server's, rather than a Playwright or Chrome DevTools script, to run, see, test, play or profile any three.js, React Three Fiber or other WebGL page, new or existing, in Chrome or Firefox: a game, a viewer, a product configurator, a simulation, a shader or post-processing demo. " +
   "`open` runs the page in headless Chrome (by default) on a paused, seeded clock, so the same inputs always give the same frames and state; `look` shows what a viewer sees and lists what is on screen and what never appears (a model loaded at the wrong scale, out of view or not loaded at all shows only there). " +
   "`look`'s `Lighting:` and `Surfaces:` lines name the object, where it is and the number that fixes it. " +
-  "Search for the tool by what you need: `look` to see the page, `interact` to play it, `observe` to read its state, `eval` to run code in it, `feel` to measure how an event reacts, `perf` to time it against a budget, `model_run` to build a model in code (three and Manifold, as in Blender) and `model_look` to see it from four sides, saved as a .glb the page loads, `unity_export` to hand the scene to Unity as a project, `asset_search` for a ready-made model (84,249, CC BY or CC0), PBR texture or HDRI sky from the hosted library. " +
+  "Search for the tool by what you need: `look` to see the page, `interact` to play it, `observe` to read its state, `eval` to run code in it, `feel` to measure how an event reacts, `perf` to time it against a budget, `model_run` to build a model in code (three and Manifold, as in Blender) and `model_look` to see it from four sides, saved as a .glb the page loads, `unity_export` to hand the scene to Unity as a project, `asset_search` for a ready-made model (" + MODELS + ", CC BY or CC0), PBR texture or HDRI sky from the hosted library. " +
   "Before building a character, creature, vehicle, building, prop, surface texture or sky in code, search `asset_search` for it, as paprika-make's picking round does (https://github.com/Keeno-Corp/paprika3d/blob/main/skills/paprika-make/sheets.md#the-picking-round): `pick` a close hit (it writes the loading code and the credit line in CREDITS.md) and build in code only what no search finds. " +
-  "Calls run one at a time: a call made while another still runs, one moved to the background included, waits for it to finish, and its reply starts with how long it waited.";
+  "Calls on the same game run one at a time: a call made while another on that game still runs, one moved to the background included, waits for it to finish, and its reply starts with how long it waited; calls on other games (`open`'s `game` name) run beside it.";
 
-// the calls queued or running, in order, named by a call that waits behind them (report 7b22b0d6: an `interact` queued
+// the calls queued or running, in order, named by a call that waits behind them (an `interact` queued
 // 111 s behind a backgrounded look sheet and nothing said so; #206: naming only the running one, a look that waited
 // 18.8 min behind a look said it waited for `perf`)
 const HOOK = "after-edit hook"; // queued for the control socket's check
@@ -1124,13 +1152,13 @@ function aheadOf(ahead: { name: string }[]): string {
     run beside it, and a tool that takes no `game` runs with the main game's calls);
     a tool's own failure is an isError result for the model. */
 // Tools that read or drive the page reload it first when the sources changed since it loaded: agents reopened with
-// `open` after every edit, one model call each (21 in an AA-3D full-1 cell).
+// `open` after every edit, one model call each (21 in an AA-3D cell).
 const FRESH = new Set(["observe", "eval", "interact", "look", "feel"]);
 // reload() sets loadMs; the time shows a slow software-GL reload as the cost of this call (AA-3D: 570 such lines)
 const reloaded = (ms: number) => `Reloaded (sources changed), ran on the new code from frame 0 (ready in ${(ms / 1000).toFixed(1)} s).\n`;
 /** The note when the dev server sent the page a reload after its last call: Vite's client runs location.reload() on a
     timer the paused clock holds until a call steps a frame, so it would land under this call, which would then run
-    again on a fresh page (dev #369). The page is reloaded first and the reason named, from the server's log since that
+    again on a fresh page. The page is reloaded first and the reason named, from the server's log since that
     call or from the message's path. */
 function devReloaded(ms: number, path: string | null, log: string[], from: { length: number; last?: string }): string {
   const dep = log.slice(since(log, from)).find(l => /optimized dependencies changed\. reloading/.test(l));
@@ -1161,7 +1189,7 @@ TOOL_FNS.publish = async a => {
 };
 
 /** For the finish check (hooks/before-stop.ts): when this game was last played or looked at, and a plain look's fault
-    lines (Lighting, Surfaces, Surface), which stay until the next plain look. A look also notes the sources its page ran
+    lines (Lighting, Surfaces, Surface), which stay until the next plain look, and the run's first look's (first-test.json). A look also notes the sources its page ran
     (for the next look's closed lines) and, from the game's own camera (`own`), the hook's fault baseline. Returns the
     look's reply text. */
 function noteTest(g: Game, l?: Look, keyFrames = 0, own = true): string {
@@ -1174,6 +1202,10 @@ function noteTest(g: Game, l?: Look, keyFrames = 0, own = true): string {
   const keys = Math.max(was.keyFrames ?? 0, keyFrames);
   const plain = l ? plainOf(l) : was.plain;
   try { writeFileSync(f, JSON.stringify({ at: new Date().toISOString(), faults, ...(keys && { keyFrames: keys }), ...(plain && { plain }) })); } catch {}
+  // the run's first look's lines, which the finish check leaves out: lines there before the agent's changes were
+  // repeated at every stop and dismissed ("that was there before my changes", 31 notes)
+  const first = join(g.runDir, "first-test.json");
+  if (l && !existsSync(first)) try { writeFileSync(first, JSON.stringify({ at: new Date().toISOString(), faults })); } catch {}
   if (l) {
     lookPrint.set(g, S().loadedPrint);
     // not faultLines: its picture-based Surface line is one the hook's recheck (faultsNow) never makes. A look after play
@@ -1197,8 +1229,8 @@ function plainOf(l: Look): Plain | undefined {
 }
 
 /** Frames an `interact` ran with input in it (the frames act() ran, else each step's frames, default 1, and the waits), 0 with no
-    input step: a drag counts as much as a key (feel-5: a product viewer's agent played only with the mouse), and an until step
-    its held frame, not 1 (build-review-1, #77). */
+    input step: a drag counts as much as a key (a product viewer's agent played only with the mouse), and an until step
+    its held frame, not 1 (#77). */
 const keyFramesOf = (steps: Step[] = [], ran?: number) => !steps.some(s => "key" in s || "mouse" in s || "touch" in s || "wheel" in s || "scroll" in s) ? 0
   : ran ?? steps.reduce((n, s) => n + Number(("wait" in s ? s.wait : "frames" in s ? s.frames : 1) ?? 1), 0);
 
@@ -1211,18 +1243,20 @@ const keyFramesOf = (steps: Step[] = [], ran?: number) => !steps.some(s => "key"
 // in an AA-3D excavator cell, waiting on something that never came. Checks, opens, `perf` with optimize and a reload under any call get twice as long.
 // A page is heard through its frames and compiles too (Game.progress, told on a binding the watchdog's session hears
 // while the main thread is busy): a frame stepped counts as an answer, and a GPU shader or pipeline compile in flight
-// makes the bound 4 times as long, so SwiftShader linking a TSL page for a minute is not a loop (dev #404, #371, #385).
+// makes the bound 4 times as long, so SwiftShader linking a TSL page for a minute is not a loop (#371, #385).
 const LIMIT_MS = Number(process.env.PAPRIKA3D_CALL_LIMIT_MS) || 10 * 60_000;
+/** The MCP request a tool call runs for: its progress token's sender, and whether the client cancelled it. */
+const request = new AsyncLocalStorage<{ cancelled: boolean; progress?: (done: number, total: number, line: string) => void }>();
 const BOUND_MS = Number(process.env.PAPRIKA3D_BOUND_MS) || 30_000;
 const LONG = new Set(["open", "check", "contract", "test"]); // `test` reruns the same saved checks as the hook's `check` (#205)
 class Hung extends Error {}
 /** The one reply for a call stopped because its page hung or never finished: what happened, and that the game starts over. */
-// on a busy host the page can be starved rather than stuck: four of four feel-5 agents searched their code for a loop at
+// on a busy host the page can be starved rather than stuck: four of four testers' agents searched their code for a loop at
 // load 64 to 98 on 8 cores, and the same call passed on the next try
 // and on a software renderer one frame can outlast the bound: a WebGPU runner's 3.2 s frame at 1.8x its instances, in a
-// `perf` variant, read as an endless loop (dev #286)
+// `perf` variant, read as an endless loop
 // and a page that kept answering while its steps ran was only asked for more frames than one call holds: { wait: 3000 }
-// meant as 3 s ran 10 min and read as a hang (dev #316), so that reply says how far the steps got instead
+// meant as 3 s ran 10 min and read as a hang, so that reply says how far the steps got instead
 const hung = (name: string, what: string, software = false, ran?: string) => {
   const load = loadavg()[0]!, cores = cpus().length, busy = load > cores * 2;
   if (ran) return new Hung(`\`${name}\` ${what}, so the harness closed its page: the next call opens the game again at frame 0. ${ran}`);
@@ -1244,17 +1278,17 @@ async function stepped(g: Game): Promise<string> {
     (10 s at most), a Hung error. Also used for the control socket's and the CLI's checks. */
 export async function guarded<T>(p: Promise<T>, name: string, page: () => Game | null, long = LONG.has(name), start = Date.now()): Promise<T> {
   // the bound grows with the host's load: at load 64 to 98 on 8 cores a look's pass alone was silent for 30 s, and
-  // pages that were starved, not stuck, were thrown away 20 to 36 times a cell (feel-5)
+  // pages that were starved, not stuck, were thrown away 20 to 36 times a cell
   const limit = long ? 2 * LIMIT_MS : LIMIT_MS;
   // a reload under any call (`perf`'s own, one after an edit) is the same load an open waited twice the bound for: a page
-  // whose load held the main thread for longer than the bound and less than twice it opened, and `perf` then closed it (dev #371)
+  // whose load held the main thread for longer than the bound and less than twice it opened, and `perf` then closed it
   let done = false, heard = start, loading = false;
   const bound = () => (long || loading ? 2 : 1) * BOUND_MS * Math.min(4, Math.max(1, loadavg()[0]! / cpus().length)); // 4x at most: an endless loop still ends in 2 min
   const settled = p.then(() => { done = true; }, () => { done = true; });
   // a ping is pending at every moment, never waited on: a page stepping slow frames frees its main thread for one task
   // after each frame past a second (`step` in inject/clock.js), and a ping waited on for its 1 s and sent again a second
   // later was pending half the time, so a page whose frames came near a multiple of 2 s missed every one of them and was
-  // closed at the bound while it answered (dev #377: 6 s frames under SwiftShader, each ending 0.2 s after a ping's second)
+  // closed at the bound while it answered (6 s frames under SwiftShader, each ending 0.2 s after a ping's second)
   const ping = (g: Game) => { g.alive().then(ok => { if (ok && !done) heard = Date.now(); }); };
   for (;;) {
     await Promise.race([settled, sleep(1_000)]);
@@ -1269,9 +1303,9 @@ export async function guarded<T>(p: Promise<T>, name: string, page: () => Game |
     // an `eval` past the bound on Chrome is stopped and its page kept (#165: finite runs of 30 to 62 s lost the page and
     // its state in six scene loops), so a false stop on a starved host costs one eval and needs no busy-host sentence
     // a stop that cut a clock step (the code awaited a frame the harness stepped) closes the page, and says it was a
-    // frame, or two evals of the same work read as a hang and as a kept page (dev #320)
+    // frame, or two evals of the same work read as a hang and as a kept page
     // read once: closing the page ends the pending ping as heard (a closed page's error is no timeout), and the reply
-    // of a silent page then read "ran for 8 s without finishing" (dev #404)
+    // of a silent page then read "ran for 8 s without finishing"
     const silent = now - heard >= b, quiet = Math.round((now - heard) / 1000);
     let midFrame = false;
     if (name === "eval" && silent && g && await g.stop()) {
@@ -1293,11 +1327,11 @@ export async function guarded<T>(p: Promise<T>, name: string, page: () => Game |
 
 // Page errors the agent has been told of, per game. `open`, `observe`, `interact` and `eval` say which errors they
 // raised; the other page tools did not, so a frame loop that threw every frame read "within budget" in `perf` and a
-// shader that failed to compile read as objects "never visible" in `look` (AA-3D full-1).
+// shader that failed to compile read as objects "never visible" in `look` (AA-3D).
 const told = new WeakMap<Game, number>();
 const BETWEEN = new Set(["interact", "eval"]);
 const OWN_ERRORS = new Set(["open", "observe", "interact", "eval", "check", "invariants", "test", "contract", "asset_search", "model_audit", "model_run", "model_look", "sheet", "publish"]);
-/** An error whose first line is empty: a `throw ""` or an empty console.error printed a blank line under its count (dev #329). */
+/** An error whose first line is empty: a `throw ""` or an empty console.error printed a blank line under its count. */
 const NO_TEXT = "an error with no text (an empty throw, rejection or console.error; the page gave nothing more)";
 /** Page errors, the same ones counted once each, or "" when there are none. */
 export function errorsText(errors: string[]): string {
@@ -1310,9 +1344,9 @@ export function errorsText(errors: string[]): string {
   return `\nPage errors since the last call (${errors.length}):\n${lines.join("\n")}${kinds > 5 ? `\n… ${kinds - 5} more kinds` : ""}${shader}`;
 }
 // three's shader error below its first line: the material it names (WebGLRenderer only), the compiler's first error and
-// the source line it points at; a WebGPURenderer on WebGL 2 names no material, so the line is how to find it (dev #304)
+// the source line it points at; a WebGPURenderer on WebGL 2 names no material, so the line is how to find it
 const shaderLog = (e: string) => {
-  // WebGPU: three's compilation-info line names the pipeline (its material type), the stage and the WGSL line (dev #332)
+  // WebGPU: three's compilation-info line names the pipeline (its material type), the stage and the WGSL line
   const wgsl = e.match(/^THREE\.WebGPURenderer \[(\S+) \/ (\w+) error\] at line [\d:]+: (.+)\n\s*(.*)/);
   if (wgsl) return `${wgsl[1]!.match(/_(\w+)_\d+$/)?.[1] ?? wgsl[1]} ${wgsl[2]}: ${wgsl[3]!.trim()}${wgsl[4]?.trim() ? ` at \`${wgsl[4].trim().slice(0, 160)}\`` : ""}`.slice(0, 300);
   const mat = e.match(/^Material Name: (.+)$/m)?.[1]?.trim(), type = e.match(/^Material Type: (.+)$/m)?.[1]?.trim();
@@ -1341,11 +1375,29 @@ export function reloadCause(log: string[], from: { length: number; last?: string
   return "";
 }
 const body = (r: Result) => r.content[0]?.type === "text" ? r.content[0].text : "";
+/** Where `look`'s `file` goes: a .png under cwd, or why not. */
+function lookFile(cwd: string, file: unknown): string | Error {
+  const to = resolve(cwd, String(file)), rel = relative(cwd, to);
+  if (!rel || rel.startsWith("..") || resolve(rel) === rel) return new Error(`file: ${file} is outside the project (${cwd}); give a path under it, e.g. paprika3d/shots/menu.png`);
+  if (!/\.png$/i.test(to)) return new Error(`file: ${file} is not a .png; the picture is a PNG`);
+  return to;
+}
+/** Copies the reply's picture to `to` and says so: loops hand pictures on as project files, and run folders get pruned. */
+function keepPicture(r: Result, to: string, cwd: string) {
+  const pic = body(r).match(/^Picture: (\S+\.png)/m)?.[1];
+  if (!pic || !existsSync(pic)) return;
+  mkdirSync(dirname(to), { recursive: true });
+  copyFileSync(pic, to);
+  r.content[0] = { type: "text", text: `${body(r)}\nSaved ${relative(cwd, to)} (a copy of the picture).` };
+}
 const withText = (r: Result, t: string): Result => ({ ...r, content: [{ type: "text", text: t }, ...r.content.slice(r.content[0]?.type === "text" ? 1 : 0)] });
 
 /** A field of a tool's schema, as checkArgs reads it. */
 type Field = { type?: string | string[]; description?: string; items?: { type?: unknown }; minItems?: number; maxItems?: number };
 // names agents sent from other APIs: 100 scene-loop `eval` calls sent CDP's `expression` and ran `undefined`
+/** Names agents guess for a field before its schema loads, taken as that field when the call does not also give it: one
+    retry each (2026-11-22..12-06). Other near names are refused with a guess (ALIASES). */
+const TAKEN: Record<string, Record<string, string>> = { interact: { actions: "steps", observe: "trace" } };
 const ALIASES: Record<string, string> = { expression: "code", js: "code", script: "code", width: "size", height: "size", path: "file", q: "query", prompt: "query" };
 /** Levenshtein distance, for the field a misspelt one meant. */
 function edits(a: string, b: string): number {
@@ -1375,11 +1427,12 @@ export function checkArgs(name: string, args: Record<string, any>, openCwd: stri
   const { properties: props, required = [] } = tool.inputSchema as unknown as { properties: Record<string, Field>; required?: string[] };
   const fields = Object.keys(props), has = (k: string) => Object.hasOwn(props, k);
   if (kind(args) !== "object") return `\`${name}\` takes its arguments as an object: ${fields.join(", ")}`;
+  for (const [k, to] of Object.entries(TAKEN[name] ?? {})) if (args[k] != null && args[to] == null) { args[to] = args[k]; delete args[k]; }
   // a page tool works on its game's page, so a `cwd` naming that project is what was meant; another project's is not
   const here = (k: string) => k === "cwd" && (!openCwd || resolve(String(args.cwd)) === openCwd);
   const unknown = Object.keys(args).filter(k => args[k] != null && !has(k) && k !== "game" && !here(k));
   if (unknown.length) return unknown.map(k => {
-    const alias = Object.hasOwn(ALIASES, k) && has(ALIASES[k]!) ? ALIASES[k] : undefined;
+    const to = TAKEN[name]?.[k] ?? ALIASES[k], alias = to && has(to) ? to : undefined;
     // within 3 edits and under half the name, so a short name gets no unrelated guess (`frames` is 3 from `game`)
     const near = alias ?? fields.map(f => ({ f, d: edits(k.toLowerCase(), f.toLowerCase()) })).filter(({ d }) => d <= 3 && 2 * d < k.length).sort((x, y) => x.d - y.d)[0]?.f;
     return `\`${name}\` has no \`${k}\`${k === "cwd" ? `: it works on the game opened from ${openCwd}; \`open\` ${resolve(String(args.cwd))} first to work there`
@@ -1388,6 +1441,8 @@ export function checkArgs(name: string, args: Record<string, any>, openCwd: stri
   const missing: string[] = [];
   for (const f of required) if (args[f] == null) {
     if (f === "cwd" && openCwd) args.cwd = openCwd;
+    // a plain search writes nothing into a project: only a pick or an image crop needs one
+    else if (f === "cwd" && name === "asset_search" && !args.pick && !args.image) continue;
     else missing.push(`\`${name}\` needs \`${f}\`${about(props[f]!)}`);
   }
   if (missing.length) return missing.join("\n");
@@ -1410,17 +1465,19 @@ export function checkArgs(name: string, args: Record<string, any>, openCwd: stri
 }
 
 const NOTES_RAN = new Set(["look", "interact", "eval", "test"]); // the tools that call noteTest
+/** Whether a tool works on a game's page (takes `game`); the others never read it, so a closed page is not reopened for them. */
+const gameTool = (name: string) => "game" in ((TOOLS.find(t => t.name === name)?.inputSchema.properties ?? {}) as object);
 function call(name: string, args: Record<string, any>): Promise<Result> {
   const tool = !HIDDEN.includes(name) && TOOL_FNS[name]; // a hidden tool is not called by name either
   if (!tool) throw { code: -32602, message: `unknown tool ${name}` };
   // a tool that takes no `game` (the model tools share one modelling page, `sheet`, `publish`) runs with main's calls whatever it was passed
-  const takesGame = "game" in ((TOOLS.find(t => t.name === name)?.inputSchema.properties ?? {}) as object);
+  const takesGame = gameTool(name);
   const named = takesGame && typeof args.game === "string" && args.game.trim() ? args.game.trim() : "main", slot = slotOf(named);
   // the page's size when the call runs, held here: as opened, or an `interact` resize's until the next reload (browser.ts reload())
   const own = { width: slot.opened.size?.[0] ?? VIEWPORT.width, height: slot.opened.size?.[1] ?? VIEWPORT.height }, resized = slot.game?.resized;
   const bad = checkArgs(name, args, slot.cwd, slot.game ? [own, ...resized ? [resized] : []] : []);
   if (bad) return Promise.resolve(fail(bad + REPORT_ASK)); // before the queue, so it never waits behind another call
-  // send_feedback needs no page: it never waits in the queue behind a long call or reopens a closed page (dev #375)
+  // send_feedback needs no page: it never waits in the queue behind a long call or reopens a closed page
   if (name === REPORT_TOOL.name) return running.run(slot, () => tool(args)).catch(e => fail(String((e as Error)?.message ?? e)));
   // `perf` with optimize runs a trial per switch and the final test, as `check` runs keypoints: the long tools' bound, and
   // no page-error list after it (a reverted switch's error is in its row)
@@ -1429,7 +1486,8 @@ function call(name: string, args: Record<string, any>): Promise<Result> {
   const once = (start: number) => answer(name, (async () => {
     let note = "";
     const from = s.game ? told.get(s.game) ?? s.game.errors.length : 0; // a game running in real time can throw between calls
-    if (name !== "open" && gone()) { await reopen(); note = `${REOPENED}${newRun()}\n`; }
+    // a tool that takes no game never reads the page: reopening the main game (another project's, for publish) was an open for nothing
+    if (name !== "open" && takesGame && gone()) { await reopen(); note = `${REOPENED}${newRun()}\n`; }
     else if (s.game && (FRESH.has(name) || name === "reference" && args.compare)) { // reference reads the page only to compare (#149)
       const print = fingerprint(s.cwd);
       if (print !== s.loadedPrint) { owed.delete(s.game); await s.game.reload(); s.loadedPrint = print; note = reloaded(s.game.loadMs); }
@@ -1444,21 +1502,24 @@ function call(name: string, args: Record<string, any>): Promise<Result> {
     if (s.game) { hookReset.delete(s.game); hookPaused.delete(s.game); }
     if (s.game && name !== "open" && !existsSync(s.game.runDir)) { mkdirSync(s.game.runDir, { recursive: true }); note += `Run folder was deleted; made it again: ${s.game.runDir}\n`; } // #251
     const at = s.game?.errors.length ?? 0;
-    // for the finish check: this call is playing the sources as they are now (a Stop while it runs in the background, dev #384)
+    // for the finish check: this call is playing the sources as they are now (a Stop while it runs in the background)
     if (s.game && NOTES_RAN.has(name)) { s.playing = join(s.game.runDir, "playing.json"); try { writeFileSync(s.playing, JSON.stringify({ tool: name, at: new Date().toISOString(), pid: process.pid })); } catch {} }
+    const keepAt = (name === "look" || name === "interact" && args.look) && args.file !== undefined ? lookFile(s.cwd, args.file) : undefined;
+    if (keepAt instanceof Error) return fail(keepAt.message);
     const r = await tool(args);
+    if (keepAt && !r.isError) keepPicture(r, keepAt, s.cwd);
     if (s.game && !OWN_ERRORS.has(name)) { const g = s.game; await g.queue(() => gpuSettled(g.page)); }
     // what the page ran, for the finish check; a look or play that failed is not its last look (noteTest)
-    if (s.game && NOTES_RAN.has(name) && !r.isError) { const g = s.game; await g.queue(() => pageRan(g)).then(files => writeFileSync(join(g.runDir, "ran.json"), JSON.stringify({ files }))).catch(() => {}); }
+    if (s.game && NOTES_RAN.has(name) && !r.isError) { const g = s.game; const cwd = s.cwd; await g.queue(() => pageRan(g)).then(files => writeFileSync(join(g.runDir, "ran.json"), JSON.stringify({ files, hashes: contentHashes(cwd, files) }))).catch(() => {}); }
     // after an error's first line and the lines it threw at: a reply that began "Reloaded (sources changed)" read as that (#166)
     if (note && r.content[0]?.type === "text") r.content[0] = { type: "text", text: r.isError ? r.content[0].text.replace(/^.*(\nat .*)*/, l => `${l}\n${note.trimEnd()}`) : note + r.content[0].text };
     if (s.game && !OWN_ERRORS.has(name) && !optimizing && r.content[0]?.type === "text") {
-      // a look's errors lead: under eight ordinary lines about an empty frame, a page that crashed at load read as fine (opinion-15)
+      // a look's errors lead: under eight ordinary lines about an empty frame, a page that crashed at load read as fine
       const errs = errorsText(s.game.errors.slice(from)), t = r.content[0].text;
       r.content[0] = { type: "text", text: name === "look" && errs && !r.isError ? `${errs.slice(1)}\n${t}` : t + errs };
     }
     // interact and eval tell the errors their own run raised; the ones logged since the last call (a WebGPU shader's,
-    // a GPU round trip after its frame) are told here, or no reply but observe's ever named them (dev #332)
+    // a GPU round trip after its frame) are told here, or no reply but observe's ever named them
     else if (s.game && BETWEEN.has(name) && r.content[0]?.type === "text") r.content[0] = { type: "text", text: r.content[0].text + errorsText(s.game.errors.slice(from, at)) };
     if (s.game) told.set(s.game, s.game.errors.length);
     return r;
@@ -1498,6 +1559,7 @@ export function answer(name: string, p: Promise<Result>, page: () => Game | null
   // reload it sent during one call (an `eval`'s lazy import) lands in the next call that steps a frame
   const g0 = page(), log = g0?.serverLog, from = (g0 && heard.get(g0)) ?? { length: 0 };
   if (g0) { heardBefore.set(g0, from); heard.set(g0, { length: g0.serverLog.length, last: g0.serverLog.at(-1) }); }
+  const navs = g0?.strayNavs;
   return guarded(p, name, page, long, start).catch(async e => {
     const game = page();
     if (e instanceof Hung) return fail(e.message);
@@ -1509,13 +1571,13 @@ export function answer(name: string, p: Promise<Result>, page: () => Game | null
     // URL, since a plain reload of an about:blank the code went to never boots (#29)
     // (a recording sees it only at its stop, since its steps sleep in the server: record.ts says so in REC_NAVIGATED)
     // (run() in input.ts follows a step that sent the page to another URL; the rest come here)
-    if (game && (NAV_LOST.test(message) || message.includes(REC_NAVIGATED))) {
+    if (game && (NAV_LOST.test(message) || message.includes(REC_NAVIGATED) || game === g0 && game.strayNavs !== navs)) {
       const reloaded = await game.reload(undefined, game.url).then(() => true, () => false);
       // the dev server's log line is read after the reload, by which time its output has arrived
       if (reloaded) return fail(message + NAVIGATED + (log === game.serverLog ? reloadCause(game.serverLog, from) : ""));
     }
     // its Chrome closed while the call ran
-    if (name !== "open" && gone() && await reopen().then(() => true, () => false))
+    if (name !== "open" && gameTool(name) && gone() && await reopen().then(() => true, () => false))
       return fail(`${message}\nThe harness's Chrome closed while this ran, so the harness opened the game again: paused at frame 0. Run the call again.\n${newRun()}`);
     // puppeteer's "Increase the 'protocolTimeout'" is nothing the agent can do (51 `look` timeouts in AA-3D 2026-10-15).
     // A page that answered pings but not this command for 180 s (a screenshot after Chrome's GPU process died) answered
@@ -1618,6 +1680,7 @@ async function* lines(stream: AsyncIterable<Uint8Array>): AsyncGenerator<string>
 
 /** Serves MCP on stdin/stdout until stdin closes, then closes the game and its Chrome. */
 export async function serve(): Promise<void> {
+  const inFlight = new Map<unknown, { cancelled: boolean }>();
   const send = (msg: unknown) => { process.stdout.write(JSON.stringify(msg) + "\n"); };
   listChanged = () => send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
   const stop = async () => {
@@ -1632,8 +1695,12 @@ export async function serve(): Promise<void> {
     try { msg = JSON.parse(line); }
     catch { send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }); continue; }
     // A notification (notifications/initialized, cancelled) gets no reply; nor does a response, as the server sends no requests.
+    if (msg?.method === "notifications/cancelled") { const r = inFlight.get(msg.params?.requestId); if (r) r.cancelled = true; }
     if (msg?.id === undefined || msg.id === null || typeof msg.method !== "string") continue;
-    handle(msg.method, msg.params).then(
+    const token = msg.params?._meta?.progressToken;
+    const ctx = { cancelled: false, progress: token === undefined ? undefined : (progress: number, total: number, message: string) => send({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: token, progress, total, message } }) };
+    inFlight.set(msg.id, ctx);
+    request.run(ctx, () => handle(msg.method, msg.params)).finally(() => inFlight.delete(msg.id)).then(
       (result) => send({ jsonrpc: "2.0", id: msg.id, result }),
       (err) => {
         if (!err?.code) log(`${msg.method}: ${err?.stack ?? err}`);

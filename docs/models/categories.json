@@ -40,7 +40,7 @@
      "site": "discourse"
     }
    ],
-   "notes": "Most leafy trees here draw their canopy as flat cards cut out by a leaf texture's alpha channel. Give those materials `alphaTest` and `side: THREE.DoubleSide` and leave `transparent` off: alpha testing writes depth, so the leaves need no sorting and stop flickering as the camera turns. The low-poly ones (860 of the 1,536 that pass) are solid shapes in flat colours and need neither.\n\nFor a forest, load one tree and copy each of its meshes into an `InstancedMesh`, one per mesh and material, giving every copy a random turn and a slightly different scale. Hundreds of trees then cost a handful of draw calls. Far from the camera, swap the detailed model for a low-poly stand-in with `THREE.LOD`. Each tree is scaled to its real height (6 m for the median one), which keeps a forest in proportion with a player of human size. Of these, 73 are animated; play their clips through an `AnimationMixer`.",
+   "notes": "Most leafy trees here draw their canopy as flat cards cut out by a leaf texture's alpha channel. Give those materials `alphaTest` and `side: THREE.DoubleSide` and leave `transparent` off: alpha testing writes depth, so the leaves need no sorting and stop flickering as the camera turns. The low-poly ones (860 of the 1,535 that pass) are solid shapes in flat colours and need neither.\n\nFor a forest, load one tree and copy each of its meshes into an `InstancedMesh`, one per mesh and material, giving every copy a random turn and a slightly different scale. Hundreds of trees then cost a handful of draw calls. Far from the camera, swap the detailed model for a low-poly stand-in with `THREE.LOD`. Each tree is scaled to its real height (6 m for the median one), which keeps a forest in proportion with a player of human size. Of these, 73 are animated; play their clips through an `AnimationMixer`.",
    "related": [
     "palm-trees",
     "flowers",
@@ -122,7 +122,8 @@
    "related": [
     "trees",
     "palm-trees",
-    "plants"
+    "plants",
+    "insects"
    ],
    "reject": {
     "f3270315074346549abe21f207685441": "broken: black garbled bush",
@@ -332,7 +333,8 @@
    "related": [
     "trees",
     "palm-trees",
-    "flowers"
+    "flowers",
+    "bridges"
    ],
    "reject": {
     "c6b9a92e244c4f3bb676ddb6b5bde5c3": "wrong_object: single rock",
@@ -594,7 +596,9 @@
     "trucks",
     "tanks",
     "boats",
-    "airplanes"
+    "airplanes",
+    "bicycles",
+    "trains"
    ],
    "reject": {
     "e87d9b96bd534135b635e39f92b4c635": "wrong_object: scattered car parts",
@@ -636,7 +640,8 @@
     "cars",
     "tanks",
     "boats",
-    "airplanes"
+    "airplanes",
+    "trains"
    ],
    "reject": {
     "286cb8ba408547b9b5290e543a01214d": "duplicate: same forklift as cell 1",
@@ -883,7 +888,8 @@
     "cars",
     "trucks",
     "tanks",
-    "boats"
+    "boats",
+    "aliens"
    ],
    "reject": {
     "98d0d7fad7884fe4820c6c89d545f054": "wrong_object: control panel and case",
@@ -936,7 +942,8 @@
    "related": [
     "castles",
     "windmills",
-    "doors"
+    "doors",
+    "buildings"
    ],
    "reject": {
     "ac8d29271d074ba1923db1b556ce9b6b": "broken: black blob, not a house",
@@ -982,7 +989,9 @@
    "related": [
     "houses",
     "windmills",
-    "doors"
+    "doors",
+    "knights",
+    "dragons"
    ],
    "reject": {
     "d9236015b78f4168baecc3700773ff5b": "duplicate: block castle like cell 13",
@@ -1133,7 +1142,8 @@
     "sofas",
     "cabinets",
     "kitchen",
-    "bathroom"
+    "bathroom",
+    "tables"
    ],
    "reject": {
     "995fa1e626284e50b9d536a59e50583b": "duplicate: same lounge chair set",
@@ -1170,7 +1180,8 @@
     "chairs",
     "cabinets",
     "kitchen",
-    "bathroom"
+    "bathroom",
+    "beds"
    ],
    "reject": {
     "7d76316f8a5a41f799a219b4e5dd9915": "wrong_object: room scene not sofa",
@@ -1214,7 +1225,8 @@
     "chairs",
     "sofas",
     "kitchen",
-    "bathroom"
+    "bathroom",
+    "beds"
    ],
    "reject": {
     "11dfbd61f02a491a98119bdb482f818e": "wrong_object: a desk table",
@@ -1274,7 +1286,9 @@
     "chairs",
     "sofas",
     "cabinets",
-    "bathroom"
+    "bathroom",
+    "food",
+    "fruit"
    ],
    "reject": {
     "74ba60b7bddb440ab182dea15b33c722": "wrong_object: dark crate-like box",
@@ -1361,7 +1375,10 @@
     "chairs",
     "sofas",
     "cabinets",
-    "kitchen"
+    "kitchen",
+    "tables",
+    "beds",
+    "lamps"
    ],
    "reject": {
     "74ba60b7bddb440ab182dea15b33c722": "wrong_object: furnace stove",
@@ -1482,7 +1499,8 @@
     "barrels",
     "books",
     "shoes",
-    "cups"
+    "cups",
+    "instruments"
    ],
    "not": [
     "hero",
@@ -1708,7 +1726,8 @@
     "barrels",
     "books",
     "guitars",
-    "shoes"
+    "shoes",
+    "lamps"
    ],
    "reject": {
     "288260d7b8f74ce38fc390979c23f2f4": "broken: white garbled book mesh",
@@ -1748,7 +1767,8 @@
     "barrels",
     "books",
     "guitars",
-    "shoes"
+    "shoes",
+    "chests"
    ],
    "reject": {
     "2d28af5bf9d24d9bb4f8947438961e0e": "wrong_object: textured sphere",
@@ -1787,12 +1807,13 @@
      "site": "discourse"
     }
    ],
-   "notes": "A helmet is mostly metal, and a metallic `MeshStandardMaterial` with no environment map renders nearly black: set `scene.environment` before judging the look. The page includes a version of the damaged sci-fi helmet that is a common glTF test model, a good check that lighting and tone mapping are set up.\n\nTo put a helmet on a character, find the head bone (often named `Head` or `mixamorigHead`) with `getObjectByName` and `add` the helmet to it, then move it into place in the bone's own space. The bone's scale passes to the helmet, so check its size with `look` after attaching it.\n\nOf the 504 that pass the checks, 23 carry a 2048 px texture and 24 are AI-generated. A pick for a page with several helmets can be cut down with `model_audit`'s `shrink`, which caps each texture's longer side, at 1024 for example.",
+   "notes": "A helmet is mostly metal, and a metallic `MeshStandardMaterial` with no environment map renders nearly black: set `scene.environment` before judging the look. The page includes a version of the damaged sci-fi helmet that is a common glTF test model, a good check that lighting and tone mapping are set up.\n\nTo put a helmet on a character, find the head bone (often named `Head` or `mixamorigHead`) with `getObjectByName` and `add` the helmet to it, then move it into place in the bone's own space. The bone's scale passes to the helmet, so check its size with `look` after attaching it.\n\nOf the 502 that pass the checks, 23 carry a 2048 px texture and 24 are AI-generated. A pick for a page with several helmets can be cut down with `model_audit`'s `shrink`, which caps each texture's longer side, at 1024 for example.",
    "related": [
     "barrels",
     "books",
     "guitars",
-    "shoes"
+    "shoes",
+    "knights"
    ],
    "reject": {
     "1463a7ae83cb463e8284b5d3ea63910c": "wrong_object: full armored body",
@@ -1870,7 +1891,8 @@
     "barrels",
     "books",
     "guitars",
-    "shoes"
+    "shoes",
+    "food"
    ],
    "reject": {
     "2b141496ab3a41618d62b46dfa56f37d": "broken: tiny black speck",
@@ -1988,7 +2010,8 @@
     "barrels",
     "books",
     "guitars",
-    "shoes"
+    "shoes",
+    "knights"
    ],
    "reject": {
     "7421b2b9d7c6427d8f719a708a841c25": "wrong_object: gun-blade firearm",
@@ -2029,12 +2052,13 @@
      "site": "discourse"
     }
    ],
-   "notes": "Soldiers are mostly characters at human height (1.8 m in the median), and 371 are rigged and 270 animated. Filter with `rigged: true` or `animated: true` in `asset_search` when the game needs them to move, since a soldier in a fixed pose cannot be animated in three.js without a rig.\n\nClips play on another soldier when the bone names match, as they do between Mixamo exports; when the names differ, `SkeletonUtils.retargetClip` maps one skeleton's clip onto another. A squad of the same soldier needs `SkeletonUtils.clone` for each copy and its own `AnimationMixer`, because a plain `clone()` leaves the copies bound to the first skeleton.\n\nA weapon goes in the hand by adding it to the hand bone. 45 soldiers carry a 2048 px texture and 46 are AI-generated; a squad of the heavier ones is worth a `perf` run once it is on screen.",
+   "notes": "Soldiers are mostly characters at human height (1.8 m in the median), and 350 are rigged and 268 animated. Filter with `rigged: true` or `animated: true` in `asset_search` when the game needs them to move, since a soldier in a fixed pose cannot be animated in three.js without a rig.\n\nClips play on another soldier when the bone names match, as they do between Mixamo exports; when the names differ, `SkeletonUtils.retargetClip` maps one skeleton's clip onto another. A squad of the same soldier needs `SkeletonUtils.clone` for each copy and its own `AnimationMixer`, because a plain `clone()` leaves the copies bound to the first skeleton.\n\nA weapon goes in the hand by adding it to the hand bone. 45 soldiers carry a 2048 px texture and 46 are AI-generated; a squad of the heavier ones is worth a `perf` run once it is on screen.",
    "related": [
     "zombies",
     "pirates",
     "robots",
-    "animated-characters"
+    "animated-characters",
+    "knights"
    ],
    "reject": {
     "9e604bcaed8a428f8514446304c85dcc": "ip: named anime character Koharu",
@@ -2089,7 +2113,8 @@
     "soldiers",
     "pirates",
     "robots",
-    "animated-characters"
+    "animated-characters",
+    "monsters"
    ],
    "reject": {
     "a9aee70a10474cd5b23a5a327e9034af": "wrong_object: polar bear",
@@ -2128,7 +2153,8 @@
     "soldiers",
     "zombies",
     "robots",
-    "animated-characters"
+    "animated-characters",
+    "chests"
    ],
    "reject": {
     "25fe22626ea545e29f5ccca0489db881": "wrong_object: house not pirate",
@@ -2161,12 +2187,13 @@
      "site": "discourse"
     }
    ],
-   "notes": "Many robots and mechs are built from separate rigid parts rather than one skinned body: a turret, arms, legs, each its own node. List the node names with `eval` by traversing `gltf.scene`, then turn a part with `getObjectByName` and its `rotation`; parts parented to each other move together, as a robot arm's joints do. Of the 2,059 that pass the checks, 366 are rigged and 397 animated.\n\nThe demand here includes URDF robots. These files are GLB, not URDF, so the joint limits a URDF loader reads are not in them; set your own limits in code with `THREE.MathUtils.clamp`.\n\nGlowing eyes and panels are emissive materials; a bloom pass with a threshold above the hull's brightness makes them glow without washing out the metal. Sci-fi (842) and stylized (798) robots look different enough that one scene reads better with one of them.",
+   "notes": "Many robots and mechs are built from separate rigid parts rather than one skinned body: a turret, arms, legs, each its own node. List the node names with `eval` by traversing `gltf.scene`, then turn a part with `getObjectByName` and its `rotation`; parts parented to each other move together, as a robot arm's joints do. Of the 2,058 that pass the checks, 366 are rigged and 397 animated.\n\nThe demand here includes URDF robots. These files are GLB, not URDF, so the joint limits a URDF loader reads are not in them; set your own limits in code with `THREE.MathUtils.clamp`.\n\nGlowing eyes and panels are emissive materials; a bloom pass with a threshold above the hull's brightness makes them glow without washing out the metal. Sci-fi (842) and stylized (798) robots look different enough that one scene reads better with one of them.",
    "related": [
     "soldiers",
     "zombies",
     "pirates",
-    "animated-characters"
+    "animated-characters",
+    "aliens"
    ],
    "reject": {
     "045dc53e101549d18c7161a358f7a82e": "broken: exploded body parts",
@@ -2208,7 +2235,7 @@
      "site": "discourse"
     }
    ],
-   "notes": "Every one of these 2,764 is animated, and 2,505 are rigged. Play one with an `AnimationMixer`: `mixer.clipAction(gltf.animations[0]).play()`, then `mixer.update(dt)` each frame with the frame's time in seconds. Find a clip by name with `THREE.AnimationClip.findByName(gltf.animations, 'Run')`; many files hold a single clip named after the move.\n\nFor a character controller, blend between idle, walk and run with `crossFadeTo` over a fraction of a second, and match the walk's `timeScale` to the speed so the feet do not slide. Clips with root motion move the hips forward and snap back at each loop; an in-place clip, or one with the hips' position track removed, lets your code move the character instead.\n\nSeveral copies of one character need `SkeletonUtils.clone`. The median file is 0.38 MB, and none carries a 2048 px texture.",
+   "notes": "Every one of these 2,759 is animated, and 2,500 are rigged. Play one with an `AnimationMixer`: `mixer.clipAction(gltf.animations[0]).play()`, then `mixer.update(dt)` each frame with the frame's time in seconds. Find a clip by name with `THREE.AnimationClip.findByName(gltf.animations, 'Run')`; many files hold a single clip named after the move.\n\nFor a character controller, blend between idle, walk and run with `crossFadeTo` over a fraction of a second, and match the walk's `timeScale` to the speed so the feet do not slide. Clips with root motion move the hips forward and snap back at each loop; an in-place clip, or one with the hips' position track removed, lets your code move the character instead.\n\nSeveral copies of one character need `SkeletonUtils.clone`. The median file is 0.38 MB, and none carries a 2048 px texture.",
    "related": [
     "soldiers",
     "zombies",
@@ -2253,7 +2280,7 @@
      "site": "discourse"
     }
    ],
-   "notes": "A rigged character has a skeleton, but not every file here brings moves: 3,622 are rigged and 2,505 of those carry clips. A rig without clips can take Mixamo animations when its bones carry Mixamo's names. GLTFLoader drops the colon from a bone name, so `mixamorig:Hips` becomes `mixamorigHips`, and a clip's track names have to match that.\n\nTo pose a bone yourself, find it with `getObjectByName` and set its `rotation` after `mixer.update(dt)` in the same frame; the mixer writes every animated bone on each update and would overwrite an earlier change. Add a `THREE.SkeletonHelper(model)` to the scene to see the bones while you work.\n\nMany are in a T-pose or A-pose, the bind pose, which is what you see until a clip plays. Stylized rigs lead here (1,728), and none carries a 2048 px texture.",
+   "notes": "A rigged character has a skeleton, but not every file here brings moves: 3,586 are rigged and 2,500 of those carry clips. A rig without clips can take Mixamo animations when its bones carry Mixamo's names. GLTFLoader drops the colon from a bone name, so `mixamorig:Hips` becomes `mixamorigHips`, and a clip's track names have to match that.\n\nTo pose a bone yourself, find it with `getObjectByName` and set its `rotation` after `mixer.update(dt)` in the same frame; the mixer writes every animated bone on each update and would overwrite an earlier change. Add a `THREE.SkeletonHelper(model)` to the scene to see the bones while you work.\n\nMany are in a T-pose or A-pose, the bind pose, which is what you see until a clip plays. Stylized rigs lead here (1,716), and none carries a 2048 px texture.",
    "related": [
     "soldiers",
     "zombies",
@@ -2294,7 +2321,7 @@
      "site": "discourse"
     }
    ],
-   "notes": "These are light: the median character has 2,170 triangles in a 0.07 MB file, so a crowd costs little geometry. What costs more in a skinned crowd is the draw calls and the bone updates, one set per character. Characters that share one palette texture can share one material, so the renderer changes state less often between them.\n\nMany low-poly characters are coloured from a small palette image. Set `texture.magFilter = THREE.NearestFilter` and `minFilter = THREE.NearestFilter` (or `generateMipmaps = false`) so the colour cells stay crisp instead of blending into their neighbours. Faceted faces read clearly with `flatShading: true` on the material.\n\nOf the 1,712 that pass the checks, 501 are rigged and 399 animated; filter with `rigged: true` in `asset_search` for one that will walk.",
+   "notes": "These are light: the median character has 2,170 triangles in a 0.07 MB file, so a crowd costs little geometry. What costs more in a skinned crowd is the draw calls and the bone updates, one set per character. Characters that share one palette texture can share one material, so the renderer changes state less often between them.\n\nMany low-poly characters are coloured from a small palette image. Set `texture.magFilter = THREE.NearestFilter` and `minFilter = THREE.NearestFilter` (or `generateMipmaps = false`) so the colour cells stay crisp instead of blending into their neighbours. Faceted faces read clearly with `flatShading: true` on the material.\n\nOf the 1,711 that pass the checks, 501 are rigged and 399 animated; filter with `rigged: true` in `asset_search` for one that will walk.",
    "related": [
     "soldiers",
     "zombies",
@@ -2349,7 +2376,7 @@
      "site": "discourse"
     }
    ],
-   "notes": "The character page covers a wide mix, from stylized students and cartoon figures to realistic adults, most of them between 1.55 m and 1.8 m tall. 2,924 of the 8,455 that pass the checks are rigged, and the rest hold a fixed pose, often a T-pose, with no skeleton to animate. When the character must move, search with `rigged: true`.\n\nFor a third-person game, collide with a capsule around the character, not its mesh, and let the camera follow a point at head height behind it. Hair is often drawn on cards with transparent texture: give those materials `alphaTest` around a half and `side: THREE.DoubleSide`, and turn off `transparent`, which sorts badly on overlapping strands.\n\nAccessories (a hat, glasses, a bag) go on a bone with `add`. Stylized characters lead here (3,925), ahead of realistic (1,492) and low-poly (1,356).",
+   "notes": "The character page covers a wide mix, from stylized students and cartoon figures to realistic adults, most of them between 1.55 m and 1.8 m tall. 2,899 of the 8,426 that pass the checks are rigged, and the rest hold a fixed pose, often a T-pose, with no skeleton to animate. When the character must move, search with `rigged: true`.\n\nFor a third-person game, collide with a capsule around the character, not its mesh, and let the camera follow a point at head height behind it. Hair is often drawn on cards with transparent texture: give those materials `alphaTest` around a half and `side: THREE.DoubleSide`, and turn off `transparent`, which sorts badly on overlapping strands.\n\nAccessories (a hat, glasses, a bag) go on a bone with `add`. Stylized characters lead here (3,912), ahead of realistic (1,477) and low-poly (1,356).",
    "related": [
     "soldiers",
     "zombies",
@@ -2398,7 +2425,9 @@
     "birds",
     "fish",
     "animated-animals",
-    "animals"
+    "animals",
+    "dogs",
+    "rabbits"
    ],
    "reject": {
     "3a2a6761e9264a31a448d0ebdc237c61": "ip: Cartoon Cat creepypasta",
@@ -2436,12 +2465,13 @@
      "site": "discourse"
     }
    ],
-   "notes": "A bird in flight follows a path: a `CatmullRomCurve3` through a few points, with `getPointAt(t)` for the position and `getTangentAt(t)` for the heading. `Object3D.lookAt` turns a model's positive z axis toward the target, which is glTF's forward, so point the bird at a point slightly ahead on the curve.\n\nWings that flap come from a clip: 65 birds are animated and 72 rigged. A flock of a few dozen is fine as cloned models with their own mixers; for hundreds, use a static bird in an `InstancedMesh` and move the instances, or write the flapping into the vertex shader, as the three.js GPU birds example does.\n\nSmall birds are about 0.3 m long at real size and disappear at a distance; scale them up with `height` if the camera stays far away. Stylized (219) and low-poly (115) lead here.",
+   "notes": "A bird in flight follows a path: a `CatmullRomCurve3` through a few points, with `getPointAt(t)` for the position and `getTangentAt(t)` for the heading. `Object3D.lookAt` turns a model's positive z axis toward the target, which is glTF's forward, so point the bird at a point slightly ahead on the curve.\n\nWings that flap come from a clip: 65 birds are animated and 71 rigged. A flock of a few dozen is fine as cloned models with their own mixers; for hundreds, use a static bird in an `InstancedMesh` and move the instances, or write the flapping into the vertex shader, as the three.js GPU birds example does.\n\nSmall birds are about 0.3 m long at real size and disappear at a distance; scale them up with `height` if the camera stays far away. Stylized (218) and low-poly (115) lead here.",
    "related": [
     "cats",
     "fish",
     "animated-animals",
-    "animals"
+    "animals",
+    "insects"
    ],
    "reject": {
     "c41b0a2930f4471dabd46bb10f10f7db": "wrong_object: platypus",
@@ -2518,12 +2548,14 @@
      "site": "discourse"
     }
    ],
-   "notes": "All 834 here are animated, and 683 of them rigged; the rest move by node or morph animation, which an `AnimationMixer` plays the same way. List a file's clips with `gltf.animations.map(a => a.name)` before wiring them, as names vary from author to author.\n\nAn animal walking across ground needs its pace matched to its speed. Set the walk action's `timeScale` from how fast the animal moves, so the feet stop sliding, and `crossFadeTo` the idle when it stops.\n\nSome animals here are very small at real size: a bee is 0.02 m and a springtail 0.003 m. Give `height` to `asset_search`'s pick to make one visible in a game. Dogs are well represented, in low-poly and realistic styles. None carries a 2048 px texture, and the median file is 0.3 MB.",
+   "notes": "All 833 here are animated, and 682 of them rigged; the rest move by node or morph animation, which an `AnimationMixer` plays the same way. List a file's clips with `gltf.animations.map(a => a.name)` before wiring them, as names vary from author to author.\n\nAn animal walking across ground needs its pace matched to its speed. Set the walk action's `timeScale` from how fast the animal moves, so the feet stop sliding, and `crossFadeTo` the idle when it stops.\n\nSome animals here are very small at real size: a bee is 0.02 m and a springtail 0.003 m. Give `height` to `asset_search`'s pick to make one visible in a game. Dogs are well represented, in low-poly and realistic styles. None carries a 2048 px texture, and the median file is 0.3 MB.",
    "related": [
     "cats",
     "birds",
     "fish",
-    "animals"
+    "animals",
+    "dragons",
+    "dinosaurs"
    ],
    "reject": {
     "48a915e2c4ce44239f0be46b5a3fafc4": "broken: empty render",
@@ -2571,7 +2603,10 @@
     "cats",
     "birds",
     "fish",
-    "animated-animals"
+    "animated-animals",
+    "dogs",
+    "horses",
+    "farm-animals"
    ],
    "reject": {
     "f3cb6791b6dd4064a5c8ab98d3ff5f01": "broken: tiny garbled render",
@@ -2665,7 +2700,7 @@
      "site": "discourse"
     }
    ],
-   "notes": "Sci-fi models lean on light they make themselves: emissive strips, screens and engines. Give those parts an `emissive` colour and `emissiveIntensity` above 1, and add `UnrealBloomPass` with a threshold that lets the glowing parts bloom while the hull stays crisp. Tone mapping (`renderer.toneMapping = THREE.ACESFilmicToneMapping`) keeps the bright parts from clipping to flat white.\n\nHolograms and shields are additive, see-through materials: `transparent: true`, `blending: THREE.AdditiveBlending`, `depthWrite: false`, and a scrolling texture offset for scan lines.\n\nThe page mixes props, weapons, characters, buildings and craft, from a 0.1 m fragment to a 100 m dreadnought. Of the 2,785 that pass the checks, 61 carry a 2048 px texture and 70 are AI-generated. Hard-surface panels depend on their normal maps, so keep those when you cap textures with `shrink`.",
+   "notes": "Sci-fi models lean on light they make themselves: emissive strips, screens and engines. Give those parts an `emissive` colour and `emissiveIntensity` above 1, and add `UnrealBloomPass` with a threshold that lets the glowing parts bloom while the hull stays crisp. Tone mapping (`renderer.toneMapping = THREE.ACESFilmicToneMapping`) keeps the bright parts from clipping to flat white.\n\nHolograms and shields are additive, see-through materials: `transparent: true`, `blending: THREE.AdditiveBlending`, `depthWrite: false`, and a scrolling texture offset for scan lines.\n\nThe page mixes props, weapons, characters, buildings and craft, from a 0.1 m fragment to a 100 m dreadnought. Of the 2,783 that pass the checks, 61 carry a 2048 px texture and 70 are AI-generated. Hard-surface panels depend on their normal maps, so keep those when you cap textures with `shrink`.",
    "related": [
     "voxel",
     "scanned",
@@ -2708,7 +2743,7 @@
      "site": "discourse"
     }
    ],
-   "notes": "Low-poly files are small (1,720 triangles and 0.06 MB in the median), so the cost of a low-poly scene is usually draw calls, not triangles. A level of many separate props can be merged per material with `mergeGeometries`, and repeated ones drawn as an `InstancedMesh`.\n\nThe faceted look depends on face normals. A model exported with smooth normals looks soft; `flatShading: true` on its material restores the facets. Models coloured per vertex need `vertexColors: true`, which GLTFLoader sets when the file has colours.\n\nFaceted surfaces under a shadow-casting light show stripes of shadow acne. Raise the light's `shadow.normalBias` slightly, and fit the shadow camera tightly around the play area so the shadow map's texels stay small. The page holds vehicles, plants, food, characters and buildings; 718 are rigged, and filtering with `type` in `asset_search` narrows the mix.",
+   "notes": "Low-poly files are small (1,720 triangles and 0.06 MB in the median), so the cost of a low-poly scene is usually draw calls, not triangles. A level of many separate props can be merged per material with `mergeGeometries`, and repeated ones drawn as an `InstancedMesh`.\n\nThe faceted look depends on face normals. A model exported with smooth normals looks soft; `flatShading: true` on its material restores the facets. Models coloured per vertex need `vertexColors: true`, which GLTFLoader sets when the file has colours.\n\nFaceted surfaces under a shadow-casting light show stripes of shadow acne. Raise the light's `shadow.normalBias` slightly, and fit the shadow camera tightly around the play area so the shadow map's texels stay small. The page holds vehicles, plants, food, characters and buildings; 717 are rigged, and filtering with `type` in `asset_search` narrows the mix.",
    "related": [
     "voxel",
     "scanned",
@@ -2772,7 +2807,7 @@
      "site": "discourse"
     }
    ],
-   "notes": "Animated does not always mean a character here: a trolley, storage boxes, a computer and a solar system move too, by node animation that an `AnimationMixer` plays as it plays a skeleton. Of the 4,921, 3,350 are rigged.\n\nA one-shot animation, such as a lid opening on a click, plays with `setLoop(THREE.LoopOnce)` and `clampWhenFinished = true`, and `reset().play()` runs it again. For an animation driven by scroll instead of time, call `action.play()` and set `action.paused = true`, then on each scroll set `action.time = progress * clip.duration` and call `mixer.update(0)`.\n\nA clip made for one skeleton plays on another when the bone names match. Every frame needs `mixer.update(dt)` with the time since the last frame, from `THREE.Timer` or `performance.now()`. The heights here vary widely, from small props to an entry listed at 60 m, so check each card's height before you place it.",
+   "notes": "Animated does not always mean a character here: a trolley, storage boxes, a computer and a solar system move too, by node animation that an `AnimationMixer` plays as it plays a skeleton. Of the 4,913, 3,343 are rigged.\n\nA one-shot animation, such as a lid opening on a click, plays with `setLoop(THREE.LoopOnce)` and `clampWhenFinished = true`, and `reset().play()` runs it again. For an animation driven by scroll instead of time, call `action.play()` and set `action.paused = true`, then on each scroll set `action.time = progress * clip.duration` and call `mixer.update(0)`.\n\nA clip made for one skeleton plays on another when the bone names match. Every frame needs `mixer.update(dt)` with the time since the last frame, from `THREE.Timer` or `performance.now()`. The heights here vary widely, from small props to an entry listed at 60 m, so check each card's height before you place it.",
    "related": [
     "voxel",
     "scanned",
@@ -2786,6 +2821,1398 @@
     "291679e37ca94e8cae32b393f4f90c59": "ip: Batter from OFF",
     "753100e6d73b4356b89ac7984283c7f7": "duplicate: crate like cell 2",
     "5d0e67370dd14d5ab2423406080369c6": "broken: black garbled textures"
+   }
+  },
+  {
+   "slug": "dragons",
+   "noun": "dragon",
+   "plural": "dragons",
+   "title": "Free dragon 3D models for three.js (GLB, CC BY)",
+   "query": "dragon",
+   "words": [
+    "dragon",
+    "wyvern",
+    "drake"
+   ],
+   "not": [
+    "dragonfly",
+    "fruit",
+    "dragonfruit"
+   ],
+   "types": [
+    "creature-animal",
+    "character-humanoid"
+   ],
+   "demand": [
+    {
+     "title": "Oriental dragon: draw contours, fill with fire (SVG)",
+     "url": "https://discourse.threejs.org/t/oriental-dragon-draw-contours-fill-with-fire-svg/29141",
+     "views": 1480,
+     "site": "discourse"
+    },
+    {
+     "title": "Girl on dragon flying through floating islands.",
+     "url": "https://discourse.threejs.org/t/girl-on-dragon-flying-through-floating-islands/40765",
+     "views": 703,
+     "site": "discourse"
+    },
+    {
+     "title": "Solo dev experimenting with a browser-based dragon flight game (Three.js, no engine)",
+     "url": "https://discourse.threejs.org/t/solo-dev-experimenting-with-a-browser-based-dragon-flight-game-three-js-no-engine/89607",
+     "views": 375,
+     "site": "discourse"
+    }
+   ],
+   "notes": "A dragon is usually the boss or the mount, so the rig matters more than the triangle count. Check the card: the rigged ones carry a skeleton you can pose, and the animated ones bring clips such as a fly cycle or a roar that an `AnimationMixer` plays. Fade between clips with `crossFadeTo` so a dragon that lands does not snap from flight to idle.\n\nWings are often thin single-sided planes; when the camera sees the underside, set `side: THREE.DoubleSide` on that material. For fire, keep the effect apart from the model: a particle emitter or a cone of additive sprites parented to the head bone (find it with `getObjectByName` once `model_look` has listed the bones) follows every turn of the neck. A dragon the player rides needs its saddle point as an empty or a bone, so the rider is a child of the skeleton and moves with it.",
+   "related": [
+    "dinosaurs",
+    "monsters",
+    "castles",
+    "knights"
+   ],
+   "reject": {
+    "4e50d21821484ca694fcddc413218891": "ip: Spike from My Little Pony",
+    "c8286497c7444e29842510a8fc111880": "wrong_object: human figure",
+    "dc7d64794cd343f4bfddcd036142fe9d": "ip: My Little Pony lookalike",
+    "089b18231d6e4f9080d49cae2c943fa6": "wrong_object: dinosaur",
+    "9e74bafc9d0e4d739b33a08e5361e7db": "ip: Godzilla lookalike"
+   }
+  },
+  {
+   "slug": "dinosaurs",
+   "noun": "dinosaur",
+   "plural": "dinosaurs",
+   "title": "Free dinosaur 3D models for three.js (GLB, CC BY)",
+   "query": "dinosaur",
+   "words": [
+    "dinosaur",
+    "dino",
+    "rex",
+    "raptor",
+    "velociraptor",
+    "triceratops",
+    "stegosaurus",
+    "brachiosaurus",
+    "pterodactyl",
+    "spinosaurus"
+   ],
+   "not": [
+    "toy",
+    "dinosaurs toy"
+   ],
+   "types": [
+    "creature-animal",
+    "character-humanoid",
+    "decoration"
+   ],
+   "demand": [
+    {
+     "title": "DinoDig - small archeology site with dinosauruses in voxel style",
+     "url": "https://discourse.threejs.org/t/dinodig-small-archeology-site-with-dinosauruses-in-voxel-style/90874",
+     "views": 235,
+     "site": "discourse"
+    }
+   ],
+   "notes": "Dinosaurs come in two kinds here: living animals with skin textures, often rigged for a walk or a roar, and skeletons for a museum or a dig site. The skeletons are many thin bones, so they cost more triangles than their size suggests; check the card before you fill a hall with them.\n\nEach model is scaled to its real height, which makes a long-necked sauropod tower over a raptor without any work from you. That size is also a camera problem: a dinosaur that fills the screen at the player's eye height needs the far plane pushed out and the near plane kept small, or its tail clips. For a herd, play one clip on every copy but start each mixer at a different time with `action.time`, so they do not walk in step.",
+   "related": [
+    "dragons",
+    "animals",
+    "animated-animals",
+    "terrain"
+   ],
+   "reject": {
+    "57aba232490c4f7689767050a0c5b2e7": "broken: pale untextured blob",
+    "a5ee758f8ab84898bb09f95956e1414e": "ip: Transformers-style dino robot",
+    "f1857da7740e4c4da9555d9d3054dd35": "wrong_object: bird",
+    "8e115ece3add4011bf97eb4f3de12600": "wrong_object: chicken",
+    "d28d7ce9e5df427780dc9a404a683fce": "ip: The Good Dinosaur lookalike",
+    "42010648d97c4d43a319db0255a08f7d": "wrong_object: mech walker",
+    "e534e1e7e7584342980ca3c4eb2a9d01": "wrong_object: bowl of food",
+    "676472fee703444dbe7971f198e325b7": "wrong_object: frog creature",
+    "a5ac1ec7cfe941ea86835895987ad9a1": "ip: The Good Dinosaur lookalike"
+   }
+  },
+  {
+   "slug": "horses",
+   "noun": "horse",
+   "plural": "horses",
+   "title": "Free horse 3D models for three.js (GLB, CC BY)",
+   "query": "horse",
+   "words": [
+    "horse",
+    "stallion",
+    "foal",
+    "mare"
+   ],
+   "not": [
+    "seahorse",
+    "rocking",
+    "horseshoe",
+    "carousel",
+    "pony",
+    "mlp",
+    "brony",
+    "equestria",
+    "unicorn",
+    "pegasus"
+   ],
+   "types": [
+    "creature-animal"
+   ],
+   "demand": [
+    {
+     "title": "Steve on a colorful galloping Horse",
+     "url": "https://discourse.threejs.org/t/steve-on-a-colorful-galloping-horse/89762",
+     "views": 289,
+     "site": "discourse"
+    }
+   ],
+   "notes": "A horse in a game is usually ridden, so look for the rigged and animated cards: a walk, a trot and a gallop that an `AnimationMixer` blends by speed. Set the weight of each action from how fast the horse moves, rather than switching clips, and the gait changes smoothly.\n\nTo seat a rider, add them as a child of the spine or saddle bone, which `model_look` lists by name; the rider then rises and falls with every stride. Horses are long, so a box collider from `Box3.setFromObject` sits poorly on slopes: use a capsule along the body, or two spheres, one at the shoulders and one at the hips. Manes and tails are often alpha-cut cards that want `alphaTest` and both faces drawn, like leaves on a tree.",
+   "related": [
+    "farm-animals",
+    "dogs",
+    "animals",
+    "animated-animals"
+   ],
+   "reject": {
+    "64745a10e86d459c8c2642f6f666dddd": "ip: My Little Pony character",
+    "80b938beff624ddd8d104643567d96bb": "ip: My Little Pony character",
+    "c5da53e2f2a74ccf9594b45c58ffffeb": "ip: My Little Pony character",
+    "4fe8d6113f354715a2da2a5552a72dc9": "ip: My Little Pony character",
+    "976b73b9159a4dc396d7188f98c52364": "ip: My Little Pony character",
+    "f1b7ffd6537946b49fa4e5a8aad6af2a": "ip: My Little Pony character",
+    "0149fbfe3af143c192e82f4cfe343fdd": "ip: My Little Pony character",
+    "79728f048e854e2db32eee6c267ea622": "ip: My Little Pony character",
+    "2f9e7a1893674e01bc0d4f8ed425cdf1": "ip: My Little Pony character",
+    "8360d919decb4f93a595914b131f0839": "ip: My Little Pony character",
+    "6fdf6206bf254acb9b23994aacd1f1ba": "ip: My Little Pony character",
+    "f2828c5f3cd543f2a7659f0d8d10b311": "ip: My Little Pony character",
+    "07aefdcb6d6e41feb2890373caf83c9d": "ip: My Little Pony character",
+    "0120ebb40850427ca7e409ef2ad26ec7": "ip: My Little Pony character",
+    "049a4e1095ed4b1598cd9d010c857bad": "ip: My Little Pony character",
+    "678ac9825f684477b51879038f2ceab3": "ip: My Little Pony character",
+    "bd50d617c3bb44c3922d9633244ec738": "ip: My Little Pony character",
+    "bcd71a87002548a9bd4b1ccafe3880ba": "ip: My Little Pony character",
+    "f2556cdcf6334624b51eeb2f1de0b5b7": "ip: My Little Pony character",
+    "03e3fbc3bf904c4e99ba4216f7748b11": "wrong_object: blob",
+    "bf851a4a22034bb68b80ee21ce834011": "ip: My Little Pony character"
+   }
+  },
+  {
+   "slug": "dogs",
+   "noun": "dog",
+   "plural": "dogs",
+   "title": "Free dog 3D models for three.js (GLB, CC BY)",
+   "query": "dog",
+   "words": [
+    "dog",
+    "puppy",
+    "corgi",
+    "husky",
+    "retriever",
+    "labrador",
+    "shiba",
+    "bulldog",
+    "poodle",
+    "dachshund",
+    "terrier"
+   ],
+   "not": [
+    "hot",
+    "hotdog",
+    "dogecoin"
+   ],
+   "types": [
+    "creature-animal"
+   ],
+   "demand": [
+    {
+     "title": "Demo of a threejs-based game - Dogeverse",
+     "url": "https://discourse.threejs.org/t/demo-of-a-threejs-based-game-dogeverse/49236",
+     "views": 756,
+     "site": "discourse"
+    },
+    {
+     "title": "Cat dog dans green nature",
+     "url": "https://discourse.threejs.org/t/cat-dog-dans-green-nature/50184",
+     "views": 625,
+     "site": "discourse"
+    }
+   ],
+   "notes": "Dogs are the most common companion in small three.js games, and the rigged ones here can sit, walk and run. For a pet that follows the player, steer the root toward a point a little behind them and let the mixer's run clip play faster as the gap grows; `timeScale` on the action does it without a new clip.\n\nFur is drawn in the texture on almost every model, which keeps them cheap. A stylized dog reads well from a top-down camera; a realistic one wants a closer view and soft light, since its texture carries the detail. If the dog must turn its head toward something, rotate the neck bone after the mixer updates each frame, or the clip overwrites your rotation.",
+   "related": [
+    "cats",
+    "animals",
+    "horses",
+    "animated-animals"
+   ],
+   "reject": {
+    "ca371889b00f4059b2b9b413d5d5a5b1": "wrong_object: cartoon humanoid",
+    "b4215f3c452c4e7cbe845b56251d2877": "wrong_object: cat",
+    "a18d14110e7c4dacbcbbaea13558d379": "wrong_object: pterosaur",
+    "6e03a6aeb4994e0daa2d08a23be1553d": "wrong_object: chick",
+    "bc5bb600a3684befadf0acba9ea4e6dc": "wrong_object: duplicate of another card",
+    "011c4269eecc4ecf968999afd5b33417": "wrong_object: rider on dinosaur",
+    "0b80a14d9b454127ad80826551bc4d1c": "wrong_object: fantasy creature"
+   }
+  },
+  {
+   "slug": "farm-animals",
+   "noun": "farm animal",
+   "plural": "farm animals",
+   "title": "Free farm animal 3D models for three.js (GLB, CC BY)",
+   "query": "cow",
+   "words": [
+    "cow",
+    "pig",
+    "sheep",
+    "goat",
+    "bull",
+    "calf",
+    "lamb",
+    "piglet",
+    "ox",
+    "donkey"
+   ],
+   "not": [
+    "farm house",
+    "barn"
+   ],
+   "types": [
+    "creature-animal"
+   ],
+   "demand": [
+    {
+     "title": "Remake sim-farm with three",
+     "url": "https://discourse.threejs.org/t/remake-sim-farm-with-three/43307",
+     "views": 1113,
+     "site": "discourse"
+    },
+    {
+     "title": "Counting Sheep - a scene to help you count sheep to go to sleep",
+     "url": "https://discourse.threejs.org/t/counting-sheep-a-scene-to-help-you-count-sheep-to-go-to-sleep/20271",
+     "views": 761,
+     "site": "discourse"
+    },
+    {
+     "title": "Problems rendering correctly the cow",
+     "url": "https://discourse.threejs.org/t/problems-rendering-correctly-the-cow/47401",
+     "views": 575,
+     "site": "discourse"
+    },
+    {
+     "title": ":pig_face: Come piggies, I got slop!",
+     "url": "https://discourse.threejs.org/t/come-piggies-i-got-slop/94232",
+     "views": 330,
+     "site": "discourse"
+    }
+   ],
+   "notes": "Cows, pigs, sheep and goats fill a farm game, and a field of them is the case for instancing: one `InstancedMesh` per mesh of the model, a random turn and a slightly different scale per copy, and a pasture of a hundred animals costs a few draw calls. Animated animals cannot share a skeleton that way, so keep the grazing ones still and give the near ones their own mixer.\n\nThe cartoon models in flat colours sit well together; mixing them with scanned or realistic ones looks wrong, so pick a style first and filter the search with it. Sheep are round and wool-heavy, and their fleece is usually a single mesh; for shearing or colour changes, swap the material on that mesh rather than the whole model.",
+   "related": [
+    "horses",
+    "animals",
+    "birds",
+    "dogs"
+   ],
+   "reject": {
+    "7b75c31965d045028faec5e3446da8f7": "wrong_object: character",
+    "a5d1ead883724214b1be64efadb3b4ac": "wrong_object: deer character",
+    "607d62b0b902405b98496453cd80c0d7": "wrong_object: figure",
+    "2670458d4c124630afab52823ca8c839": "wrong_object: rabbit creature",
+    "f6352226e1104b76ac987400150e0379": "wrong_object: fantasy creature",
+    "79fed889082e4a25ad92be75b57f641c": "wrong_object: rhino"
+   }
+  },
+  {
+   "slug": "rabbits",
+   "noun": "rabbit",
+   "plural": "rabbits",
+   "title": "Free rabbit 3D models for three.js (GLB, CC BY)",
+   "query": "rabbit",
+   "words": [
+    "rabbit",
+    "bunny",
+    "hare"
+   ],
+   "not": [
+    "hole",
+    "rabbit hole"
+   ],
+   "types": [
+    "creature-animal",
+    "character-humanoid"
+   ],
+   "demand": [
+    {
+     "title": "Runny Bunny - A little bunny game",
+     "url": "https://discourse.threejs.org/t/runny-bunny-a-little-bunny-game/60557",
+     "views": 588,
+     "site": "discourse"
+    },
+    {
+     "title": "bunny simulator",
+     "url": "https://discourse.threejs.org/t/bunny-simulator/45887",
+     "views": 578,
+     "site": "discourse"
+    }
+   ],
+   "notes": "Rabbits are small, so their real size is a trap: next to a human-sized player they nearly vanish, and a top-down camera must come down for them to read. Scale a hero bunny up on purpose if the game is about it, and scale its collider with it.\n\nA rabbit moves in hops, not a walk. If the model has no hop clip, fake one: move the root along a short arc each hop, and squash and stretch it slightly on landing by scaling y down and x and z up for a few frames. Ears are thin and often single-sided, so draw both faces of their material. For an Easter scene, the stylized bunnies pair with the low-poly flowers and plants from the library.",
+   "related": [
+    "animals",
+    "cats",
+    "flowers",
+    "animated-animals"
+   ],
+   "reject": {
+    "9ef34a13d8b146f38a8a0289e8c39d17": "wrong_object: warrior statue",
+    "0a2203d0ce47449e8a1f1bb7381c799d": "wrong_object: wooden vase",
+    "f53407a556b04a9490e1f535498fe47f": "wrong_object: block pile",
+    "9798f4dcf279499d96c6b64c459f075b": "ip: Poppy Playtime Bunzo",
+    "49d1f5cdd6e3423fa661676d8a925267": "ip: Bugs Bunny lookalike",
+    "bf7114ea050640bf9c7fb0e2b6a001e6": "wrong_object: anime girl",
+    "188af7078f7b4d6cbe44e37a3a57386c": "wrong_object: anime girl"
+   }
+  },
+  {
+   "slug": "insects",
+   "noun": "insect",
+   "plural": "insects",
+   "title": "Free insect 3D models for three.js (GLB, CC BY)",
+   "query": "butterfly",
+   "words": [
+    "insect",
+    "bug",
+    "beetle",
+    "spider",
+    "butterfly",
+    "bee",
+    "ant",
+    "ladybug",
+    "ladybird",
+    "dragonfly",
+    "moth",
+    "wasp",
+    "mantis",
+    "scorpion"
+   ],
+   "not": [
+    "bug fix"
+   ],
+   "types": [
+    "creature-animal"
+   ],
+   "demand": [
+    {
+     "title": "Grid: Spider Web",
+     "url": "https://discourse.threejs.org/t/grid-spider-web/8159",
+     "views": 2400,
+     "site": "discourse"
+    },
+    {
+     "title": "Schmetterling (Butterfly) [no WebGL, depth sorting]",
+     "url": "https://discourse.threejs.org/t/schmetterling-butterfly-no-webgl-depth-sorting/48919",
+     "views": 1062,
+     "site": "discourse"
+    },
+    {
+     "title": "Movement of a Spider Model",
+     "url": "https://discourse.threejs.org/t/movement-of-a-spider-model/56332",
+     "views": 861,
+     "site": "discourse"
+    },
+    {
+     "title": "Wise Butterfly - Terrain Path Algorithm",
+     "url": "https://discourse.threejs.org/t/wise-butterfly-terrain-path-algorithm/57050",
+     "views": 645,
+     "site": "discourse"
+    }
+   ],
+   "notes": "Insects are tiny at real size, and their models are made to be seen up close, so most scenes scale them up or bring the camera down. A swarm of bees or a cloud of butterflies is a job for an `InstancedMesh`: one draw call for every copy, each moved along its own noisy path in the update loop.\n\nWings are the thin part. Butterfly wings are usually two flat planes with an alpha-cut texture: set `alphaTest`, draw both faces, and flap them by rotating each wing mesh around the body's long axis, which works when the wings are separate meshes; check with `model_look`. Spiders and beetles have many thin legs, and on the larger models they cost more triangles than the body, so read the card's count before you place many.",
+   "related": [
+    "animals",
+    "birds",
+    "flowers",
+    "plants"
+   ],
+   "reject": {
+    "9ad1de14e7e8448fbc83c60638e88f0e": "wrong_object: capsule",
+    "f14e0964fd394a13a747251d6a9b6026": "wrong_object: flat leaf",
+    "404aa452bb7c494287d62e5c50f3b599": "broken: coloured cube",
+    "2d1b07aad0834809b50b711d48fc0cf4": "wrong_object: robot",
+    "82f8e859c2684d9aa4b13697150aa544": "wrong_object: grey alien",
+    "243e5e732ad94c9994a6f0e4e930dedd": "wrong_object: grass tile",
+    "61ae71ef21454cad9aa3bf98df843db8": "wrong_object: duplicate of another card",
+    "c5a956c56b224310a46401a2a11e5b53": "wrong_object: duplicate of another card"
+   }
+  },
+  {
+   "slug": "bicycles",
+   "noun": "bicycle",
+   "plural": "bicycles",
+   "title": "Free bicycle 3D models for three.js (GLB, CC BY)",
+   "query": "bicycle",
+   "words": [
+    "bicycle",
+    "bike",
+    "bmx",
+    "cycle"
+   ],
+   "not": [
+    "motorbike",
+    "motorcycle",
+    "bicycle rack"
+   ],
+   "types": [
+    "vehicle"
+   ],
+   "demand": [
+    {
+     "title": "Terrain Rider: Infinite Real-World Physics Based Mountain Bike Game",
+     "url": "https://discourse.threejs.org/t/terrain-rider-infinite-real-world-physics-based-mountain-bike-game/92934",
+     "views": 1495,
+     "site": "discourse"
+    },
+    {
+     "title": "Bike customizer - A pimp my bike for Fixie Lovers ",
+     "url": "https://discourse.threejs.org/t/bike-customizer-a-pimp-my-bike-for-fixie-lovers/33631",
+     "views": 1205,
+     "site": "discourse"
+    },
+    {
+     "title": "Bicycle chain moving along a curve",
+     "url": "https://discourse.threejs.org/t/bicycle-chain-moving-along-a-curve/76657",
+     "views": 472,
+     "site": "discourse"
+    },
+    {
+     "title": "Building a Bicycle in Three.js: Geometry Before Meshes",
+     "url": "https://discourse.threejs.org/t/building-a-bicycle-in-three-js-geometry-before-meshes/93874",
+     "views": 116,
+     "site": "discourse"
+    }
+   ],
+   "notes": "A bicycle is mostly thin tubes and spokes, so it costs more triangles than its size suggests, and the spokes alias at a distance; a lower-detail model behind `THREE.LOD` helps. For riding, the wheels and the cranks must spin on their own, which needs them as separate meshes: check with `model_look` before you build the controls around a model.\n\nIn a physics engine, model a bike as one body with a narrow box, kept upright by a torque or by locking the roll axis, and lean the visible model into turns by an angle set from speed and steering. A rider sits as a child of the frame, with the feet following the pedals if you animate the cranks.",
+   "related": [
+    "cars",
+    "trains",
+    "characters",
+    "trucks"
+   ],
+   "reject": {
+    "41aa2f201b204d31ab1a4e3b4f572d79": "wrong_object: hoverbike",
+    "d8611cc804344dc0973f7c6ee6e3ae16": "wrong_object: hoverbike",
+    "bfeb745120934c60b43c1b1aaee7d307": "wrong_object: engine part",
+    "82cec130b5394976a52cb13264154f6c": "wrong_object: kick scooter",
+    "a0ef70bec21d4428b663ca0bf768aafd": "wrong_object: engine part",
+    "2f6b698dbad649b18a4380666993e8a4": "wrong_object: hoverbike",
+    "1e408250d48d4114b1212bf80ba06b05": "wrong_object: moped",
+    "70a14d02885b4ea484dabee286232556": "wrong_object: single wheel"
+   }
+  },
+  {
+   "slug": "trains",
+   "noun": "train",
+   "plural": "trains",
+   "title": "Free train 3D models for three.js (GLB, CC BY)",
+   "query": "train locomotive",
+   "words": [
+    "train",
+    "locomotive",
+    "tram",
+    "railway",
+    "railcar",
+    "wagon",
+    "streetcar"
+   ],
+   "not": [
+    "training",
+    "trainer",
+    "wagon wheel",
+    "cart",
+    "truck",
+    "covered",
+    "diorama"
+   ],
+   "types": [
+    "vehicle",
+    "building",
+    "environment-scene"
+   ],
+   "demand": [
+    {
+     "title": "Three.js train parts operation",
+     "url": "https://discourse.threejs.org/t/three-js-train-parts-operation/631",
+     "views": 1437,
+     "site": "discourse"
+    },
+    {
+     "title": "TRAX3D — Designing Model Railways in a True 3D World",
+     "url": "https://discourse.threejs.org/t/trax3d-designing-model-railways-in-a-true-3d-world/94402",
+     "views": 429,
+     "site": "discourse"
+    }
+   ],
+   "notes": "Trains are long, so they are built in cars: a locomotive and the coaches or wagons behind it, each its own model. To run them on a track, lay the track as a `THREE.CatmullRomCurve3` and place each car at a distance along it with `getPointAt` and `getTangentAt`, the next car one car-length further back, so the whole train bends through curves.\n\nThe realistic locomotives carry detailed undersides and bogies that the camera rarely sees; from a high view, a lighter model reads the same. Stations, signals and track pieces in the library sit at real size with the trains, so a model railway lines up without rescaling. A tram suits a city scene, a steam engine a period one; mixing the two styles looks wrong.",
+   "related": [
+    "cars",
+    "trucks",
+    "bridges",
+    "buildings"
+   ],
+   "reject": {
+    "a6d90b2042644d419fca05564f8974e2": "wrong_object: greenhouse",
+    "8f847cfd83014a00955ff9d274ea7bc2": "wrong_object: horse chariot",
+    "c46f785a583749098ac53fcb28f22cfb": "wrong_object: sphere",
+    "3f6c325d7cd4472d8dbafac1ef9f03d6": "broken: empty render",
+    "c8b0053938a448ecbfb176fb6f2ff8d6": "wrong_object: logs",
+    "e53e25d9cf4547b58a4760e834131578": "wrong_object: car",
+    "0fbafa2f474f4bb0bc6506d2f0431469": "wrong_object: covered wagon",
+    "53f7e122d10a40d0a504ed5eaa0b87cc": "wrong_object: cart",
+    "9abca857c77447bdbf6463e0f2bd869b": "wrong_object: cart",
+    "cfc770ce4ccd4788b0aa4696bec0b4e4": "wrong_object: car",
+    "c66469b08d4e486eb322c92e45e8ab76": "wrong_object: wood blocks",
+    "2552879ebfe34d209658731149e7b8d1": "wrong_object: covered wagon",
+    "c816df1024414717b2268c7876b8ac0d": "wrong_object: circus wagon",
+    "61f49d5a0f0e4a58a1dc907290ff8c02": "wrong_object: tank",
+    "31e86b1fa9f8459e9064e18cf8bb9121": "wrong_object: caravan",
+    "2ee6b996fe5e4a9291a73fa42075a6b6": "wrong_object: cart",
+    "d163c234d22a4fff926fcf333c4e73c3": "wrong_object: cake",
+    "438be30ee60843dca4cb8050de942435": "wrong_object: covered wagon",
+    "64087181a32f46d69194edd26ca513e6": "wrong_object: diorama",
+    "9334e4f73d7d470681688c3c09fc8edd": "wrong_object: cart",
+    "4a62a39d28ee474eba5c357ea06f3b8b": "wrong_object: truck"
+   }
+  },
+  {
+   "slug": "monsters",
+   "noun": "monster",
+   "plural": "monsters",
+   "title": "Free monster 3D models for three.js (GLB, CC BY)",
+   "query": "monster",
+   "words": [
+    "monster",
+    "creature",
+    "demon",
+    "beast",
+    "ogre",
+    "troll",
+    "goblin",
+    "orc",
+    "golem",
+    "imp"
+   ],
+   "not": [
+    "energy",
+    "truck",
+    "monster truck",
+    "cookie"
+   ],
+   "types": [
+    "creature-animal",
+    "character-humanoid"
+   ],
+   "inName": true,
+   "demand": [
+    {
+     "title": "Living creature demo",
+     "url": "https://discourse.threejs.org/t/living-creature-demo/12955",
+     "views": 708,
+     "site": "discourse"
+    },
+    {
+     "title": "Ask how fluid creatures on this site are made？",
+     "url": "https://discourse.threejs.org/t/ask-how-fluid-creatures-on-this-site-are-made/13929",
+     "views": 359,
+     "site": "discourse"
+    }
+   ],
+   "notes": "Monsters are the enemies of most action games, and the rigged ones come with clips: an idle, an attack, a hit and a death. Drive them from a small state machine that crossfades between the clips with `crossFadeTo`, and read the end of the attack clip with the mixer's `finished` event to know when the hit lands.\n\nGoblins and orcs are human-sized and can often share animations retargeted from a human rig; trolls and golems are much bigger, so their colliders and their reach must scale with them. A horde of the same monster looks better with a tint per copy: clone the material, shift its colour slightly, and keep the texture shared so memory does not grow with the horde.",
+   "related": [
+    "zombies",
+    "dragons",
+    "aliens",
+    "robots"
+   ],
+   "reject": {
+    "621312731e3142939994c9d0e1ed0489": "wrong_object: cowboy",
+    "03da00a6f7b841a5a375b2485f95e72e": "wrong_object: girl",
+    "74247a219e404b30b697a1db482e4697": "ip: Minions lookalike",
+    "0d05f67393834f40b5e46c6c29675482": "wrong_object: man",
+    "7d28b86bf7134f018d97b050f350d320": "ip: Bendy lookalike",
+    "67d1f7e192af41a78935212bf240a2a7": "wrong_object: figure on pedestal"
+   }
+  },
+  {
+   "slug": "aliens",
+   "noun": "alien",
+   "plural": "aliens",
+   "title": "Free alien 3D models for three.js (GLB, CC BY)",
+   "query": "alien",
+   "words": [
+    "alien",
+    "extraterrestrial",
+    "martian",
+    "ufo"
+   ],
+   "types": [
+    "character-humanoid",
+    "creature-animal",
+    "vehicle",
+    "sci-fi-tech"
+   ],
+   "inName": true,
+   "demand": [
+    {
+     "title": "showcase: a fansite inspired by the aliens movie",
+     "url": "https://discourse.threejs.org/t/showcase-a-fansite-inspired-by-the-aliens-movie/34288",
+     "views": 829,
+     "site": "discourse"
+    },
+    {
+     "title": "The aliens are coming!",
+     "url": "https://discourse.threejs.org/t/the-aliens-are-coming/25258",
+     "views": 632,
+     "site": "discourse"
+    },
+    {
+     "title": "Alien Underwater World",
+     "url": "https://discourse.threejs.org/t/alien-underwater-world/90095",
+     "views": 280,
+     "site": "discourse"
+    }
+   ],
+   "notes": "Aliens split into characters and their craft: grey humanoids and tentacled creatures on one side, flying saucers on the other. The characters with a humanoid rig can share clips with human characters; the creatures with many limbs need their own.\n\nA flying saucer is a single round shape, so it suits a simple spin on its vertical axis and a slow bob, with a cone of additive light beneath it for the tractor beam. Many alien skins are glossy or emissive: they look flat without an environment map, so give the scene one (a sky from the library's HDRIs), and let bloom pick up the emissive parts if the post-processing has it.",
+   "related": [
+    "spaceships",
+    "robots",
+    "monsters",
+    "planets"
+   ],
+   "reject": {
+    "b29dcb2b1cea44cdaab3015abd2ffecc": "wrong_object: truck",
+    "7a99708f8f3f48e7ba5267ca295ee123": "wrong_object: car",
+    "f4d6636db17746608f49801678c12cb7": "wrong_object: bust",
+    "70ff14074cc045dd978fcfb7351cc406": "wrong_object: doll",
+    "e2ac97872e7042738570e3f3fe42158c": "wrong_object: beetle",
+    "d7ee6d3f18ed4e7a9ac4b3b808f5b1a8": "wrong_object: girl",
+    "36b2f93eecf9413e93bb33e3642fe583": "wrong_object: man",
+    "6a72ebc33013471b932af0de1df7e623": "wrong_object: robot",
+    "5d3389186d184de9a7292acc1f5fada9": "wrong_object: car",
+    "9ad1de14e7e8448fbc83c60638e88f0e": "wrong_object: capsule"
+   }
+  },
+  {
+   "slug": "knights",
+   "noun": "knight",
+   "plural": "knights",
+   "title": "Free knight 3D models for three.js (GLB, CC BY)",
+   "query": "medieval knight",
+   "words": [
+    "knight",
+    "paladin",
+    "crusader",
+    "templar"
+   ],
+   "types": [
+    "character-humanoid"
+   ],
+   "demand": [
+    {
+     "title": "Knight's Waltz — a top-down physics sword-dueling game (Three.js + Rapier, no game engine)",
+     "url": "https://discourse.threejs.org/t/knights-waltz-a-top-down-physics-sword-dueling-game-three-js-rapier-no-game-engine/93523",
+     "views": 377,
+     "site": "discourse"
+    }
+   ],
+   "notes": "Knights wear armour, and armour is metal, so these models want a metal-roughness setup with an environment map: without one, plate looks like grey plastic. Set `scene.environment` from a sky in the library's HDRIs and the steel reflects it.\n\nThe rigged knights carry a human skeleton, so clips from other humanoid characters retarget to them. A sword or shield usually ships as part of the mesh; where it is separate, attach it to the hand bone. For a sword fight, hit-test with small spheres on the blade rather than the whole model, and check the swing frame by frame with the paprika3d clock paused.",
+   "related": [
+    "soldiers",
+    "swords",
+    "helmets",
+    "castles"
+   ],
+   "reject": {
+    "9d54acd6abff450cbf58a8238d66a178": "wrong_object: duplicate of another card",
+    "103d6bd48c4f4255a7e4fd960ac0b296": "wrong_object: pumpkin",
+    "c912e541b61f4c669356d72b25b3700b": "broken: untextured normal colours",
+    "314c400a35b94feba5965b44b1eeb1c0": "wrong_object: duplicate of another card"
+   }
+  },
+  {
+   "slug": "fruit",
+   "noun": "fruit",
+   "plural": "fruit",
+   "title": "Free fruit 3D models for three.js (GLB, CC BY)",
+   "query": "fruit",
+   "words": [
+    "fruit",
+    "apple",
+    "banana",
+    "orange",
+    "pear",
+    "strawberry",
+    "watermelon",
+    "grape",
+    "pineapple",
+    "lemon",
+    "cherry",
+    "peach",
+    "mango",
+    "coconut",
+    "avocado",
+    "kiwi"
+   ],
+   "not": [
+    "tree",
+    "pie",
+    "juice",
+    "cake",
+    "phone",
+    "logo",
+    "dragon"
+   ],
+   "types": [
+    "food",
+    "foliage-plant",
+    "decoration",
+    "prop"
+   ],
+   "demand": [
+    {
+     "title": "Project : an apple (or any fruit) 3D gallery",
+     "url": "https://discourse.threejs.org/t/project-an-apple-or-any-fruit-3d-gallery/882",
+     "views": 1958,
+     "site": "discourse"
+    }
+   ],
+   "notes": "Fruit is small, round and simple, which makes it cheap and good for instancing: a market stall or a bowl of apples is one `InstancedMesh` per kind of fruit. Most of the realistic ones are scans or textured models with a little gloss, so a soft environment light makes them look fresh; a single hard light makes them look like wax.\n\nFor a fruit-slicing game, keep the whole fruit and a cut half as two models, swap them on a hit and give each half a velocity. A fruit that falls or rolls wants a sphere collider, or a capsule for a banana, rather than its mesh. The stylized fruit suits a kids' game; the scanned fruit suits a kitchen or a shop.",
+   "related": [
+    "kitchen",
+    "burgers",
+    "plants",
+    "cups"
+   ],
+   "reject": {
+    "8ba1df8108ba4d4dadc128a7bd2f2496": "wrong_object: pastry",
+    "73c9ddd38985401e822c3def9466ec11": "wrong_object: flower",
+    "531694a138b74f48b7c7bf54e57451b9": "wrong_object: bowl",
+    "2ce59930a269482b813dc013c0bd413c": "wrong_object: candy",
+    "85695b82c7ba4b3497a663616cc3bf25": "wrong_object: plant",
+    "fa479faaff0c4133aa9e6720cfd9aab7": "wrong_object: cactus",
+    "148cee97600c4356b82dc72ac0a25054": "wrong_object: dish"
+   }
+  },
+  {
+   "slug": "lamps",
+   "noun": "lamp",
+   "plural": "lamps",
+   "title": "Free lamp 3D models for three.js (GLB, CC BY)",
+   "query": "lamp",
+   "words": [
+    "lamp",
+    "lantern",
+    "chandelier",
+    "lampshade",
+    "streetlight",
+    "sconce",
+    "torch"
+   ],
+   "not": [
+    "lava",
+    "genie",
+    "aladdin"
+   ],
+   "types": [
+    "interior-furniture",
+    "decoration",
+    "prop",
+    "architecture-part"
+   ],
+   "demand": [
+    {
+     "title": "Create a magic lamp with Three.js！",
+     "url": "https://discourse.threejs.org/t/create-a-magic-lamp-with-three-js/52115",
+     "views": 1119,
+     "site": "discourse"
+    },
+    {
+     "title": "Aladdin kerosene lamp",
+     "url": "https://discourse.threejs.org/t/aladdin-kerosene-lamp/90815",
+     "views": 280,
+     "site": "discourse"
+    }
+   ],
+   "notes": "A lamp model is half of a lamp: the light itself is a `PointLight` or `SpotLight` you place at the bulb, and the bulb's material gets an emissive colour so it glows. Every real light costs shading time in every material it reaches, so a street of lamps should have real lights on the few near the player, and the rest glow with emission alone.\n\nGlass shades are the hard part: use a transparent material with low opacity, or `MeshPhysicalMaterial` with transmission for a close-up. For a lantern that flickers, change the light's intensity a little each frame from a noise function. Bake the light into a lightmap for a static room, and the lamps cost nothing at run time.",
+   "related": [
+    "furniture",
+    "candles",
+    "tables",
+    "houses"
+   ],
+   "reject": {
+    "f3cb9864675e43e0aaba258b5a6163ee": "wrong_object: traffic light"
+   }
+  },
+  {
+   "slug": "tables",
+   "noun": "table",
+   "plural": "tables",
+   "title": "Free table 3D models for three.js (GLB, CC BY)",
+   "query": "table",
+   "words": [
+    "table",
+    "desk",
+    "workbench",
+    "nightstand"
+   ],
+   "not": [
+    "periodic",
+    "tablet",
+    "timetable",
+    "table tennis",
+    "turntable"
+   ],
+   "types": [
+    "interior-furniture"
+   ],
+   "demand": [
+    {
+     "title": "We made a parametric table design generator",
+     "url": "https://discourse.threejs.org/t/we-made-a-parametric-table-design-generator/75900",
+     "views": 224,
+     "site": "discourse"
+    },
+    {
+     "title": "An interactive drafting table: draw a plan, tilt the sheet, and sculpt it in perspective",
+     "url": "https://discourse.threejs.org/t/an-interactive-drafting-table-draw-a-plan-tilt-the-sheet-and-sculpt-it-in-perspective/94304",
+     "views": 155,
+     "site": "discourse"
+    }
+   ],
+   "notes": "Tables and desks are the surfaces of an interior: everything else in a room sits on them, so their real height matters. With each model at its real size, a cup or a book from the library placed on the top lands at the right height, and nothing floats.\n\nFor a configurator, the tops and legs are often merged into one mesh by the conversion; where they are separate, `model_look` lists them by name, and their materials can be swapped for wood, metal or stone textures from the library. A table in a physics scene wants a box collider for the top and none for the legs, unless objects must roll under it. Desks for an office scene pair with the computers and chairs pages.",
+   "related": [
+    "chairs",
+    "furniture",
+    "computers",
+    "kitchen"
+   ],
+   "reject": {
+    "cdf42837ec1b4e80960dffd6fff47260": "wrong_object: cushion",
+    "c2886b535b2c432c81b937db872e0dc6": "wrong_object: metal cart"
+   }
+  },
+  {
+   "slug": "beds",
+   "noun": "bed",
+   "plural": "beds",
+   "title": "Free bed 3D models for three.js (GLB, CC BY)",
+   "query": "bed",
+   "words": [
+    "bed",
+    "bunk",
+    "crib",
+    "cot",
+    "mattress"
+   ],
+   "not": [
+    "flower",
+    "flowerbed",
+    "river",
+    "seabed",
+    "bedrock",
+    "truck"
+   ],
+   "types": [
+    "interior-furniture"
+   ],
+   "demand": [
+    {
+     "title": "Bedroom Simulator",
+     "url": "https://discourse.threejs.org/t/bedroom-simulator/91485",
+     "views": 133,
+     "site": "discourse"
+    },
+    {
+     "title": "LightMix: a path-traced bedroom you can relight and repaint live in three.js",
+     "url": "https://discourse.threejs.org/t/lightmix-a-path-traced-bedroom-you-can-relight-and-repaint-live-in-three-js/97864",
+     "views": 68,
+     "site": "discourse"
+    },
+    {
+     "title": "Procedural/Parametric furniture in Threejs",
+     "url": "https://discourse.threejs.org/t/procedural-parametric-furniture-in-threejs/68760",
+     "views": 2431,
+     "site": "discourse"
+    }
+   ],
+   "notes": "A bed is the centre of a bedroom scene, and the textured ones carry the look in their fabric: wrinkled sheets and pillows are baked into the normal map, so they look soft without many triangles. Give them a matte roughness and soft light; a glossy duvet reads as plastic.\n\nBeds are large and low, so the camera sees mostly the top: from above, the lighter models read as well as the dense ones. In a game where a player sleeps or saves, the bed is usually a trigger zone, a box a little bigger than its bounds from `Box3.setFromObject`, rather than a physics body. For a hotel or a dormitory, instance one bed model along a wall.",
+   "related": [
+    "furniture",
+    "sofas",
+    "cabinets",
+    "lamps"
+   ]
+  },
+  {
+   "slug": "computers",
+   "noun": "computer",
+   "plural": "computers",
+   "title": "Free computer 3D models for three.js (GLB, CC BY)",
+   "query": "computer",
+   "words": [
+    "computer",
+    "laptop",
+    "pc",
+    "monitor",
+    "keyboard",
+    "notebook",
+    "terminal",
+    "workstation",
+    "server rack"
+   ],
+   "not": [
+    "mouse pad",
+    "robot",
+    "desk"
+   ],
+   "types": [
+    "electronics",
+    "interior-furniture",
+    "prop",
+    "sci-fi-tech"
+   ],
+   "demand": [
+    {
+     "title": "Retro Computer Personal Website (Open Source)",
+     "url": "https://discourse.threejs.org/t/retro-computer-personal-website-open-source/67250",
+     "views": 2169,
+     "site": "discourse"
+    }
+   ],
+   "notes": "Computers turn up in offices, hacker games and retro portfolio pages, and their screens are what people look at. Find the screen's mesh with `model_look`; if it is separate, give it a `CanvasTexture` or a `VideoTexture` and an emissive map, and the screen shows live content without a second model. Where the screen is merged into the case, a thin plane placed just in front of it does the same.\n\nRetro machines with a curved CRT suit a little bloom and a scanline shader; modern laptops are thin, and their lid opens when it is a separate mesh. In an office scene, instance the monitors and keyboards across desks, and keep live screens to the few the camera reads up close.",
+   "related": [
+    "tables",
+    "chairs",
+    "robots",
+    "furniture"
+   ],
+   "reject": {
+    "b1d727f9e5f24c40b405958c8a802970": "wrong_object: tray",
+    "91ecf468f9a54cb9821d20bf3df42d74": "wrong_object: device",
+    "807753c27cef498eaa27ed0e6920f796": "wrong_object: robot",
+    "ae35c58af1ae4e91aea4a81c7c225147": "broken: untextured box",
+    "d663d70e91d4415c9eff02283bf06025": "wrong_object: tray",
+    "d84347037e744b13a5582bb88902d98e": "wrong_object: keyboard instrument",
+    "f0fc1f873d494037a00cec0b8ccf2c2d": "wrong_object: desk",
+    "1515e69f927d4773800a3c74901d9b6f": "wrong_object: concrete block",
+    "47d0440d13f8498e9c4664388282362a": "wrong_object: game console",
+    "724796dfa0ec4b94b91e25de9c918ff4": "wrong_object: desk",
+    "39ea36146ae34b4782734a091b43d34e": "wrong_object: desk",
+    "f11419e387d745b9aa6bfc1f80b7e895": "wrong_object: desk",
+    "d396eac8fad544bfb1f340bd60e2a97e": "ip: Portal Wheatley",
+    "7e95254743804a6e97ca3376b76e15bb": "broken: untextured",
+    "3a496376915846459d77fc14fdd6c1e0": "broken: untextured",
+    "af17f8990cd14bf9998e358ae508a044": "broken: untextured",
+    "7a1bebff9d234d098276d148c5074791": "wrong_object: desk",
+    "777b5ecd9c484702986be9f9f1083b60": "wrong_object: robot",
+    "29d27ef9f80145f1ad5a166952d04557": "wrong_object: robot",
+    "c0c3557fcb6d4aa7a74952c7fb789c15": "wrong_object: robot"
+   }
+  },
+  {
+   "slug": "buildings",
+   "noun": "building",
+   "plural": "buildings",
+   "title": "Free building 3D models for three.js (GLB, CC BY)",
+   "query": "building",
+   "words": [
+    "building",
+    "skyscraper",
+    "apartment",
+    "office",
+    "tower",
+    "warehouse",
+    "factory",
+    "shop",
+    "store",
+    "church",
+    "temple"
+   ],
+   "not": [
+    "house",
+    "cottage",
+    "cabin",
+    "castle",
+    "bodybuilding",
+    "lego",
+    "birdhouse",
+    "dollhouse"
+   ],
+   "types": [
+    "building",
+    "environment-scene"
+   ],
+   "demand": [
+    {
+     "title": "Interactive building model builder",
+     "url": "https://discourse.threejs.org/t/interactive-building-model-builder/58356",
+     "views": 956,
+     "site": "discourse"
+    },
+    {
+     "title": "Any idea for create buildings model",
+     "url": "https://discourse.threejs.org/t/any-idea-for-create-buildings-model/48056",
+     "views": 952,
+     "site": "discourse"
+    },
+    {
+     "title": "Magiz: generating Lightweight Building Model",
+     "url": "https://discourse.threejs.org/t/magiz-generating-lightweight-building-model/69080",
+     "views": 292,
+     "site": "discourse"
+    }
+   ],
+   "notes": "Buildings make a city, and a city is the classic draw-call problem: dozens of models, each with several materials. Merge the buildings that never move with `BufferGeometryUtils.mergeGeometries` per material, or instance repeated ones, and let `THREE.LOD` swap far blocks for simple boxes. The paprika3d perf tools show the draw calls before and after.\n\nAt real size, a skyscraper is far taller than the default camera's far plane suits; raise `far` and tighten `near`, or use a logarithmic depth buffer, to stop flicker on distant walls. Most models have no interior, so the player stays outside or the doors are locked. Streets, bridges, lamps and trains in the library share the same scale, so a block lines up with them.",
+   "related": [
+    "houses",
+    "castles",
+    "bridges",
+    "trains"
+   ],
+   "reject": {
+    "af23be55dfac4a8d9a4e9792ba8a0811": "wrong_object: windmill"
+   }
+  },
+  {
+   "slug": "chests",
+   "noun": "treasure chest",
+   "plural": "treasure chests",
+   "title": "Free treasure chest 3D models for three.js (GLB, CC BY)",
+   "query": "treasure chest",
+   "words": [
+    "chest",
+    "treasure",
+    "loot"
+   ],
+   "not": [
+    "chest of drawers",
+    "drawer",
+    "drawers",
+    "dresser",
+    "torso",
+    "chestplate",
+    "armor",
+    "armour"
+   ],
+   "types": [
+    "container",
+    "prop",
+    "decoration"
+   ],
+   "demand": [
+    {
+     "title": "An historic 3D treasure hunt – Greenham Women Digital",
+     "url": "https://discourse.threejs.org/t/an-historic-3d-treasure-hunt-greenham-women-digital/21248",
+     "views": 1069,
+     "site": "discourse"
+    },
+    {
+     "title": "Explore a dungeon and find the treasure",
+     "url": "https://discourse.threejs.org/t/explore-a-dungeon-and-find-the-treasure/35857",
+     "views": 777,
+     "site": "discourse"
+    }
+   ],
+   "notes": "A treasure chest is the reward in a dungeon game, and opening it is the moment that matters. The lid opens when it is a separate mesh or has a clip: check with `model_look`, and rotate the lid around its hinge by placing it in a pivot `Group` at the back edge, so it swings instead of spinning around its centre.\n\nA burst of light when it opens sells the reward: an emissive glow inside, a point light that fades up, a few coin models from the library thrown out with a little physics. Chests sit on the floor at real size, so a player stands over them; give each a trigger zone a little larger than its bounds to show the prompt to open it.",
+   "related": [
+    "coins",
+    "pirates",
+    "barrels",
+    "swords"
+   ],
+   "reject": {
+    "c372447be4d442d99ac0efff37f695e1": "wrong_object: tool chest",
+    "4b7084ba94a34d1ab82a5056f9e2d467": "wrong_object: gold ingot",
+    "fa3d65a2cae94408adb617e8851c3b62": "wrong_object: barrels",
+    "b2c3c14834274148af6289264ee7d84c": "broken: untextured"
+   }
+  },
+  {
+   "slug": "toys",
+   "noun": "toy",
+   "plural": "toys",
+   "title": "Free toy 3D models for three.js (GLB, CC BY)",
+   "query": "toy",
+   "words": [
+    "toy",
+    "teddy",
+    "doll",
+    "plush",
+    "plushie",
+    "yoyo",
+    "rubber duck",
+    "spinning top"
+   ],
+   "not": [
+    "toyota"
+   ],
+   "types": [
+    "decoration",
+    "prop",
+    "character-humanoid",
+    "creature-animal",
+    "vehicle"
+   ],
+   "demand": [
+    {
+     "title": "🚗 Toy Car Driving Practice Game",
+     "url": "https://discourse.threejs.org/t/toy-car-driving-practice-game/70436",
+     "views": 1999,
+     "site": "discourse"
+    },
+    {
+     "title": "Miso 3D Cat - a tiny family-friendly Three.js toy",
+     "url": "https://discourse.threejs.org/t/miso-3d-cat-a-tiny-family-friendly-three-js-toy/92447",
+     "views": 494,
+     "site": "discourse"
+    }
+   ],
+   "notes": "Toys sit in kids' rooms, shop shelves and toy-scale games where the player is small. In a game where everything is a toy, scale the whole world up together rather than the camera down, so physics and lighting behave at the sizes they were tuned for.\n\nPlush toys carry their fabric in the normal map and want a matte roughness. Plastic toys want the opposite: a smooth roughness and an environment map, so they catch the room's light the way real plastic does. A toy car or plane can be driven like the real thing but at a small scale, so its speed and gravity read right when you scale the physics with it.",
+   "related": [
+    "animals",
+    "cars",
+    "characters",
+    "guitars"
+   ],
+   "reject": {
+    "c6a928e2abcd47e195b8793d7b5affe0": "ip: Five Nights at Freddy's Bonnie",
+    "472d646ce4a8402695ce79ae5cfff82a": "broken: green blob"
+   }
+  },
+  {
+   "slug": "instruments",
+   "noun": "musical instrument",
+   "plural": "musical instruments",
+   "title": "Free musical instrument 3D models for three.js (GLB, CC BY)",
+   "query": "musical instrument",
+   "words": [
+    "piano",
+    "drum",
+    "violin",
+    "trumpet",
+    "saxophone",
+    "cello",
+    "harp",
+    "flute",
+    "accordion",
+    "trombone",
+    "xylophone",
+    "banjo",
+    "tuba",
+    "clarinet"
+   ],
+   "not": [
+    "drumstick",
+    "barrel",
+    "oil drum"
+   ],
+   "types": [
+    "electronics",
+    "prop",
+    "decoration",
+    "interior-furniture"
+   ],
+   "demand": [
+    {
+     "title": "3d drum kit configurator l www.drumstructor.com",
+     "url": "https://discourse.threejs.org/t/3d-drum-kit-configurator-l-www-drumstructor-com/21763",
+     "views": 4277,
+     "site": "discourse"
+    },
+    {
+     "title": "Piano keys playing in Three.js",
+     "url": "https://discourse.threejs.org/t/piano-keys-playing-in-three-js/54034",
+     "views": 1049,
+     "site": "discourse"
+    },
+    {
+     "title": "Have fun with my Drum Set",
+     "url": "https://discourse.threejs.org/t/have-fun-with-my-drum-set/43265",
+     "views": 422,
+     "site": "discourse"
+    }
+   ],
+   "notes": "Musical instruments are props for a stage, a music room or a rhythm game. A piano's keys or a drum's heads can play when they are separate meshes, which `model_look` shows; a configurator can also swap the materials of a drum shell or a guitar body, one mesh at a time.\n\nTie each hit to a sound: on a key press, play a sample through the three.js `PositionalAudio` attached to the instrument, so the note comes from where it sits. Brass and polished wood need an environment map to shine; without one, a trumpet looks like dull plastic. Guitars have their own page.",
+   "related": [
+    "guitars",
+    "furniture",
+    "books",
+    "candles"
+   ],
+   "reject": {
+    "db044765cd17447182c775552c98b2e1": "wrong_object: voxel props",
+    "bf7626f5088a4ae48f8dea618737ce3c": "wrong_object: ornate box",
+    "6a09c7ecaa314302a3ae8c54a529817f": "wrong_object: panel",
+    "1c61f5dcc60e4f559b9bd4b31faa4052": "wrong_object: hookah",
+    "3a5c0ef74f7a4ca0a60c3cf0dd561dd1": "wrong_object: teapot",
+    "8ab0baf0f68f42788285e4f952c454ba": "wrong_object: stool"
+   }
+  },
+  {
+   "slug": "bridges",
+   "noun": "bridge",
+   "plural": "bridges",
+   "title": "Free bridge 3D models for three.js (GLB, CC BY)",
+   "query": "bridge",
+   "words": [
+    "bridge",
+    "viaduct",
+    "aqueduct"
+   ],
+   "not": [
+    "nose",
+    "dental",
+    "card",
+    "diorama",
+    "island",
+    "floating",
+    "landscape",
+    "scene",
+    "playground"
+   ],
+   "types": [
+    "building",
+    "architecture-part",
+    "environment-scene"
+   ],
+   "demand": [
+    {
+     "title": "Small quest \"Dinamic bridge\"",
+     "url": "https://discourse.threejs.org/t/small-quest-dinamic-bridge/19259",
+     "views": 858,
+     "site": "discourse"
+    },
+    {
+     "title": "Simple verlet sim of Golden Gate Bridge! (press space to flip gravity)",
+     "url": "https://discourse.threejs.org/t/simple-verlet-sim-of-golden-gate-bridge-press-space-to-flip-gravity/85025",
+     "views": 345,
+     "site": "discourse"
+    }
+   ],
+   "notes": "Bridges join two parts of a level, so they must line up with the ground at both ends. Measure the model's span with `Box3.setFromObject` and place it so its deck meets the terrain height at each end, or adjust the terrain to meet it. A walkable deck wants its own flat collider; the rails and towers can be left out of physics.\n\nLong suspension and stone bridges are big at real size and hold many triangles in their cables or arches; from far away, a lighter model behind `THREE.LOD` reads the same. A rope bridge that sways needs its planks as separate meshes, or a bridge built in code from planks and rope instead.",
+   "related": [
+    "buildings",
+    "terrain",
+    "trains",
+    "islands"
+   ],
+   "reject": {
+    "4e0a4e1133634038b5bafd8397dacaa3": "wrong_object: island diorama",
+    "fb9f5e177c6a4e31a4cae48a90e0cc9c": "wrong_object: island diorama",
+    "9cd3069dcee645129c0e425280d8a8f2": "wrong_object: island diorama",
+    "8e6a018589344069b0e737e05f36c49c": "wrong_object: island diorama",
+    "61ef8f3b75214bea8a7c7a264775f39a": "wrong_object: island diorama",
+    "b24cde13988c4972a714da066000c379": "wrong_object: island diorama",
+    "4fc465e50d2846628e62a458c9f14048": "wrong_object: island diorama",
+    "2ef4c45caa35450db1b876a7f94ff79d": "wrong_object: island diorama",
+    "539b52e1d77144c08fd53c7ee2d41469": "wrong_object: island diorama",
+    "954f5bf84d0a448fac14985fbdd1f44b": "wrong_object: castle gate",
+    "06bc0e7c09264a0b96c72970f88d1009": "wrong_object: park diorama",
+    "2e7ea200a47e4bb985f003e72d6ff41c": "wrong_object: diorama",
+    "2f061e3bc8b54d85b7c4e50c7d6f3944": "wrong_object: diorama",
+    "e1c932f0d58b4d05a4081b693a287807": "wrong_object: panorama sphere",
+    "00df812ee7f8404bba9c766a00f5eba1": "wrong_object: diorama",
+    "7f4630bc6517464e8e92a378b7d680af": "wrong_object: playground",
+    "c6ba2cae9f2f4c7bae8d1688f6022dad": "wrong_object: diorama",
+    "514e4b89fbe04b48ba972f43dc48397f": "wrong_object: diorama",
+    "887207d6e3a040289cbaddf1b19a055b": "wrong_object: diorama",
+    "f578177f14f74b1b92443592915c4239": "wrong_object: diorama",
+    "027de79117354e5abbe8cf6c97341752": "wrong_object: diorama",
+    "90d5c4edec694a1192802b1e919aa81a": "wrong_object: diorama",
+    "45637c4357904b18b816ff69fe05b9d5": "wrong_object: diorama",
+    "b01bc65f24704e38a6209d6550595ac0": "wrong_object: diorama",
+    "8a47e7b98c0f4e1fb18332c7a1839044": "wrong_object: diorama",
+    "7713c3640f7b41559645c665c09fb40d": "wrong_object: diorama",
+    "7a0d72ec1c034de397c8ef30f54e0049": "wrong_object: diorama",
+    "02b6283281e243d78ebba646a42d6910": "wrong_object: diorama",
+    "9d5d4c33d3104cfda94819c058eaaddf": "wrong_object: diorama",
+    "46976ed3d108455aae855d80f6a0b3f2": "wrong_object: diorama",
+    "00f038b26b2b4455b9febcc8b2b89383": "wrong_object: diorama",
+    "50bd17e5c40c4f74b0b45b03a6c51fc5": "wrong_object: diorama",
+    "bfdc825931524c26b3f3a8796181e29e": "wrong_object: diorama",
+    "5ae82c245dae4c65aece65ba512da9eb": "wrong_object: diorama",
+    "e89e7240543647809306d0bcb711ef47": "wrong_object: castle",
+    "01eceba641d9453eb0b55ac39806340a": "wrong_object: pergola",
+    "92a7b35e215740ae9cfcfc128d3a0cdd": "wrong_object: diorama",
+    "48af3dbedd894337840bde6b5cb1fde6": "wrong_object: diorama",
+    "bf429028039d40b1b6da66b27e5cec80": "wrong_object: pool",
+    "150b9e7df2c04271a02a958a7cb12017": "wrong_object: stilt huts",
+    "6c0a5885b8974657b46b046b6bd7ff8b": "wrong_object: tower",
+    "68350a4069734c0393e245aea565e1da": "wrong_object: ruin"
+   }
+  },
+  {
+   "slug": "food",
+   "noun": "food",
+   "plural": "food",
+   "title": "Free food 3D models for three.js (GLB, CC BY)",
+   "query": "food",
+   "words": [
+    "food",
+    "pizza",
+    "bread",
+    "cake",
+    "donut",
+    "sandwich",
+    "sushi",
+    "cookie",
+    "cheese",
+    "pie",
+    "taco",
+    "noodle",
+    "croissant",
+    "hotdog",
+    "ice cream",
+    "steak"
+   ],
+   "not": [
+    "dog food",
+    "foodtruck",
+    "truck",
+    "machine",
+    "stand",
+    "shop"
+   ],
+   "types": [
+    "food"
+   ],
+   "demand": [
+    {
+     "title": "Backrooms- Level Pizza (My first ever \"finished\" game) - Advice/Critiques highly appreciated",
+     "url": "https://discourse.threejs.org/t/backrooms-level-pizza-my-first-ever-finished-game-advice-critiques-highly-appreciated/57947",
+     "views": 1603,
+     "site": "discourse"
+    },
+    {
+     "title": "[ FREE GAME ] Slice Tilt – a 3D pinball on a pizza, built with WebGPU/TSL",
+     "url": "https://discourse.threejs.org/t/free-game-slice-tilt-a-3d-pinball-on-a-pizza-built-with-webgpu-tsl/95133",
+     "views": 367,
+     "site": "discourse"
+    }
+   ],
+   "notes": "Food models fill restaurant games, cooking games and shop scenes, and most of them are photogrammetry scans or detailed textured models, so they look real at close range but carry heavy textures. In a scene with many dishes, check the card's file size, and prefer the lighter ones for anything the camera does not stop on.\n\nFor a cooking game, keep a raw and a cooked version as two models and swap them, or lerp the material's colour toward brown as the food cooks. Plates and bowls are often part of the mesh; where the dish must leave the plate, pick a model whose food is a separate mesh. Burgers and fruit have their own pages.",
+   "related": [
+    "burgers",
+    "fruit",
+    "kitchen",
+    "cups"
+   ],
+   "reject": {
+    "005ac29538de4f3db369680f6a8e47f0": "wrong_object: acorn",
+    "040bd68548d54e878fbc8537a4b0f3af": "wrong_object: toy pile",
+    "3a09cde3385b4bb0b3313d91ad9ec084": "wrong_object: chopsticks",
+    "ccd7b78cd1a3400caf7ffff8179449ef": "wrong_object: cart",
+    "0c4e4a0b2a374553ae762bb33e8dd2d0": "wrong_object: boat"
    }
   }
  ]

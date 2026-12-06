@@ -88,17 +88,26 @@ function signature(): string {
 
 /** The scene saved after a changing run, to paprika3d/model/scene.glb, so a new page (a restart, Chrome closed) starts from it. */
 // Each object's own name rides in its glTF extras: GLTFLoader renames a repeated name (a second "block" came back "block_1").
+// So do the clips on its `animations` (a load()ed model's), by their place in the file's list and their name.
 async function keep(before: string, file: string) {
   if (signature() === before) return false;
-  const copy = scene.clone(); // clone() copies userData, so the names go on the copy only
-  copy.traverse(o => { o.userData.__name = o.name; });
-  await w.__studioWrite(file, b64(await bake(copy)));
+  const copy = scene.clone(), clips: THREE.AnimationClip[] = []; // clone() copies userData, so the names go on the copy only
+  copy.traverse(o => {
+    o.userData.__name = o.name;
+    if (o.animations.length) o.userData.__clips = o.animations.map(c => { let i = clips.indexOf(c); if (i < 0) i = clips.push(c) - 1; return [i, c.name]; });
+  });
+  await w.__studioWrite(file, b64(await bake(copy, { animations: clips })));
   return true;
 }
 
 async function restore(data: string) {
-  const root = (await parse(bytes(data))).scene;
-  root.traverse(o => { if (typeof o.userData.__name === "string") o.name = o.userData.__name; delete o.userData.__name; });
+  const gltf = await parse(bytes(data)), root = gltf.scene;
+  root.traverse(o => {
+    if (typeof o.userData.__name === "string") o.name = o.userData.__name;
+    if (Array.isArray(o.userData.__clips)) o.animations = (o.userData.__clips as [number, string][])
+      .map(([i, name]) => gltf.animations[i]?.name === name ? gltf.animations[i]! : gltf.animations.find(c => c.name === name)).filter(c => !!c);
+    delete o.userData.__name; delete o.userData.__clips;
+  });
   Object.assign(scene.userData, root.userData);
   for (const c of [...root.children]) scene.add(c);
   return scene.children.length;

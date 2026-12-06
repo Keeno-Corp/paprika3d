@@ -1,10 +1,12 @@
 ---
-title: Retarget a Mixamo animation to another rig in three.js, when renamed tracks twist the arms and flip the legs
-phrase: retarget a mixamo animation
+title: Can you put a Mixamo animation on another rig in three.js? Retarget it without twisted arms or flipped legs
+phrase: mixamo animation on another rig
 description: Why a Mixamo clip put on a three.js model rigged elsewhere twists limbs and inverts feet even after its track names match (the bones' rest axes differ), how SkeletonUtils.retargetClip with a names map and per-bone rest offsets fixes it, and how a coding agent with the paprika3d plugin compares the rigs' bone names and rest turns with eval, measures the pose frame by frame with interact, and finds a character that already has its clips with asset_search.
-meta: Retarget a Mixamo animation in three.js: renamed tracks twist limbs when rest axes differ; SkeletonUtils.retargetClip with rest offsets, checked with paprika3d.
+meta: Can a Mixamo animation play on a model rigged elsewhere in three.js? Yes: SkeletonUtils.retargetClip with a names map and rest offsets.
 intent: retarget-mixamo-animation
 queries:
+  - "retarget mixamo animation three.js"
+  - "apply mixamo animation to another rig three.js"
   - "Retargeting animation to Mixamo rig"
   - "Apply animation to GLB inside three.js"
   - "Can I apply a mixamo animation to another model that has already been rigged?"
@@ -15,7 +17,9 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# Retarget a Mixamo animation to another rig in three.js, when renamed tracks twist the arms and flip the legs
+# Can you put a Mixamo animation on another rig in three.js? Retarget it without twisted arms or flipped legs
+
+Yes. Renaming the clip's tracks to your bones is not enough: when the two rigs' bones rest on different axes, as a Mixamo rig and a Blender rig do, the arms twist and the feet point up. `SkeletonUtils.retargetClip()` from three's addons fixes both with a names map (your bone -> the Mixamo bone) and one rest offset per bone, and [the fix in code](#the-fix-in-code) below is the whole call. To check the result rather than eyeball it, a coding agent with paprika3d (`npx -y paprika3d serve` in any MCP client, or the Claude Code plugin from [install](/install)) reads both rigs' bone names and rest turns in one call and measures the pose frame by frame.
 
 ## Two things a clip assumes about its rig
 

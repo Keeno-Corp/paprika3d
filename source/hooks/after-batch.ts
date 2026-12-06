@@ -10,42 +10,62 @@
 // Sources the last check already saw (one fingerprint, the same that counts iterations) exit at once. A project with
 // nothing to rerun (no saved checks, and no server running this session's page) gets one factual line per session, after
 // the first write of a page or script that loads three.js, by an edit or by a shell command (a page under the session's
-// folder changed since the session began, which the command names), when this session has not opened it: with the tools installed and no line at
-// all, Sonnet opened its page in 0 of 6 runs (docs/results-assets-2026-10-13.md). It states what the
+// folder changed since the session began, which the command or the script it runs names), when this session has not opened it: with the tools installed and no line at
+// all, Sonnet opened its page in 0 of 6 runs. It states what the
 // tools show and asks for nothing: the old cadence of look reminders (every 10k-100k characters, "stop writing new
-// parts") made agents grow a small first draft instead of building the whole page (JC's playtest and the Door Dash
+// parts") made agents grow a small first draft instead of building the whole page (a playtest and the Door Dash
 // post-mortem, 2026-10-20). The check goes through the running MCP server's control socket when there is one, so Chrome
 // keeps a single owner; only without one, and only for saved checks, does it run `paprika3d check` in a Chrome of its own.
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
-import { basename, dirname, extname, join, resolve, sep } from "node:path";
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { json } from "node:stream/consumers";
 import { fingerprint } from "../src/fingerprint.ts";
-import { readState, setLastCheck, updateState } from "../src/state.ts";
+import { readState, type GameEntry } from "../src/state.ts";
 import { askServer, type CheckReply } from "../src/control.ts";
-import { sessionBegan, sessionRuns, sourcesSince } from "./session.ts";
+import { codexRuns, recordCodexOpen, invocationCalls, normalizeAgyCall, sessionBegan, sessionRuns, sourcesSince, type HookCall } from "./session.ts";
 
-const FILE_TOOLS = new Set(["Edit", "Write", "NotebookEdit"]);
-type Call = { tool_name: string; tool_input?: Record<string, unknown>; tool_use_id?: string; tool_response?: unknown };
+const FILE_TOOLS = new Set(["Edit", "Write", "NotebookEdit", "write_file", "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content", "sed_file", "notebook_edit"]);
+const SHELL_TOOLS = new Set(["Bash", "run_command"]);
 
 const input: any = await json(process.stdin).catch(() => null);
 if (!input) process.exit(0);
-// PostToolBatch carries tool_calls; a PostToolUse input (the fallback event) is one call
-const calls: Call[] = input.tool_calls ?? (input.tool_name ? [input] : []);
-const edits = calls.filter(c => FILE_TOOLS.has(c.tool_name)).map(c => ({ ref: c.tool_use_id ?? "", file: String(c.tool_input?.file_path ?? c.tool_input?.notebook_path ?? "") })).filter(e => e.file);
-// Agents write much of a game from the shell (heredocs, python, sed: 36 of 44 edits in one AA-3D cell), so a Bash batch
+const agy = input.hookEventName === "PostInvocation" || !!input.toolCall || ("conversationId" in input && !("session_id" in input));
+function quiet(): never { if (agy) console.log("{}"); process.exit(0); }
+const sessionId = String(input.session_id ?? input.conversationId ?? "");
+const codex = process.argv.includes("--codex");
+if (codex && input.tool_name === "mcp__paprika__open") {
+  recordCodexOpen(sessionId, input.tool_response);
+  process.exit(0);
+}
+const transcript = input.transcript_path ?? input.transcriptPath;
+const inputCwd = String(input.cwd ?? input.workspacePaths?.[0] ?? ".");
+// PostToolBatch carries tool_calls; Claude Code PostToolUse is one call; Antigravity PostInvocation reads this invocation's calls from transcriptPath
+const calls: HookCall[] = input.tool_calls
+  ?? (input.tool_name ? [input] : null)
+  ?? (input.toolCall ? [normalizeAgyCall(input.toolCall)] : null)
+  ?? (input.hookEventName === "PostInvocation" ? invocationCalls(transcript, Number(input.initialNumSteps ?? 0)) : []);
+const fileOf = (i?: Record<string, unknown>) => String(i?.file_path ?? i?.notebook_path ?? i?.Path ?? i?.TargetFile ?? i?.path ?? "");
+const edits = calls.flatMap(c => codex && c.tool_name === "apply_patch"
+  ? [...String(c.tool_input?.command ?? "").matchAll(/^\*\*\* (?:Add File: |Update File: |Delete File: |Move to: )([^\r\n]+)$/gm)]
+    .map(match => ({ ref: c.tool_use_id ?? "", file: match[1]! }))
+  : FILE_TOOLS.has(c.tool_name) ? [{ ref: c.tool_use_id ?? "", file: fileOf(c.tool_input) }] : [])
+  .filter(edit => edit.file);
+// Agents write much of a game from the shell (heredocs, python, sed: 36 of 44 edits in one AA-3D cell), so a shell batch
 // counts too, with no file named; the fingerprint below skips it when it changed no source
-const shell = calls.filter(c => c.tool_name === "Bash");
-const session = input.agent_id ? `${input.session_id}/${input.agent_id}` : String(input.session_id ?? "");
+const shell = calls.filter(c => SHELL_TOOLS.has(c.tool_name));
+const session = input.agent_id ? `${sessionId}/${input.agent_id}` : sessionId;
 
-const REMIND = "paprika3d: this three.js page has not been opened in this session. `open` runs it in headless Chrome on a paused clock, `look` shows what a viewer sees, and `interact` plays it and returns the state.";
+// names the page: a line naming none read as about the agent's own page in a worktree that had none (4 of 7 were false)
+const REMIND = (page: string) => `paprika3d: ${page} loads three.js and has not been opened in this session. \`open\` runs it in headless Chrome on a paused clock, \`look\` shows what a viewer sees, and \`interact\` plays it and returns the state.`;
 // a page or script that loads three.js (an import, an import map entry, a script src), not one that only mentions it: a
 // benchmark runner whose comments say "three.js" got the reminder before
 const THREE = /from\s*["'](?:three|three\/[^"']+|@react-three\/[^"']+)["']|import\s*\(\s*["']three["']|require\(\s*["']three["']\)|["']three["']\s*:|three\.module(?:\.min)?\.js|\/build\/three\./;
 const readOr = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return ""; } };
 
-if (!edits.length && !shell.length) process.exit(0);
+if (!edits.length && !shell.length) quiet();
 
 // only the bench's contract arm runs contracts (its hooks.json passes --contract); the plugin reruns the saved checks
 const CONTRACT = process.argv.includes("--contract"), FILE = CONTRACT ? "game-contract.json" : "game-tests.json";
@@ -57,16 +77,20 @@ function project(from: string): string | null {
     if (dirname(d) === d) return null;
   }
 }
-const dir = edits.map(e => project(dirname(resolve(input.cwd ?? ".", e.file)))).find(Boolean) ?? project(input.cwd ?? ".");
-/** Wakes the agent with `text`. How depends on how Claude Code ran this hook: in the background (interactive, or a
-    session with streaming input) exit 2 wakes the model with stderr; inline (`claude -p` with a plain prompt, where
-    exit 2 would end the session) it goes back as additionalContext with exit 0. */
+const dir = edits.map(e => project(dirname(resolve(inputCwd, e.file)))).find(Boolean) ?? project(inputCwd);
+/** Wakes the agent with `text`. In Antigravity PostInvocation, injects a systemMessage step; in Claude Code, exit 2 wakes
+    the model with stderr in background mode and additionalContext + exit 0 runs inline (`claude -p`). */
 function deliver(text: string): never {
+  if (agy) {
+    console.log(JSON.stringify(input.hookEventName === "PostInvocation" || input.hookEventName === "PreInvocation"
+      ? { injectSteps: [{ systemMessage: { systemMessage: text } }] } : {}));
+    process.exit(0);
+  }
   // shortcut: Claude Code (2.1.296) gives hooks no flag for "ran inline", so this reads the session's command line;
   // replace it if Claude Code ever passes that in the hook input or environment
-  const parent = process.env.CLAUDE_PID ? spawnSync("ps", ["-o", "args=", "-p", process.env.CLAUDE_PID], { encoding: "utf8" }).stdout : "";
+  const parent = !codex && process.env.CLAUDE_PID ? spawnSync("ps", ["-o", "args=", "-p", process.env.CLAUDE_PID], { encoding: "utf8" }).stdout : "";
   const inline = /(^|\s)(-p|--print)(\s|$)/.test(parent) && !/--input-format[ =]stream-json/.test(parent);
-  if (inline) {
+  if (codex || inline) {
     console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: input.hook_event_name ?? "PostToolBatch", additionalContext: text } }));
     process.exit(0);
   }
@@ -76,43 +100,94 @@ function deliver(text: string): never {
 
 // a command that only reads or stages a file (`git add`, a `cat`) names it but wrote nothing, so the line stayed for a
 // script holding a page as text (#217); a redirect into it, or any other command that names it, may have written it
-const READS = /^\s*(?:sudo\s+)?(?:git|cat|head|tail|less|more|grep|egrep|rg|wc|ls|diff|stat|file|bat|open|code|du|md5sum|shasum)\b/;
+// sed and awk read unless told to edit in place (`sed -n 40,80p x.html` counted as a write)
+const READS = /^\s*(?:sudo\s+)?(?:git|cat|head|tail|less|more|grep|egrep|rg|wc|ls|diff|stat|file|bat|open|code|du|md5sum|shasum|(?:sed|g?awk)(?!.*\s(?:-[a-zA-Z]*i|--in-place)\b))\b/;
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-function writes(commands: string, name: string): boolean {
-  const named = new RegExp(`(?:^|[\\s'"=/(<>])${esc(name)}(?:$|[\\s'")<>;|&,])`);
-  return commands.split(/&&|\|\||[;|\n]/).some(c => named.test(c) && (!READS.test(c) || new RegExp(`>\\s*['"]?(?:[^\\s'"]*/)?${esc(name)}`).test(c)));
+/** The commands in a shell text: split at `&&`, `||`, `|`, `;` and line ends outside quotes, with here-document bodies
+    left out, since they are text (a heredoc whose body named index.html counted as writing it). */
+function segments(text: string): string[] {
+  const out: string[] = [], tags: { tag: string; tabs: boolean }[] = [];
+  let cur = "", q = "";
+  const push = () => { if (cur.trim()) out.push(cur); cur = ""; };
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (q) { cur += ch; if (ch === "\\" && q === '"') cur += text[++i] ?? ""; else if (ch === q) q = ""; continue; }
+    if (ch === "\\") { cur += ch + (text[++i] ?? ""); continue; }
+    if (ch === "'" || ch === '"') { q = ch; cur += ch; continue; }
+    const doc = ch === "<" ? /^<<(-?)\s*(['"]?)([\w.-]+)\2/.exec(text.slice(i)) : null;
+    if (doc) { tags.push({ tag: doc[3]!, tabs: !!doc[1] }); cur += doc[0]; i += doc[0].length - 1; continue; }
+    if (ch === "\n") {
+      push();
+      // each pending here-document's body runs to its own delimiter line
+      for (const { tag, tabs } of tags.splice(0)) for (;;) {
+        const end = text.indexOf("\n", i + 1), line = text.slice(i + 1, end < 0 ? text.length : end);
+        i = end < 0 ? text.length : end;
+        if ((tabs ? line.replace(/^\t+/, "") : line).trimEnd() === tag || end < 0) break;
+      }
+      continue;
+    }
+    if (ch === ";" || ch === "|" || ch === "&" && text[i + 1] === "&") { push(); if (text[i + 1] === ch) i++; continue; }
+    cur += ch;
+  }
+  push();
+  return out;
+}
+// a generator (`node make-page.mjs`) names only itself, so the page it writes counts when the script's own source names
+// it: the line never came for a script-written page once a command had to name the page (#214), until #382
+const SCRIPT = /(?:^|\s)(?:node|bun|deno|tsx|ts-node|python3?)\s+(?:run\s+)?(?:-\S+\s+)*(['"]?)([^\s'"]+\.(?:m?[jt]s|cjs|py))\1/;
+/** The ways a command run in `from` names `file`: its absolute path, its path from `from` (by its bare name only when it
+    is directly there: a same-named page in another folder of a worktree counted), or from a folder the command cd's into. */
+function namesOf(file: string, from: string, commands: string[]): string[] {
+  const dirs = [from, ...commands.flatMap(c => { const m = /^\s*cd\s+(['"]?)([^'"\s]+)\1\s*$/.exec(c); return m ? [resolve(from, m[2]!)] : []; })];
+  return [file, ...dirs.map(d => relative(d, file)).filter(r => r && !r.startsWith("..") && !isAbsolute(r))];
+}
+function writes(commands: string, file: string, cwd: string): boolean {
+  const list = segments(commands), names = namesOf(file, cwd, list);
+  const named = (name: string) => new RegExp(`(?:^|[\\s'"=(<>])(?:\\./)?${esc(name)}(?:$|[\\s'")<>;|&,])`);
+  return list.some(c => {
+    const hit = names.find(n => named(n).test(c));
+    if (hit) return !READS.test(c) || new RegExp(`>\\s*['"]?(?:\\./)?${esc(hit)}`).test(c);
+    const script = READS.test(c) ? undefined : SCRIPT.exec(c)?.[2];
+    // a generator's source names the page from its own folder, or from where it runs
+    const source = script && readOr(resolve(cwd, script));
+    return !!source && namesOf(file, dirname(resolve(cwd, script!)), []).concat(relative(cwd, file))
+      .some(n => new RegExp(`(?:^|[^\\w.-])(?:\\./)?${esc(n)}(?:$|[^\\w.-])`).test(source));
+  });
 }
 
 const real = (p: string) => { try { return realpathSync(p); } catch { return p; } }; // /tmp and /private/tmp name one folder
 const projectOf = (run: string) => real(resolve(run, "..", "..", "..")); // a run is <project>/paprika3d/runs/<run>
-/** The projects this session's own paprika3d calls opened (session.ts), this batch's included, or null with no
+/** The run folders this session's own paprika3d calls named (session.ts), this batch's included, or null with no
     transcript to read. Read only when asked: a transcript runs to 60 MB, and most batches never ask. */
 let runs: string[] | null | undefined; // read once: the transcript can be tens of MB, and remind() asks again
-const opened = () => runs !== undefined ? runs : (runs = sessionRuns(input.transcript_path, String(input.session_id ?? ""), calls)?.map(projectOf) ?? null);
+const ownRuns = () => runs !== undefined ? runs : (runs = (codex ? codexRuns(sessionId) : sessionRuns(transcript, sessionId, calls)) ?? null);
+/** The projects of those runs, or null with no transcript to read. */
+const opened = () => ownRuns()?.map(projectOf) ?? null;
 /** What a project with nothing to rerun gets: one line per session after the first write of a page or script that loads
     three.js, by an edit or by a shell command, when this session has not opened it, and otherwise nothing. */
 function remind(): never {
   // the session's, never a subagent's: each subagent's own mark repeated the line at every subagent's first batch (#214)
-  const mark = join(tmpdir(), `paprika3d-reminded-${String(input.session_id ?? "").replace(/[^\w.-]/g, "_")}`);
-  if (existsSync(mark)) process.exit(0);
-  const cwd = resolve(input.cwd ?? "."), page = (f: string) => /\.(html|jsx?|tsx?)$/.test(f) && THREE.test(readOr(f));
+  const mark = join(tmpdir(), `paprika3d-reminded-${sessionId.replace(/[^\w.-]/g, "_")}`);
+  if (existsSync(mark)) quiet();
+  const cwd = resolve(inputCwd), page = (f: string) => /\.(html|jsx?|tsx?)$/.test(f) && THREE.test(readOr(f));
   const pages = edits.map(e => resolve(cwd, e.file)).filter(page);
   // a shell command reports no file it wrote: a page under cwd written since the session began, whose name the command
-  // holds (a heredoc's, a sed's), since another session's edit under the same folder is not this session's page (#214); a
-  // generator script that names none waits for a later command that does. Not from inside a package a shell cd'd into
+  // holds (a heredoc's, a sed's) or the script it runs names (a generator's, #382), since another session's edit under
+  // the same folder is not this session's page (#214). Not from inside a package a shell cd'd into
   // (before-stop's gpu-4x4-4 bowling stopped in node_modules)
-  const commands = shell.map(c => String(c.tool_input?.command ?? "")).join("\n");
-  const since = !pages.length && shell.length && !cwd.split(sep).includes("node_modules") ? sessionBegan(input.transcript_path) : 0;
-  if (since) pages.push(...sourcesSince(cwd, since, f => writes(commands, basename(f)) && page(f), 1));
-  if (!pages.length) process.exit(0);
+  const commands = shell.map(c => String(c.tool_input?.command ?? c.tool_input?.CommandLine ?? "")).join("\n");
+  const since = !pages.length && shell.length && !cwd.split(sep).includes("node_modules") ? sessionBegan(transcript) : 0;
+  if (since) pages.push(...sourcesSince(cwd, since, f => writes(commands, f, cwd) && page(f), 1));
+  if (!pages.length) quiet();
   // wx: two subagents' batches can both pass the check above, since the walk between takes time; only one may speak
-  try { writeFileSync(mark, "", { flag: "wx" }); } catch { process.exit(0); }
+  try { writeFileSync(mark, "", { flag: "wx" }); } catch { quiet(); }
   // a project this session already opened (one of its own runs' projects, at the session's cwd or above the page) needs
   // no line; with no transcript to read, the line comes
   const roots = [cwd, ...pages.map(p => dirname(p))], mine = opened();
   const ran = !!mine && roots.some(r => { const p = real(r); return mine.some(o => p === o || p.startsWith(o + sep)); });
-  if (ran) process.exit(0);
-  deliver(REMIND);
+  if (ran) quiet();
+  const rel = relative(cwd, pages[0]!);
+  deliver(REMIND(rel && !rel.startsWith("..") && !isAbsolute(rel) ? rel : pages[0]!));
 }
 
 if (!dir) remind();
@@ -121,54 +196,80 @@ if (!dir) remind();
 // session never opened, since another session opened its page and a reload would reset that session's game; with no
 // transcript to read (null), it asks
 const state = readState(dir), saved = existsSync(join(dir, FILE));
-if (!saved && (!state.server || opened()?.includes(real(dir)) === false)) remind();
+// every game `open` recorded here, by name, the newest first: only "main" was recorded once, so a game opened under a name
+// (2,332 of 2,337 opens on the Studio) was never checked, and the main game's leftover state from another session
+// was (a dead dev server's url woke a session that only read files with ERR_CONNECTION_REFUSED). A state.json from
+// before `games` has the main game's top-level fields only
+const legacy: Record<string, GameEntry> = state.url || state.command || state.server ? { main: { url: state.url, command: state.command, server: state.server } } : {};
+const games = Object.entries({ ...legacy, ...state.games }).map(([name, g]) => ({ name, ...g }))
+  .sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
+// this session's games: the run folder `open` recorded is one its own calls named (a game recorded with none, by the
+// project); with no transcript to read, every one
+const own = (g: GameEntry) => { const mine = ownRuns(); return !mine || (g.run ? mine.some(r => real(r) === real(g.run!)) : opened()!.includes(real(dir))); };
+const ours = games.filter(own);
+if (!saved && !ours.some(g => g.server)) remind();
 // before the first `open` call (no url or command recorded) there is no game to check: the CLI would guess index.html and
 // run a whole check in its own Chrome next to the agent's work (an 89 s one in the AA-3D black hole opus cell)
-if (!state.url && !state.command) process.exit(0);
+const ready = ours.filter(g => g.url || g.command);
+if (!ready.length) quiet();
 // only a shortcut past sources already checked; whether to speak is decided when the result is written (below)
 const print = fingerprint(dir);
-if (state.lastCheck?.fingerprint === print) process.exit(0);
+if (state.lastCheck?.fingerprint === print) quiet();
 
 const edit = edits.at(-1) ?? { ref: shell.at(-1)!.tool_use_id ?? "", file: "" };
-const ref = { ref: edit.ref, file: edit.file ? resolve(input.cwd ?? ".", edit.file) : "", time: new Date().toISOString(), session };
+const ref = { ref: edit.ref, file: edit.file ? resolve(inputCwd, edit.file) : "", time: new Date().toISOString(), session };
 // the running MCP server answers in-process, so the common case starts no second process; only without one does the
 // CLI open its own Chrome, for the saved checks only (cli.ts beside this source under Bun, cli.js beside the Node build's
 // after-batch.js)
 let out = "", err = "", status: number | null = 0;
-try { const r = await askServer(dir, { edit: ref, ...(!CONTRACT && { tests: saved, faults: true }) }, state.server); if (r) out = JSON.stringify(r); }
-catch (e) { err = `paprika3d check: ${(e as Error).message}`; status = 1; } // the same line cli.ts prints for it
+try {
+  for (const g of ready) { // the newest game whose server still has it open
+    const r = g.server && await askServer(dir, { game: g.name, edit: ref, ...(!CONTRACT && { tests: saved, faults: true }) }, g.server);
+    if (r) { out = JSON.stringify(r); break; }
+  }
+} catch (e) { err = `paprika3d check: ${(e as Error).message}`; status = 1; } // the same line cli.ts prints for it
 if (!out && !err) {
   if (!saved) remind(); // no server answered for this project, and the fault lines are never rechecked in a second Chrome
+  const g = ready[0]!;
+  // a page served from elsewhere that no longer answers (a dev server since stopped) has nothing to check
+  if (g.url && !g.command && /^https?:\/\//.test(g.url) && !await fetch(g.url, { signal: AbortSignal.timeout(3000) }).then(() => true, () => false)) quiet();
   const cli = join(import.meta.dirname, "../src", `cli${extname(import.meta.filename)}`);
-  const p = spawnSync(process.execPath, [cli, "check", "--cwd", dir, "--json",
+  const p = spawnSync(process.execPath, [cli, "check", "--cwd", dir, "--json", ...(g.url ? ["--url", g.url] : []), ...(g.command ? ["--command", g.command] : []),
     "--edit-ref", ref.ref, ...(ref.file ? ["--edit-file", ref.file] : []), "--edit-time", ref.time, "--session", session],
     // Claude Code kills this hook at its 180 s timeout (hooks.json) but not the check under it, which ran on in its own Chrome;
     // SIGKILL ends Chrome (its pipe closes) and a dev command (its watcher) with it
     { encoding: "utf8", maxBuffer: 64 << 20, timeout: 170_000, killSignal: "SIGKILL" });
   ({ stdout: out = "", stderr: err = "", status } = p);
-  if (p.signal === "SIGKILL") { out = ""; err = `paprika3d check: did not finish in 170 s: a keypoint's page may hang; run \`${CONTRACT ? "check" : "test"}\` to see which`; }
+  if (p.signal === "SIGKILL") { out = ""; err = `paprika3d check: did not finish in 170 s: ${CONTRACT ? "a keypoint's" : "a saved check's"} page may hang; run \`${CONTRACT ? "check" : "test"}\` to see which`; }
 }
 
 // `changed` compares with the check recorded just before this one, under the state lock, so two hooks whose checks
 // overlap never both report one change, and a later check that undoes an earlier one is still reported; a check whose
 // sources changed while it ran is never `changed`, since the batch that changed them runs its own
+const after = edit.file ? "edit" : "shell command";
+// the reason the checks last could not run, said once to this session for this project until a check runs
+const unchecked = join(tmpdir(), `paprika3d-unchecked-${sessionId.replace(/[^\w.-]/g, "_")}-${createHash("sha1").update(dir).digest("hex").slice(0, 12)}`);
 let changed: boolean, report: string, faults: CheckReply["faults"];
 if (out.trim()) { // the check ran and recorded its failing set
   ({ changed, text: report, faults } = JSON.parse(out) as CheckReply);
+  rmSync(unchecked, { force: true });
 } else if (err.includes("paprika3d check: game not ready")) { // no game is open yet and the page is not a game yet: nothing to say
-  process.exit(0);
-} else { // it could not run (a hand-edited contract): report the reason once, like a failing set
+  quiet();
+} else { // it could not run (a page closed after a hang, a refused connection, killed at 170 s, a hand-edited contract)
   // with no saved checks only the fault lines were asked for: say nothing and record nothing, so the next batch asks again
-  if (!saved) process.exit(0);
-  report = err.trim().split("\n").filter(l => l.startsWith("paprika3d")).join("\n") || err.trim() || `paprika3d check exited ${status}`;
-  changed = updateState(dir, s => setLastCheck(s, print, [report])).lastCheck!.changed;
+  if (!saved) quiet();
+  // its own line, never recorded as the failing set: as one, it read "the failing checks changed", and the next clean run
+  // woke the agent again with "all still pass"
+  const reason = (err.trim().split("\n").filter(l => l.startsWith("paprika3d")).join("\n") || err.trim() || `the check exited ${status}`).replace(/^paprika3d check: /gm, "");
+  if (readOr(unchecked) === reason) quiet();
+  writeFileSync(unchecked, reason);
+  deliver(`paprika3d: ${CONTRACT ? "the game contract" : "the saved checks"} could not run after your ${after}: ${reason}`);
 }
 // with no saved checks the server reran only the fault lines, so its failing set says nothing
 changed &&= saved;
 const f = (faults?.closed.length || faults?.opened.length) ? faults : undefined;
-if (!changed && !f) process.exit(0);
+if (!changed && !f) quiet();
 
-const after = edit.file ? "edit" : "shell command";
 // the saved checks' ✓ and ✗ lines, each said against the check before: `jump now fails (player.y 1.4, expected ≥ 2); pickup still passes`
 // (the CLI's own check, with no server, picks the saved checks only when the project has no game-contract.json)
 const was = new Set(state.lastCheck?.failing ?? []);
@@ -176,9 +277,9 @@ const said = CONTRACT ? [] : report.split("\n").flatMap(l => { const m = /^([✓
   return !m ? [] : m[1] === "✗" ? [`${m[2]} ${was.has(m[2]!) ? "still fails" : "now fails"} (${m[3]})`] : [`${m[2]} ${was.has(m[2]!) ? "now passes" : "still passes"}`]; });
 // the frame line is left out unless it is over budget, since the hook reports keypoint changes, not performance
 const lines = report.split("\n").filter(l => !l.startsWith("Frames:") || l.includes("over budget"));
-const checks = !changed ? [] : said.length ? [`game-tests.json after your ${after}: ${said.join("; ")}. \`test\` reruns them.`]
-  : [`${CONTRACT ? "Game contract" : "Saved checks (game-tests.json)"} after your ${after} (the failing ${CONTRACT ? "keypoints" : "checks"} changed):`, ...lines];
+const checks = !changed ? [] : said.length ? [`paprika3d: game-tests.json after your ${after}: ${said.join("; ")}. \`test\` reruns them.`]
+  : [`paprika3d: ${CONTRACT ? "game contract" : "saved checks (game-tests.json)"} after your ${after} (the failing ${CONTRACT ? "keypoints" : "checks"} changed):`, ...lines];
 // a line the edit opened is said once, as new
-const recheck = !f ? [] : [`Fault lines after your ${after}, on the freshly reloaded page, without a picture (a fault that needs play to show is not seen here):`,
+const recheck = !f ? [] : [`paprika3d: fault lines after your ${after}, on the freshly reloaded page, without a picture (a fault that needs play to show is not seen here):`,
   ...f.closed.map(l => `  closed: ${l}`), ...f.opened.map(l => `  new: ${l}`), ...f.open.filter(l => !f.opened.includes(l)).map(l => `  still open: ${l}`)];
 deliver([...checks, ...recheck].join("\n"));

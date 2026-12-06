@@ -11,10 +11,15 @@ import { join } from "node:path";
 import { json } from "node:stream/consumers";
 
 const input: any = await json(process.stdin).catch(() => null);
+const agy = input?.hookEventName === "PreInvocation" || input?.hookEventName === "PostInvocation"
+  || ("conversationId" in (input ?? {}) && !("session_id" in (input ?? {})));
+function quiet(): never { if (agy) console.log("{}"); process.exit(0); }
 // the folder the driver's `test -f "${CLAUDE_PROJECT_DIR:-.}/..."` looked in, so a session that cd'd below it still gets the file
-const file = join(process.env.CLAUDE_PROJECT_DIR || input?.cwd || ".", "paprika-loop", ".revision"), taken = `${file}.${process.pid}`;
+const file = join(process.env.CLAUDE_PROJECT_DIR || input?.cwd || input?.workspacePaths?.[0] || ".", "paprika-loop", ".revision"), taken = `${file}.${process.pid}`;
 // taken by a rename, not read then deleted: a revision the driver writes in between lands in a new .revision for the next call
-try { renameSync(file, taken); } catch { process.exit(0); }
+try { renameSync(file, taken); } catch { quiet(); }
 const text = readFileSync(taken, "utf8").trim();
 rmSync(taken, { force: true });
-if (text) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: text } }));
+if (!text) quiet();
+if (agy) console.log(JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: text } }] }));
+else console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: text } }));

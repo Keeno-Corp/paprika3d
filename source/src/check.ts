@@ -29,13 +29,13 @@ const DEFAULT_FRAMES = 60;
 const NO_GAME = `no window.__game.setState and observe ${GAME_LATE}`;
 /** A check saved with no leading { state } step never needed __game before its first frame: `interact`'s save played its
     wait or until steps first, and a game that awaited renderer.compileAsync came up on them. Its replay plays them too,
-    and fails here only when __game is still missing after the actions and frames (Neon Pursuit, dev #367). */
+    and fails here only when __game is still missing after the actions and frames (Neon Pursuit). */
 const NO_GAME_PLAYED = "no window.__game.observe after the check's actions and frames";
 const STATE_TRIES = 3; // once, then retry twice
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const firstLine = (e: unknown) => (e as Error).message.split("\n")[0]!;
 /** A launch failure's reason with what the page itself said under it (its first errors), so a page that throws as it
-    loads (an import map after the modulepreload links that need it, dev #403) does not read as a load that only timed out. */
+    loads (an import map after the modulepreload links that need it) does not read as a load that only timed out. */
 const launchLine = (e: unknown) => {
   const [head = "", ...rest] = (e as Error).message.split("\n"), said = rest.map(l => l.trim()).filter(Boolean).slice(0, 2);
   return said.length ? `${head}; the page said: ${said.join(" | ").slice(0, 400)}` : head;
@@ -71,7 +71,7 @@ export async function realize(game: Game, state: Record<string, unknown>): Promi
         return g.observe();
       }, state as any) as Record<string, unknown> | "no game" | null;
     } catch (e) { return `setState or observe() threw: ${firstLine(e)}`; }
-    // the page's own error says why there is no game; the fixed text sent agents hunting for a missing hook (build-review-1, #78)
+    // the page's own error says why there is no game; the fixed text sent agents hunting for a missing hook (#78)
     if (got === "no game") return game.errors.length ? `the page threw before window.__game existed: ${game.errors.at(-1)!.split("\n")[0]}` : NO_GAME;
     if (!got) return "observe() returned nothing after setState";
     missing = Object.keys(state).filter(key => !realized(state[key], got[key]))
@@ -95,7 +95,7 @@ async function runKeypoint(game: Game, k: Keypoint, stepped: { ms: number; frame
   // the frames, a GPU sync and the observe() after them in one round trip; a throw from observe comes back as { threw }.
   // Without the sync the frame line counts only the CPU side: an AA-3D black hole read 3 to 4 ms a frame against 50 to 130 ms real.
   // ten frames per evaluate, as play() steps: 60 drawn frames in one evaluate on a heavy WebGPU page under SwiftShader
-  // ran past puppeteer's 180 s protocol timeout and failed every saved check (#48, dev #366)
+  // ran past puppeteer's 180 s protocol timeout and failed every saved check (#48)
   const last = frames > 10 ? (frames - 1) % 10 + 1 : frames;
   const t = performance.now();
   let after: { state?: unknown; threw?: string; none?: boolean };
@@ -134,7 +134,7 @@ function backendNote(k: Keypoint, game: Game): string {
 
 /** One line when saved checks failed under a query they were not saved with: a check saved with no query runs on its
     path whatever the open URL's query, and one saved on index.html failed on ?stages=0, a debug query a later look had
-    opened that never loads the system the check read, with nothing naming the URL (dev #438). */
+    opened that never loads the system the check read, with nothing naming the URL. */
 function queryLine(failing: Keypoint[], page: string): string[] {
   const at = [...new Set(failing.map(k => k.page).filter((p): p is string => !!p && p !== page && !p.includes("?") && page.startsWith(`${p}?`)))];
   if (!at.length) return [];
@@ -146,8 +146,11 @@ function queryLine(failing: Keypoint[], page: string): string[] {
     `print` is its fingerprint when the caller just took it; `tests`: the contract is the agent's saved checks. */
 /** Runs the keypoints. With `yieldTo`, before each keypoint the check stops when yieldTo() says another call waits or
     when the sources changed since it began, and returns `paused`; `resume` (a paused check's, on the same sources) goes on from the keypoint it stopped at. */
-export function check(game: Game, contract: Contract, { cwd = game.root, print = "", tests = false, yieldTo, resume, restart = true }:
-  { cwd?: string; print?: string; tests?: boolean; yieldTo?: () => boolean; resume?: Paused; /** false: an edit does not stop it */ restart?: boolean } = {}): Promise<CheckResult & { paused?: Paused }> {
+/** `progress`: told after each keypoint, with its line; `stop`: before each keypoint, given the mean keypoint time so far, a
+    reason to stop there (a cancelled call, its limit near), after which the result holds the keypoints that ran. */
+export function check(game: Game, contract: Contract, { cwd = game.root, print = "", tests = false, yieldTo, resume, restart = true, progress, stop }:
+  { cwd?: string; print?: string; tests?: boolean; yieldTo?: () => boolean; resume?: Paused; /** false: an edit does not stop it */ restart?: boolean;
+    progress?: (done: number, total: number, line: string) => void; stop?: (meanMs: number) => string } = {}): Promise<CheckResult & { paused?: Paused; stopped?: string }> {
   return game.queue(async () => {
     const start = Date.now();
     print ||= fingerprint(cwd); // the sources this result describes
@@ -156,10 +159,13 @@ export function check(game: Game, contract: Contract, { cwd = game.root, print =
     let launch = "";
     // the frames the keypoints step anyway: frame time with no extra measuring
     const stepped = resume?.stepped ?? { ms: 0, frames: 0 }, wait = resume?.wait ?? { on: true };
+    let stopped = "";
+    const told = (o: KeypointResult) => progress?.(outcomes.length, contract.keypoints.length, o.outcome === "passed" ? `✓ ${o.id}` : `✗ ${o.id}: ${o.outcome}`);
     for (const k of contract.keypoints.slice(outcomes.length)) {
       const base = { id: k.id, title: k.title };
+      if (stop && (stopped = stop(outcomes.length ? (Date.now() - start) / outcomes.length : 0))) break;
       // an edit since it began (the next file of a multi-file change): the keypoints left would run on a page the result
-      // does not describe, and the result is thrown away as stale, so it stops and the caller starts it over (dev #439)
+      // does not describe, and the result is thrown away as stale, so it stops and the caller starts it over
       const edited = !!yieldTo && restart && !launch && fingerprint(cwd) !== print;
       if (!launch && (edited || yieldTo?.())) {
         const paused = { print, outcomes, stepped, wait, ms: (resume?.ms ?? 0) + Date.now() - start, edited };
@@ -170,13 +176,14 @@ export function check(game: Game, contract: Contract, { cwd = game.root, print =
         catch (e) { launch = launchLine(e); }
       }
       // a page that will not load fails every keypoint left the same way, instead of waiting 10 s for each
-      if (launch) { outcomes.push({ ...base, outcome: "launch_failed", detail: launch }); continue; }
+      if (launch) { outcomes.push({ ...base, outcome: "launch_failed", detail: launch }); told(outcomes.at(-1)!); continue; }
       const r = await runKeypoint(game, k, stepped, tests, wait);
       const picture = join(game.runDir, `kp-${k.id}.png`);
-      // an earlier failure's picture beside a pass read as a passing check's picture (dev #360)
-      if (r.outcome === "passed") { rmSync(picture, { force: true }); outcomes.push({ ...base, ...r }); continue; }
+      // an earlier failure's picture beside a pass read as a passing check's picture
+      if (r.outcome === "passed") { rmSync(picture, { force: true }); outcomes.push({ ...base, ...r }); told(outcomes.at(-1)!); continue; }
       const saved = await game.page.screenshot({ path: picture }).then(() => true, () => false);
       outcomes.push({ ...base, ...r, detail: r.detail + backendNote(k, game), ...(saved ? { picture } : {}) });
+      told(outcomes.at(-1)!);
     }
     const passed = outcomes.filter(o => o.outcome === "passed").length, failed = outcomes.length - passed;
     const durationMs = (resume?.ms ?? 0) + Date.now() - start;
@@ -201,7 +208,8 @@ export function check(game: Game, contract: Contract, { cwd = game.root, print =
       ...tests ? outcomes.map(o => o.outcome === "passed" ? `✓ ${o.id}` : `✗ ${o.id}: ${why(o)}`) : lines,
       `${passed} of ${outcomes.length} ${tests ? "saved checks" : "keypoints"} passed in ${(durationMs / 1000).toFixed(1)} s`,
       ...tests ? queryLine(contract.keypoints.filter((_, i) => outcomes[i] && outcomes[i]!.outcome !== "passed"), pageOf(game.url)) : [],
+      ...stopped ? [`Stopped: ${stopped}. Not run: ${contract.keypoints.slice(outcomes.length).map(k => k.id).join(", ")}.`] : [],
     ].join("\n") + frameLine(stepped, Number(contract.budget?.frameMs ?? BUDGETS.desktop.frameMs), game.software);
-    return { passed, failed, outcomes, durationMs, fingerprint: print, text };
+    return { passed, failed, outcomes, durationMs, fingerprint: print, text, ...stopped ? { stopped } : {} };
   });
 }

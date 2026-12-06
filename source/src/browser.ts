@@ -26,7 +26,7 @@ import type { EngineName, Rack } from "./engines.ts";
 /** Chrome: PAPRIKA3D_CHROME as given, else the first found of the platform's install, one on PATH, and the newest in
  *  Playwright's or Puppeteer's cache (a tester's agent took a sudo detour for /usr/bin/google-chrome with Playwright's
  *  Chromium installed, 2026-10-20), then on Windows Edge, which is Chromium and on nearly every machine there; with none,
- *  the platform's path, so the error names it (Windows read the macOS path: report 6a4c74df). */
+ *  the platform's path, so the error names it (Windows read the macOS path). */
 export function findChrome(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, exists: (p: string) => boolean = existsSync): string {
   if (env.PAPRIKA3D_CHROME) return env.PAPRIKA3D_CHROME;
   const win = platform === "win32", path = win ? win32 : posix;
@@ -71,7 +71,7 @@ export type HarnessPage = Pick<Page, "evaluate" | "evaluateOnNewDocument" | "rem
   | "url" | "isClosed" | "on" | "off" | "once" | "keyboard" | "mouse" | "touchscreen" | "screenshot" | "setViewport"
   | "viewport" | "emulateMediaFeatures" | "setCacheEnabled" | "createCDPSession" | "metrics" | "workers"> & { browser(): { readonly connected: boolean } };
 
-const INJECT = ["devtools.js", "geometry.js", "clock.js"].map(f => readFileSync(join(import.meta.dirname, "inject", f), "utf8")).join("\n");
+const INJECT = ["devtools.js", "geometry.js", "clock.js", "network.js"].map(f => readFileSync(join(import.meta.dirname, "inject", f), "utf8")).join("\n");
 
 /** Each distinct message once, with a (×N) count when repeated, at most n: a game logging one error a frame fills no
     reply and pushes no later error out. First-seen order keeps the first n; `last` orders by last occurrence and keeps
@@ -85,12 +85,12 @@ export function uniq(l: string[], n: number, last = false): string[] {
 
 /** Waits for the errors a WebGPU frame raises after it ends: a failed shader or pipeline is reported a GPU round trip
     later (popErrorScope, then three's getCompilationInfo lines), so they landed between calls, where only observe
-    counted them (dev #332). A page with no WebGPU device returns at once. */
+    counted them. A page with no WebGPU device returns at once. */
 export const gpuSettled = (page: HarnessPage) => page.evaluate(`(async () => { const h = window.__harness, d = (h?.renderers ?? []).map(r => r.backend?.isWebGPUBackend && r.backend.device).filter(Boolean);
   if (!d.length) return; await Promise.all(d.map(d => d.queue.onSubmittedWorkDone())); for (let i = 0; i < 3; i++) await __clock.realTick(); })()`).catch(() => {});
 
 /** URLs the harness itself asks a page to load (look's probe of the project's three, `threeUrl`): a page that refuses
-    one (a CSP, a remote origin's loopback rule) logs it, and that is not the game's error (dev #327). */
+    one (a CSP, a remote origin's loopback rule) logs it, and that is not the game's error. */
 export const harnessLoads = new Set<string>();
 export const NOT_GAME = /\/(node_modules|runtime\/dist)\/|\/(three|three\.module|three\.core|three-runtime|geo)\.js$/;
 /** " (file:line:col)" of a thrown error's first stack frame in the game's own files on the page's origin (not three.js,
@@ -196,12 +196,16 @@ export function strayChromes(ps: string, self: number, held: Set<number> | null,
 /** Kills paprika3d's stray headless Chromes (strayChromes), in the background; resolves with how many. No-op on Windows. */
 export function reapChromes(): Promise<number> {
   if (process.platform === "win32") return Promise.resolve(0);
-  return new Promise(done => execFile("ps", ["-axo", "pid=,command="], { maxBuffer: 64 << 20 }, (err, ps) => {
-    if (err) return done(0);
-    const stray = strayChromes(ps, process.pid, launching ? null : live, alive);
-    stray.forEach(killGroup);
-    done(stray.length);
-  }));
+  return new Promise(done => {
+    try {
+      execFile("ps", ["-axo", "pid=,command="], { maxBuffer: 64 << 20 }, (err, ps) => {
+        if (err) return done(0);
+        const stray = strayChromes(ps, process.pid, launching ? null : live, alive);
+        stray.forEach(killGroup);
+        done(stray.length);
+      });
+    } catch { done(0); }
+  });
 }
 /** Every Chrome process launched, never let go: under Bun (1.3.10) garbage collecting an exited Chrome's ChildProcess closes
     its pipe fds again, by then a later Chrome's DevTools pipe, so that Chrome exits and puppeteer waits forever (#28).
@@ -254,18 +258,22 @@ export interface Game {
   held: Set<string>;
   /** The steps `act` played since the last load, which `pacing` plays again on a page of its own. */
   played: Step[];
-  /** While `act` plays: the frames its steps ask for and the frames stepped so far, for the reply of a call cut at its limit (dev #316). */
+  /** While `act` plays: the frames its steps ask for and the frames stepped so far, for the reply of a call cut at its limit. */
   stepping?: { asked: number; most?: { at: number; step: Step; frames: number }; now: () => number };
   /** The size an `interact` resize set and the size before it, put back by the next reload when nothing else changed it. */
   resized?: { width: number; height: number; back: { width: number; height: number } };
-  /** True while reload() loads the page again: the watchdog gives that load an open's bound (dev #371). */
+  /** True while reload() loads the page again: the watchdog gives that load an open's bound. */
   loading?: boolean;
+  /** Main-frame navigations the harness did not make (the page's own reload, a link): a call that failed after one failed
+      on a new page, whatever its error said ("object null is not iterable" from a look whose page reloaded between two
+      evaluates), and is put back and run again as a lost page is. */
+  strayNavs: number;
   /** What the page told the server while its main thread may be too busy for a ping (a CDP binding, heard mid-task): when
-      it last stepped a frame or started or ended a compile, and the GPU shader and pipeline compiles in flight (dev #404). */
+      it last stepped a frame or started or ended a compile, and the GPU shader and pipeline compiles in flight. */
   progress?: { at: number; compiles: number };
   /** WebGL runs on a software renderer (SwiftShader on a machine with no GPU), so frame times say nothing of a real one. */
   software: boolean;
-  /** The WebGL renderer string (the GPU), which `perf` names: an M3's frame time says little of a phone's (opinion-3). */
+  /** The WebGL renderer string (the GPU), which `perf` names: an M3's frame time says little of a phone's. */
   gpu: string;
   /** The WebGPU adapter a WebGPURenderer on WebGPU draws with (vendor, architecture, description), or "". */
   adapter: string;
@@ -304,7 +312,7 @@ export const NAV_LOST = /Execution context was destroyed|Cannot find context wit
     After 10 s (`readyWait`: longer on a busy host) a page with a renderer or WebGL canvas is booted anyway (a request that never ends, like a long poll); one without throws. */
 /** How long `ready` waits for a page, and what its failure says of the host: 10 s, stretched by the load per core (4x at
     most) as `guarded()`'s bound is. On a host still busy after long software-rendered runs a page that only loaded
-    slowly failed every saved check with "game not ready after 10 s" and nothing named the load (dev #399, public #361). */
+    slowly failed every saved check with "game not ready after 10 s" and nothing named the load (public #361). */
 export function readyWait(load = loadavg()[0]!, cores = cpus().length): { ms: number; busy: string } {
   const per = load / cores, ms = Math.round(10_000 * Math.min(4, Math.max(1, per)));
   return { ms, busy: per > 1 ? ` (the machine is busy: load ${load.toFixed(1)} on ${cores} cores, so the page may only have loaded slowly; try again once other work on it has stopped)` : "" };
@@ -357,7 +365,7 @@ export function gpuLine(g: Pick<Game, "gpu" | "adapter" | "software">): string {
   return `GPU: ${what}${g.software ? ". A software renderer (no GPU): frame times here say nothing of a real GPU's." : "."}`;
 }
 
-/** What a check's run.json and the CLI's plain report say the page drew on (dev #432): a passing `paprika3d check` named
+/** What a check's run.json and the CLI's plain report say the page drew on: a passing `paprika3d check` named
     neither the backend nor the GPU, so a run folder could not show that its checks ran on WebGPU. */
 export const drewOn = (g: Pick<Game, "gpu" | "adapter" | "software" | "info">) => {
   const renderer = typeof g.info?.renderer === "string" ? g.info.renderer : "";
@@ -367,7 +375,7 @@ export const drewOn = (g: Pick<Game, "gpu" | "adapter" | "software" | "info">) =
 const DESCRIBE = `(() => {
   const g = window.__game, h = window.__harness;
   // which backend a WebGPURenderer page drew with: where Chrome has no WebGPU (Linux with a GPU), three falls back to WebGL 2,
-  // and a page's forceWebGL picks it whatever the browser has (dev #333)
+  // and a page's forceWebGL picks it whatever the browser has
   const gpu = h.renderers.find(r => r.isWebGPURenderer), renderer = gpu ? { renderer: gpu.backend?.isWebGPUBackend ? "WebGPURenderer on WebGPU"
     : "WebGPURenderer on its WebGL 2 backend (" + (gpu.backend?.parameters?.forceWebGL ? "the page set forceWebGL" : "this browser has no WebGPU") + ")" } : {};
   // a describe() that returns a string, not an object, is kept whole: spread, it printed one key per character (#62)
@@ -385,7 +393,12 @@ const DESCRIBE = `(() => {
     lines of stdout and stderr after the URL line, kept up to date while it runs. The command gets its own
     process group and a watcher that kills the group once its stdin pipe closes, so the dev server dies with this
     process even when this is killed before close() (Claude Code kills MCP servers that are slow to exit). Ending stdin stops it. */
-async function startCommand(command: string, cwd: string): Promise<{ proc: ChildProcess; url: string; log: string[] }> {
+// The ports this harness's own dev servers hold, by project: a --strictPort clash with one (another game of this session,
+// a game not closed) read as a stranger on the port, 8 times
+const devPorts = new Map<string, string>();
+/** `wait` s for the URL, stretched by the host's load per core (4x at most) as readyWait is: at load 57 on 16 cores, 12
+    opens failed at 30 s on a server that was only slow. */
+export async function startCommand(command: string, cwd: string, wait = 30, host = { load: loadavg()[0]!, cores: cpus().length }): Promise<{ proc: ChildProcess; url: string; log: string[] }> {
   // fd 3 because sh gives a background job /dev/null as stdin; `kill 0` stays in the group because of detached (setsid).
   // The command runs as shell code, not after exec: `exec PORT=3000 npm run dev` takes `PORT=3000` as the program, and
   // `exec a && b` drops b. sh waits for it, so close still fires when the command exits.
@@ -404,13 +417,22 @@ async function startCommand(command: string, cwd: string): Promise<{ proc: Child
       part[i] = lines.pop()!.slice(-10_000); // a line with no end, or a minified bundle dumped as one, stays bounded too
       let from = 0;
       const at = i || url ? -1 : [...lines, part[i]].findIndex(l => LOCAL.test(l));
-      if (at >= 0) { url = [...lines, part[i]][at]!.match(LOCAL)![0]; log.length = 0; from = at + 1; ok(url); }
+      if (at >= 0) {
+        url = [...lines, part[i]][at]!.match(LOCAL)![0]; log.length = 0; from = at + 1; ok(url);
+        const port = new URL(url).port;
+        devPorts.set(port, cwd);
+        proc.on("close", () => { if (devPorts.get(port) === cwd) devPorts.delete(port); });
+      }
       for (const l of lines.slice(from)) if (log.push(l.slice(0, 2_000)) > 200) log.shift();
     }));
-    proc.on("close", () => fail(new Error(`${command} exited before printing a URL:\n${out()}`)));
+    proc.on("close", () => {
+      const port = out().match(/port (\d+) is (?:already )?in use/i)?.[1], own = port && devPorts.get(port);
+      fail(new Error(`${command} exited before printing a URL:\n${out()}${own ? `\nport ${port} is held by this harness's own dev server for ${own}, a game opened earlier in this session: pass that game's name to use it, or call \`open\` without --strictPort` : ""}`));
+    });
   });
   let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<never>((_, fail) => { timer = setTimeout(() => fail(new Error(`${command} printed no localhost URL in 30 s:\n${out()}`)), 30_000); });
+  const { ms, busy } = readyWait(host.load, host.cores), limit = wait * ms / 10_000;
+  const timeout = new Promise<never>((_, fail) => { timer = setTimeout(() => fail(new Error(`${command} printed no localhost URL in ${Math.round(limit)} s${busy}:\n${out()}`)), limit * 1000); });
   try {
     return { proc, url: await Promise.race([found, timeout]), log };
   } catch (e) { proc.stdin!.end(); throw e; }
@@ -519,11 +541,11 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
     if (opts.command) {
       ({ proc, url, log: serverLog } = await startCommand(opts.command, cwd));
       // a `url` beside a command is the path, query and hash to open on the server it started; the origin is always the one the
-      // command printed, so a port Vite moved to is followed and a stale port cannot land on another project's server (dev #121, #133)
+      // command printed, so a port Vite moved to is followed and a stale port cannot land on another project's server (#133)
       if (opts.url) {
         const u = new URL(opts.url, url), file = opts.url.match(/^[^?#]*/)![0];
         // a file named beside the command (index.html, public/index.html, an absolute path) is not a path on its server: the server's own URL opens, with the url's query;
-        // a folder ("/", which every disk has) is a path on the server (dev #329)
+        // a folder ("/", which every disk has) is a path on the server
         if (file && statSync(resolve(cwd, file), { throwIfNoEntry: false })?.isFile() && !/^https?:\/\//.test(opts.url)) { fileNote = `url names the file ${file}, which is not a path on the command's server, so its own URL opened${u.search || u.hash ? " with the url's query" : ""}`; url = new URL(u.search + u.hash, url).href; }
         else url = new URL(u.pathname + u.search + u.hash, url).href;
       }
@@ -574,7 +596,8 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
     // that keeps it alive in the page until released: a game logging an object a frame held 6.0 MB after 10,000 frames
     // (1.3 MB released), skewing perf's heapMB and gcPauses.
     page.on("console", m => {
-      const at = m.type() === "error" ? m.location().url ?? "" : "/favicon.ico";
+      // a frozen page's sockets close with this line: the harness's freeze, not the game (4,309 replies listed it)
+      const at = m.type() === "error" && !/^WebSocket connection to .* failed: Page entered Back-Forward Cache/.test(m.text()) ? m.location().url ?? "" : "/favicon.ico";
       // a failed load's location is the resource itself; name it, relative to the page, since the text alone names no file
       if (!at.endsWith("/favicon.ico") && !harnessLoads.has(at) && ![...harnessLoads].some(u => m.text().includes(u))) errors.push(m.text() + (/^Failed to load resource/.test(m.text()) && at
         ? ` ${at.replace(page.url().replace(/[^/]*([?#].*)?$/, ""), "")}${at.includes("/node_modules/three/") ? " (run bun add three in cwd)" : ""}` : ""));
@@ -691,6 +714,7 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
       game.held.clear();
     };
     const game: Game = {
+      strayNavs: 0,
       browser: b, engine: { name: other ?? "chromium", version: await seat.version, ...instead && { instead } }, page, url, root, files, runDir, config, errors, warned, serverLog, held: new Set(), played: [], info, loads,
       loadMs,
       gpu, adapter, software: SOFTWARE_GL.test(gpu) || /fallback|swiftshader/i.test(adapter),
@@ -730,7 +754,7 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
           game.played = [];
           await page.evaluate("scrollTo(0, 0)").catch(() => {}); // Chrome restores a reloaded page's scroll; a reload starts at the top, as an open does
           // an `interact` resize lasts until the next reload: a saved check run after one played at 390 px and failed
-          // (feel-8); a size a viewports look set since is that look's to put back
+          //; a size a viewports look set since is that look's to put back
           const v = page.viewport(), r = game.resized;
           game.resized = undefined;
           if (v && r && v.width === r.width && v.height === r.height) await page.setViewport({ ...v, ...r.back });
@@ -753,6 +777,7 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
         if (proc && proc.exitCode === null && proc.signalCode === null) { const exited = once(proc, "exit"); proc.stdin!.end(); await exited; }
       },
     };
+    page.on("framenavigated", f => { if (!f.parentFrame() && !game.loading) game.strayNavs++; }); // the main frame only
     // known only once the page has loaded, so the page loaded now learns it here and every reload from its config
     if (game.software) { await game.configure({ software: true }); await page.evaluate("window.__harnessConfig && (window.__harnessConfig.software = true)"); }
     return game;

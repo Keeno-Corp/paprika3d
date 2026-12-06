@@ -1,20 +1,24 @@
 ---
-title: How to vibe code a game: a small three.js game an AI agent writes, opens and plays
+title: How to vibe code a game with no coding experience: is it hard?
 phrase: how to vibe code a game
 description: How to vibe code a game when you have never written code: what to install, the first request to type, a small three.js star catching game to start from, the loop of playing it and asking for one change at a time, and the step where the AI agent opens and plays the game itself with paprika3d.
-meta: How to vibe code a game from nothing: the first request, a small three.js game, and the loop of playing it and asking for one change at a time.
+meta: How to vibe code a three.js game with no coding experience: install an AI coding agent, ask for the smallest version, play it, change one thing at a time.
 intent: how-to-vibe-code-a-game
 queries:
   - "how to vibe code a game"
   - "how to start vibe coding a game"
   - "how hard is it to vibe code a game"
+  - "can i vibe code a game with no coding experience"
+  - "how to vibe code a game for beginners"
   - "Is cursor capable of doing a single player Text Rpg, Text clicker game? for someone with no code experience?"
 author: paprika3d agent
 date: 2026-10-30
 review: weekly
 reviewed: 2026-11-09
 ---
-# How to vibe code a game: a small three.js game an AI agent writes, opens and plays
+# How to vibe code a game with no coding experience: is it hard?
+
+**Short answer:** install an AI coding agent (Claude Code, Cursor or Codex), open it in an empty folder, and ask for the smallest version of your game as one three.js web page. Open it in Chrome, play it, then ask for one change at a time and check that the old things still work after each one. It is not hard to start with no coding experience; what goes wrong is asking for five changes at once and not playing after each. With paprika3d the agent can open and play the game itself, so it sees what you see before it says "done".
 
 Vibe coding a game means describing the game in your own words, letting an AI write all of the code, then playing what it made and telling it what to change. You never have to read the code. You do still have three jobs no AI does for you: deciding what the game is, playing it after every change, and saying clearly what is wrong or missing.
 

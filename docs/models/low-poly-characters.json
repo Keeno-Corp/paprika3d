@@ -1,12 +1,12 @@
 {
  "slug": "low-poly-characters",
- "generated": "2026-10-28",
- "catalog": "57732 rows",
+ "generated": "2026-11-30",
+ "catalog": "57676 rows",
  "stats": {
-  "library": 57732,
-  "matched": 1737,
-  "usable": 1712,
-  "ccby": 1737,
+  "library": 57676,
+  "matched": 1736,
+  "usable": 1711,
+  "ccby": 1736,
   "cc0": 0,
   "ai": 7,
   "animated": 399,
@@ -14,13 +14,13 @@
   "styles": [
    [
     "low-poly",
-    1712
+    1711
    ]
   ],
   "tris": {
    "p25": 998,
    "median": 2170,
-   "p75": 5610
+   "p75": 5620
   },
   "mb": {
    "median": 0.07,

@@ -1,28 +1,28 @@
 {
  "slug": "animated",
- "generated": "2026-10-28",
- "catalog": "57732 rows",
+ "generated": "2026-11-30",
+ "catalog": "57676 rows",
  "stats": {
-  "library": 57732,
-  "matched": 5401,
-  "usable": 4921,
-  "ccby": 5397,
+  "library": 57676,
+  "matched": 5393,
+  "usable": 4913,
+  "ccby": 5389,
   "cc0": 4,
   "ai": 12,
-  "animated": 4921,
-  "rigged": 3350,
+  "animated": 4913,
+  "rigged": 3343,
   "styles": [
    [
     "stylized",
-    2231
+    2227
    ],
    [
     "realistic",
-    1028
+    1026
    ],
    [
     "low-poly",
-    738
+    737
    ]
   ],
   "tris": {

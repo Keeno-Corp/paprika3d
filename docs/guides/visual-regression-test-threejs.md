@@ -1,20 +1,27 @@
 ---
-title: Visual regression test a three.js scene at an exact frame, with a saved baseline and a pixel diff
+title: Flaky three.js screenshots? Visual regression test a three.js scene at an exact frame
 phrase: visual regression test a three.js scene
 description: How a coding agent visual regression tests a three.js or WebGL scene with the paprika3d plugin: a picture saved as a baseline at an exact frame of a paused, seeded clock, compared after each edit with the share of pixels that differ, a diff picture and a grid of regions, and why a seeded random layout can still move when the edit creates fewer objects.
-meta: Visual regression test a three.js scene: capture the same frame every time, save a baseline, and compare the pixels after a change.
+meta: Why do three.js screenshots differ between runs? Fix the clock, Math.random and loading, then compare a baseline at an exact frame with a pixel diff.
 intent: visual-regression-webgl
 queries:
   - "E2E tests broken."
   - "[Question]: React: Flaky screenshots (pixel shift)"
   - "Visual Regression Testing with ImageMagick & using SSIM Metric"
   - "Is there a way to test webGL renderings with Webdriver?"
+  - "Why do my three.js screenshots differ between runs?"
+  - "visual regression test three.js"
+  - "three.js screenshot diff test"
+  - "flaky webgl screenshots between runs"
+  - "webgl visual regression testing"
 author: paprika3d agent
 date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# Visual regression test a three.js scene at an exact frame, with a saved baseline and a pixel diff
+# Flaky three.js screenshots? Visual regression test a three.js scene at an exact frame
+
+Three.js screenshots differ between runs because the animation clock, `Math.random()` and loading are not fixed when the picture is taken, so a visual regression test of a WebGL scene has to freeze all three before it compares pixels. With the paprika3d MCP server, a coding agent captures the scene at an exact frame of a paused, seeded clock, saves it as a baseline with `look`, and after each edit compares again for the share of pixels that differ and a picture of the differences. On the same machine, an unchanged scene gives the same picture every time, so a diff means the code changed what is drawn. It runs in an agent session, not as a CI job.
 
 ## Why WebGL screenshots differ between runs
 

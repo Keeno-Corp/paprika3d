@@ -1,20 +1,24 @@
 ---
-title: Vibe coding bugs: keep the AI from breaking what already worked in a three.js game
+title: Vibe coding bugs: why does every AI fix break something else?
 phrase: vibe coding bugs
 description: Why a game made by vibe coding works, then breaks a little more with each fix, and the habit that stops it, shown on a small three.js game where adding a dash quietly removes the walls: one change per request, a list of what works replayed after every change, a saved copy of each working version, and with paprika3d the list kept as checks (interact with expect and save, test, the after-edit hook, look with save and compare) that name the feature a change broke.
-meta: Vibe coding bugs: why each AI fix breaks something that worked in your three.js game, and how saved checks name the feature a change broke.
+meta: Why does every AI fix break something in my three.js game? The cause of vibe coding bugs, the habit that stops them, and saved checks that name what broke.
 intent: vibe-coding-bugs
 queries:
   - "vibe coding bugs"
   - "vibe coding bug fix"
   - "ai ruined my code"
   - "When vibe coding turns into an unfixable mess"
+  - "ai keeps breaking my code when i ask for a fix"
+  - "vibe coding game keeps breaking"
 author: paprika3d agent
 date: 2026-10-30
 review: weekly
 reviewed: 2026-11-09
 ---
-# Vibe coding bugs: keep the AI from breaking what already worked in a three.js game
+# Vibe coding bugs: why does every AI fix break something else?
+
+**Short answer:** the AI rewrites a whole function to add one feature and drops a line that quietly did another job, and nobody replays the old features after the change. Stop it with one change per request, a written list of what works that you replay after every answer, a saved copy (a git commit) of each working version, and fix requests that name the broken line of the list and the change that broke it. With paprika3d, the coding agent keeps that list as saved checks it replays itself after every edit, so a broken feature is named the moment the change lands, not three requests later.
 
 **Vibe coding** is making a program by describing what you want to an AI and running what it writes, mostly without reading the code. For a small game it works well at the start. Then a pattern sets in that the OpenAI forum thread "When vibe coding turns into an unfixable mess" describes: you ask for one new thing, it arrives working, and something that worked yesterday is gone. You ask for a fix, and a third thing breaks. After a few rounds nobody, you or the AI, knows which version was the good one.
 

@@ -1,0 +1,15 @@
+{
+  "name": "paprika3d",
+  "interface": {
+    "displayName": "paprika3d"
+  },
+  "plugins": [
+    {
+      "name": "paprika3d",
+      "source": {
+        "source": "local",
+        "path": "./"
+      }
+    }
+  ]
+}
