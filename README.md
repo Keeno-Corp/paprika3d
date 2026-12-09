@@ -44,16 +44,6 @@ Needs Google Chrome and Node 20.11 or later; the Claude Code plugin needs Claude
 | **T3 Code** | The line for the agent you pick in T3 Code (the Claude Code plugin, or Codex's or opencode's line), or `paprika` under `mcpServers` in Settings → Tools for every agent ([below](#how-do-i-use-paprika3d-in-t3-code)) |
 | **Skill only** (any agent) | `npx skills add Keeno-Corp/paprika3d` (one skill: `--skill threejs-screenshot`) |
 
-### Play the before/after: Shepherd Isle
-
-[Play Shepherd Isle](https://shepherd.paprika3d.app/) (click or tap to walk) · [Saved visual check](https://paprika3d.com/media/shepherd-isle-visual-check.json)
-
-| Before: base render | After: painted finish |
-|---|---|
-| ![Shepherd Isle with crisp terrain and hard edges](https://paprika3d.com/media/shepherd-isle-before.webp) | ![The same frame with softer brushwork and tilt-shift focus](https://paprika3d.com/media/shepherd-isle-after.webp) |
-
-Both frames were captured with paprika3d at the same camera and frame. The finished scene adds a brush filter, tilt-shift blur and color grading.
-
 Then, in Claude Code, type `/paprika3d:paprika-make <request>` to make a game or 3D page from one request. In any agent, ask it to **use paprika3d to playtest** a page you already have.
 
 In Codex, open a new session after installing the plugin and invoke `$paprika-make` or `$paprika-loop`. The loop uses the signed-in Codex CLI for its builder and judge sessions.
