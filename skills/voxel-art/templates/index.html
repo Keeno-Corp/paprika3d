@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voxel Floating Tea House</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #8ec5e8; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #hud {
+    position: fixed; left: 14px; bottom: 12px;
+    font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: #2b2434; background: rgba(255, 250, 240, 0.78);
+    padding: 5px 10px; border-radius: 6px; pointer-events: none;
+    backdrop-filter: blur(4px);
+  }
+</style>
+</head>
+<body>
+<div id="hud">Drag to orbit, scroll to zoom. M AO/bevel, E export GLB, Space pause.</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+<script type="module">
+// Miniature MagicaVoxel-style floating island tea-house diorama built with VoxelGrid + voxelizeMesh.
+// Features baked 26-neighbor warm vertex AO, subtle micro-bevel shading, glowing paper lantern,
+// animated waterfall droplets, drifting sakura petals, rising chimney smoke, and live GLB export.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { VoxelGrid, voxelizeMesh, buildVoxelMesh, exportVoxelGLB, downloadVoxelGLB } from './voxel.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.06;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(36, innerWidth / innerHeight, 0.2, 200);
+camera.position.set(13.5, 10.2, 15.2);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0.6, 0.2);
+controls.enableDamping = true;
+controls.minDistance = 7;
+controls.maxDistance = 38;
+controls.maxPolarAngle = 1.52;
+controls.update();
+
+// Deterministic PRNG for organic voxel texture variation
+let seed = 108;
+const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const pick = (arr) => arr[Math.floor(rand() * arr.length)];
+
+// Soft sunlit pastel sky backdrop
+const skyCanvas = document.createElement('canvas');
+skyCanvas.width = 4; skyCanvas.height = 256;
+const sg = skyCanvas.getContext('2d');
+const grad = sg.createLinearGradient(0, 0, 0, 256);
+grad.addColorStop(0.0, '#6aa9d9');
+grad.addColorStop(0.45, '#a8d6f0');
+grad.addColorStop(0.78, '#f6e7d4');
+grad.addColorStop(1.0, '#f2c8a8');
+sg.fillStyle = grad;
+sg.fillRect(0, 0, 4, 256);
+const skyTex = new THREE.CanvasTexture(skyCanvas);
+skyTex.colorSpace = THREE.SRGBColorSpace;
+scene.background = skyTex;
+
+// Warm MagicaVoxel studio sunlight + cool sky hemisphere fill
+const hemi = new THREE.HemisphereLight('#d6ecff', '#6d5870', 1.05);
+scene.add(hemi);
+
+const sun = new THREE.DirectionalLight('#fff0d2', 2.45);
+sun.position.set(14, 22, 12);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -12;
+sun.shadow.camera.right = 12;
+sun.shadow.camera.top = 12;
+sun.shadow.camera.bottom = -12;
+sun.shadow.camera.near = 2;
+sun.shadow.camera.far = 55;
+sun.shadow.radius = 3;
+sun.shadow.bias = -0.0006;
+scene.add(sun);
+
+// Subtle cool rim fill from opposite side so shadow planes stay crisp and readable
+const rim = new THREE.DirectionalLight('#a6c9f5', 0.55);
+rim.position.set(-14, 8, -12);
+scene.add(rim);
+
+// --- Build the 44 x 36 x 44 floating island VoxelGrid -----------------------------------------
+const VOX = 0.24;
+const grid = new VoxelGrid(44, 36, 44, VOX);
+
+const GRASS = ['#69b34c', '#7bc257', '#5ca344', '#86cc5e'];
+const DIRT = ['#8c6244', '#7a5237', '#9b6e4e'];
+const STONE = ['#7b7687', '#6a6578', '#8d8799', '#5c5869'];
+const ROOF = ['#3d5378', '#4a648f', '#344768'];
+const SAKURA = ['#f79dbe', '#fcb9d1', '#e87da5', '#ffd8e7', '#f58db4'];
+const WATER = ['#39bfd1', '#53d3e3', '#2ca9bd'];
+
+// 1. Floating island base: lush meadow top tapering to jagged rocky stalactites below
+const cx = 22, cz = 22;
+grid.heightfield(
+  (x, z) => {
+    const dx = (x - cx) / 17.5;
+    const dz = (z - cz) / 17.5;
+    const angle = Math.atan2(dz, dx);
+    const edgeNoise = 0.08 * Math.sin(angle * 3 + 0.6) + 0.05 * Math.cos(angle * 5 - 0.4);
+    const r = Math.hypot(dx, dz) + edgeNoise;
+    if (r > 1.0) return -1;
+    // Slight raised back-left garden terrace for the cottage
+    const terrace = (x < 25 && z < 23 && r < 0.85) ? 1 : 0;
+    return 14 + terrace;
+  },
+  (x, y, z, topY) => {
+    if (y === topY) return pick(GRASS);
+    if (y >= topY - 2) return pick(DIRT);
+    return pick(STONE);
+  },
+  {
+    yMin: (x, z) => {
+      const dx = (x - cx) / 17.5;
+      const dz = (z - cz) / 17.5;
+      const angle = Math.atan2(dz, dx);
+      const r = Math.hypot(dx, dz) + 0.08 * Math.sin(angle * 3 + 0.6) + 0.05 * Math.cos(angle * 5 - 0.4);
+      if (r > 1.0) return 99;
+      const crag = 2.6 * Math.sin(x * 0.55) * Math.cos(z * 0.52) + 1.4 * Math.sin((x + z) * 0.8);
+      return Math.max(2, Math.floor(3 + r * r * 11 + crag * (1 - r * 0.6)));
+    },
+  }
+);
+
+// Dangling mossy cliff vines around the island rim
+for (let i = 0; i < 18; i++) {
+  const a = (i / 18) * Math.PI * 2 + 0.2;
+  const vx = Math.round(cx + Math.cos(a) * 16.5);
+  const vz = Math.round(cz + Math.sin(a) * 16.5);
+  if (vx >= 27 && vx <= 33 && vz > 32) continue; // keep waterfall clear
+  let topY = -1;
+  for (let y = 16; y >= 10; y--) {
+    if (grid.has(vx, y, vz)) { topY = y; break; }
+  }
+  if (topY < 0) continue;
+  const len = 3 + Math.floor(rand() * 5);
+  for (let k = 1; k <= len; k++) {
+    grid.set(vx, topY - k, vz, k % 2 === 0 ? '#4d9444' : '#65ad52', { onlyIfEmpty: true });
+  }
+}
+
+// 2. Spring pool + turquoise stream + cascading cliff waterfall
+for (let x = 26; x <= 36; x++) {
+  for (let z = 12; z <= 39; z++) {
+    const inPool = ((x - 31) / 4.8) ** 2 + ((z - 17) / 4.4) ** 2 <= 1.0;
+    const inStream = z >= 18 && z <= 37 && Math.abs(x - (30.5 + Math.sin(z * 0.25) * 1.1)) <= 2.1;
+    if (!inPool && !inStream) continue;
+    // Only carve where island exists
+    if (!grid.has(x, 12, z) && z < 35) continue;
+    grid.clear(x, 15, z);
+    grid.clear(x, 14, z);
+    grid.set(x, 13, z, pick(WATER));
+    if (grid.has(x, 12, z)) grid.set(x, 12, z, '#247f96');
+  }
+}
+// Waterfall lip foam & falling column down the front cliff face
+for (let x = 29; x <= 32; x++) {
+  grid.set(x, 13, 35, '#e8fbff', { emissive: 0.25 });
+  grid.set(x, 13, 36, '#d9f7ff', { emissive: 0.22 });
+  for (let y = 2; y <= 12; y++) {
+    const col = (y === 12 || (x === 30 && y % 3 === 0)) ? '#c8f4ff' : pick(WATER);
+    grid.set(x, y, 36, col, { emissive: y % 4 === 0 ? 0.18 : 0.06 });
+    if (y >= 9 && (x === 29 || x === 32)) grid.set(x, y, 35, '#2b9cb5');
+  }
+}
+
+// 3. Cozy Japanese Ramen / Tea Cottage (x: 11..24, z: 10..21, base y: 15)
+// Stone plinth & front wooden porch
+grid.box(11, 15, 10, 14, 1, 12, () => pick(STONE));
+grid.box(12, 15, 22, 12, 1, 4, (x) => (x % 2 === 0 ? '#a87448' : '#96653d'));
+// Warm plaster walls + dark cedar corner pillars
+grid.box(12, 16, 11, 12, 7, 11, '#f4e8d1');
+grid.carveBox(13, 16, 12, 10, 6, 9);
+// Corner timber beams & horizontal fascia
+for (const bx of [12, 23]) {
+  for (const bz of [11, 21]) grid.box(bx, 16, bz, 1, 7, 1, '#593927');
+}
+grid.box(12, 16, 11, 12, 1, 1, '#6b452f');
+grid.box(12, 16, 21, 12, 1, 1, '#6b452f');
+grid.box(12, 22, 11, 12, 1, 11, '#593927');
+// Porch posts
+grid.box(12, 16, 25, 1, 6, 1, '#593927');
+grid.box(23, 16, 25, 1, 6, 1, '#593927');
+grid.box(12, 21, 22, 12, 1, 4, '#6e4730');
+
+// Doorway + warm glowing interior + red ramen noren curtain
+grid.carveBox(16, 16, 21, 4, 4, 1);
+grid.box(16, 16, 19, 4, 4, 2, '#f5c06b', { emissive: 0.65 }); // warm cozy interior glow
+grid.box(16, 16, 20, 4, 1, 1, '#8c5732'); // ramen counter
+// Red noren fabric curtain panels with white crest pixels
+for (let nx = 16; nx <= 19; nx++) {
+  grid.set(nx, 20, 22, '#cf3e36');
+  grid.set(nx, 19, 22, nx === 17 || nx === 18 ? '#f5ead6' : '#cf3e36');
+  if (nx !== 18) grid.set(nx, 18, 22, '#b8322c');
+}
+
+// Glowing shoji windows (front left + right wall)
+grid.box(13, 18, 21, 2, 2, 1, '#ffd478', { emissive: 0.88 });
+grid.box(23, 18, 15, 1, 2, 3, '#ffd478', { emissive: 0.88 });
+grid.box(13, 17, 22, 2, 1, 1, '#593927'); // windowsill
+
+// Warm hanging paper lantern under the right porch eave
+grid.set(22, 20, 25, '#3b2820');
+grid.set(22, 19, 25, '#ff9838', { emissive: 1.0 });
+grid.set(22, 18, 25, '#ffe08a', { emissive: 1.0 });
+grid.set(22, 17, 25, '#d9483b', { emissive: 0.7 });
+
+// Stepped indigo-slate gabled roof with upturned eaves & cream ridge beam
+for (let step = 0; step <= 6; step++) {
+  const y = 22 + step;
+  const z0 = 9 + step;
+  const z1 = 26 - step;
+  if (z0 > z1) break;
+  const x0 = 10, x1 = 25;
+  for (let x = x0; x <= x1; x++) {
+    const isTrim = (x === x0 || x === x1);
+    const col = isTrim ? '#2b3954' : ROOF[(x + step) % ROOF.length];
+    grid.set(x, y, z0, col);
+    grid.set(x, y, z1, col);
+    if (step > 0 && z0 + 1 <= z1 - 1) {
+      grid.set(x, y, z0 + 1, col);
+      grid.set(x, y, z1 - 1, col);
+    }
+  }
+  // Fill gable wall triangles cleanly
+  if (z0 + 1 <= z1 - 1) {
+    for (let z = z0 + 1; z <= z1 - 1; z++) {
+      grid.set(12, y, z, '#f4e8d1');
+      grid.set(23, y, z, '#f4e8d1');
+    }
+  }
+}
+// Ridge cap beam + decorative end finials
+grid.box(10, 29, 17, 16, 1, 2, '#f2e4c8');
+grid.set(10, 30, 17, '#d95348');
+grid.set(25, 30, 17, '#d95348');
+
+// Stone chimney rising from back-left roof
+grid.box(13, 24, 12, 2, 6, 2, () => pick(STONE));
+grid.box(13, 30, 12, 2, 1, 2, '#4c4857');
+
+// 4. Arched wooden footbridge crossing the turquoise stream (x: 26..34, z: 25..28)
+for (let x = 26; x <= 34; x++) {
+  const arch = (x >= 28 && x <= 32) ? 16 : 15;
+  for (let z = 25; z <= 28; z++) {
+    grid.set(x, arch, z, x % 2 === 0 ? '#b57b4a' : '#9c673b');
+  }
+  if (x === 26 || x === 30 || x === 34) {
+    grid.set(x, arch + 1, 25, '#6b4328');
+    grid.set(x, arch + 1, 28, '#6b4328');
+  }
+}
+grid.box(27, 17, 25, 7, 1, 1, '#855332');
+grid.box(27, 17, 28, 7, 1, 1, '#855332');
+
+// Stepping stones from porch across to bridge and garden
+for (const [sx, sz] of [[18, 27], [20, 28], [22, 27], [24, 27], [17, 29], [15, 31], [35, 26]]) {
+  grid.set(sx, 14, sz, '#c9c2b8');
+  grid.set(sx + 1, 14, sz, '#bab2a8');
+}
+
+// 5. Blossoming Sakura (Cherry Blossom) Tree on the front-left meadow
+// Gnarled curving trunk
+const trunkPts = [
+  [8, 15, 29, 2], [8, 16, 29, 2], [9, 17, 28, 2], [9, 18, 28, 2],
+  [9, 19, 27, 1.5], [10, 20, 27, 1.5], [10, 21, 26, 1.5], [11, 22, 26, 1.2],
+  [8, 21, 28, 1.1], [7, 22, 29, 1.0], [11, 23, 25, 1.0],
+];
+for (const [tx, ty, tz, tr] of trunkPts) {
+  grid.sphere(tx, ty, tz, tr, () => (rand() > 0.4 ? '#5c3c2e' : '#4a2f24'));
+}
+// Layered fluffy pink sakura canopy puffs
+const puffs = [
+  [10, 26, 26, 5.2, 3.2, 4.8],
+  [7, 24, 29, 3.8, 2.6, 3.8],
+  [13, 24, 24, 3.6, 2.5, 3.4],
+  [11, 28, 27, 3.4, 2.3, 3.2],
+  [7, 26, 24, 3.0, 2.2, 3.0],
+];
+for (const [px, py, pz, rx, ry, rz] of puffs) {
+  grid.ellipsoid(px, py, pz, rx, ry, rz, (x, y) => {
+    if (rand() < 0.14) return null; // airy organic silhouette holes
+    if (y > py + 1.2) return '#ffd8e8';
+    return pick(SAKURA);
+  });
+}
+// Fallen pink petals scattered on the grass below the sakura tree
+for (let i = 0; i < 24; i++) {
+  const px = 6 + Math.floor(rand() * 14);
+  const pz = 25 + Math.floor(rand() * 11);
+  if (grid.has(px, 14, pz) && !grid.has(px, 15, pz)) {
+    grid.set(px, 14, pz, pick(['#f7a5c2', '#ffd6e5']));
+  }
+}
+
+// 6. Tiny calico cat sitting cheerfully on the wooden porch + colorful garden flowers
+grid.set(14, 16, 24, '#f29238'); // cat body
+grid.set(14, 17, 24, '#fff8eb'); // cat head
+grid.set(13, 16, 24, '#f29238'); // curled tail
+// Red-cap miniature mushrooms & flowers
+for (const [mx, mz, col] of [[24, 32, '#e8524a'], [22, 33, '#f7d147'], [11, 34, '#b88cf2'], [36, 22, '#f7d147'], [35, 30, '#e8524a']]) {
+  if (grid.has(mx, 14, mz) && !grid.has(mx, 15, mz)) {
+    grid.set(mx, 15, mz, col);
+  }
+}
+
+// 7. Live mesh-to-voxel demo prop: a Japanese stone garden lantern (toro) voxelized via voxelizeMesh()
+const toroGroup = new THREE.Group();
+const stoneMat = new THREE.MeshStandardMaterial({ color: '#9c96a6' });
+const warmMat = new THREE.MeshStandardMaterial({ color: '#ffd984' });
+const baseMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 0.45, 8), stoneMat);
+baseMesh.position.y = 0.22;
+const shaftMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.75, 8), stoneMat);
+shaftMesh.position.y = 0.8;
+const firebox = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.5, 0.55), warmMat);
+firebox.position.y = 1.38;
+const capMesh = new THREE.Mesh(new THREE.ConeGeometry(0.72, 0.48, 4), stoneMat);
+capMesh.position.y = 1.85;
+capMesh.rotation.y = Math.PI / 4;
+toroGroup.add(baseMesh, shaftMesh, firebox, capMesh);
+
+const { grid: toroGrid } = voxelizeMesh(toroGroup, 7, { solidify: true, sigma: 0.01 });
+// Mark the warm firebox voxels of the voxelized lantern as softly emissive
+for (let x = 0; x < toroGrid.nx; x++) {
+  for (let y = 0; y < toroGrid.ny; y++) {
+    for (let z = 0; z < toroGrid.nz; z++) {
+      const rgb = toroGrid.getRgb(x, y, z);
+      if (rgb && rgb[0] > 210 && rgb[1] > 180) {
+        toroGrid.set(x, y, z, rgb, { emissive: 0.85 });
+      }
+    }
+  }
+}
+grid.stamp(toroGrid, 33, 15, 29);
+
+// Build the unified contact-culled voxel mesh with baked 26-neighbor AO & subtle bevels
+const islandGroup = new THREE.Group();
+islandGroup.name = 'floating_island';
+const islandMesh = buildVoxelMesh(grid, {
+  voxelSize: VOX,
+  center: true,
+  aoStrength: 1.0,
+  bevelStrength: 0.58,
+  aoTint: '#593e5c',
+  roughness: 0.65,
+});
+islandMesh.name = 'voxel_island_mesh';
+islandGroup.add(islandMesh);
+
+// Real warm point light right inside the hanging paper lantern
+const lanternWorld = new THREE.Vector3((22.5 - grid.nx / 2) * VOX, (18.5 - grid.ny / 2) * VOX, (25.5 - grid.nz / 2) * VOX);
+const lanternLight = new THREE.PointLight('#ff9d47', 3.4, 7.5, 1.7);
+lanternLight.position.copy(lanternWorld);
+islandGroup.add(lanternLight);
+
+scene.add(islandGroup);
+
+// --- Animated voxel particles: waterfall drops, chimney smoke puffs, drifting sakura petals ----
+const dropGeo = new THREE.BoxGeometry(VOX * 0.9, VOX * 1.1, VOX * 0.9);
+const dropMat = new THREE.MeshStandardMaterial({ color: '#8ee9f5', emissive: '#226b7a', emissiveIntensity: 0.35, roughness: 0.3 });
+const drops = [];
+for (let i = 0; i < 20; i++) {
+  const m = new THREE.Mesh(dropGeo, dropMat);
+  m.userData = {
+    x: (29 + (i % 4) + 0.5 - grid.nx / 2) * VOX,
+    z: (36.4 - grid.nz / 2) * VOX + (rand() - 0.5) * VOX * 0.6,
+    phase: rand(),
+    speed: 0.55 + rand() * 0.35,
+  };
+  islandGroup.add(m);
+  drops.push(m);
+}
+
+const smokeGeo = new THREE.BoxGeometry(VOX * 1.15, VOX * 1.15, VOX * 1.15);
+const smokeMat = new THREE.MeshStandardMaterial({ color: '#f5f0e8', roughness: 0.95 });
+const smokes = [];
+for (let i = 0; i < 7; i++) {
+  const m = new THREE.Mesh(smokeGeo, smokeMat);
+  m.userData = { phase: i / 7 };
+  islandGroup.add(m);
+  smokes.push(m);
+}
+
+const petalGeo = new THREE.BoxGeometry(VOX * 0.55, VOX * 0.25, VOX * 0.55);
+const petalMat = new THREE.MeshStandardMaterial({ color: '#ffb8d2', roughness: 0.75 });
+const petals = [];
+for (let i = 0; i < 22; i++) {
+  const m = new THREE.Mesh(petalGeo, petalMat);
+  m.userData = {
+    bx: (6 + rand() * 10 - grid.nx / 2) * VOX,
+    by: (22 + rand() * 6 - grid.ny / 2) * VOX,
+    bz: (22 + rand() * 10 - grid.nz / 2) * VOX,
+    phase: rand() * Math.PI * 2,
+    speed: 0.14 + rand() * 0.12,
+  };
+  islandGroup.add(m);
+  petals.push(m);
+}
+
+// --- Shading mode & state ---------------------------------------------------------------------
+const SHADE_MODES = [
+  { name: 'ao+bevel', ao: 1.0, bevel: 0.58 },
+  { name: 'ao-only', ao: 1.0, bevel: 0.0 },
+  { name: 'flat', ao: 0.0, bevel: 0.0 },
+];
+let modeIdx = 0;
+let paused = false;
+let simTime = 0;
+let lastNow = performance.now();
+let lastExportBytes = 0;
+const vUniforms = islandMesh.userData.voxelUniforms;
+const hud = document.getElementById('hud');
+
+function applyShadeMode() {
+  const m = SHADE_MODES[modeIdx];
+  vUniforms.uAoStrength.value = m.ao;
+  vUniforms.uBevelStrength.value = m.bevel;
+}
+
+function triggerExport(download = true) {
+  const buf = download
+    ? downloadVoxelGLB(grid, 'voxel-tea-house.glb', { bakeAO: vUniforms.uAoStrength.value > 0.5 })
+    : exportVoxelGLB(grid, { bakeAO: vUniforms.uAoStrength.value > 0.5 });
+  lastExportBytes = buf.byteLength;
+  return lastExportBytes;
+}
+
+function updateScene(t) {
+  // Subtle floating island bob
+  islandGroup.position.y = Math.sin(t * 1.1) * 0.12;
+  // Lantern warmth flicker
+  lanternLight.intensity = 3.2 + Math.sin(t * 5.2) * 0.25 + Math.cos(t * 8.7) * 0.12;
+
+  // Waterfall falling voxel droplets
+  const topY = (13.2 - grid.ny / 2) * VOX;
+  const fallH = 14 * VOX;
+  for (const d of drops) {
+    const p = (d.userData.phase + t * d.userData.speed) % 1;
+    d.position.set(d.userData.x, topY - p * p * fallH, d.userData.z + p * VOX * 0.7);
+    const sc = p > 0.85 ? (1 - p) / 0.15 : 1;
+    d.scale.setScalar(Math.max(0.05, sc));
+  }
+
+  // Rising chimney smoke cubes
+  const chX = (14 - grid.nx / 2) * VOX;
+  const chY = (31 - grid.ny / 2) * VOX;
+  const chZ = (13 - grid.nz / 2) * VOX;
+  for (const s of smokes) {
+    const p = (s.userData.phase + t * 0.22) % 1;
+    s.position.set(chX + Math.sin(p * 4 + t) * 0.22 + p * 0.5, chY + p * 2.4, chZ + Math.cos(p * 3) * 0.15);
+    const sc = Math.sin(p * Math.PI) * (0.55 + p * 0.85);
+    s.scale.setScalar(Math.max(0.05, sc));
+  }
+
+  // Drifting sakura petals
+  for (const p of petals) {
+    const u = p.userData;
+    const prog = ((t * u.speed + u.phase) % 1 + 1) % 1;
+    p.position.set(
+      u.bx + Math.sin(t * 1.4 + u.phase) * 0.45 + prog * 1.8,
+      u.by - prog * 3.2,
+      u.bz + Math.cos(t * 1.1 + u.phase) * 0.35 + prog * 0.9
+    );
+    p.rotation.set(t * 1.6 + u.phase, t * 1.2, u.phase);
+  }
+}
+
+function renderFrame() {
+  controls.update();
+  updateScene(simTime);
+  renderer.render(scene, camera);
+  const m = SHADE_MODES[modeIdx];
+  const expText = lastExportBytes ? ` | GLB ${(lastExportBytes / 1024).toFixed(0)} KB` : '';
+  hud.textContent = `Drag to orbit | [M] ${m.name} | [E] export GLB${expText} | [Space] ${paused ? 'paused' : 'live'}`;
+}
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  renderFrame();
+});
+
+addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+  if (e.code === 'KeyM') {
+    modeIdx = (modeIdx + 1) % SHADE_MODES.length;
+    applyShadeMode();
+    renderFrame();
+  } else if (e.code === 'KeyE') {
+    triggerExport(true);
+    renderFrame();
+  } else if (e.code === 'Space') {
+    e.preventDefault();
+    paused = !paused;
+    renderFrame();
+  }
+});
+
+const gridStats = grid.stats();
+function cameraSpherical() {
+  const sph = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+  return {
+    azimuth: Number((sph.theta * 180 / Math.PI).toFixed(1)),
+    polar: Number((sph.phi * 180 / Math.PI).toFixed(1)),
+    distance: Number(sph.radius.toFixed(2)),
+  };
+}
+function setCameraSpherical({ azimuth, polar, distance }) {
+  const sph = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+  if (typeof azimuth === 'number') sph.theta = azimuth * Math.PI / 180;
+  if (typeof polar === 'number') sph.phi = Math.max(0.15, Math.min(1.5, polar * Math.PI / 180));
+  if (typeof distance === 'number') sph.radius = Math.max(7, Math.min(38, distance));
+  camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(sph));
+  controls.update();
+}
+
+window.__game = {
+  subject: 'floating_island',
+  intentional: 'MagicaVoxel-style cubic voxel diorama with stepped blocky geometry, warm baked 26-neighbor ambient occlusion in creases, subtle micro-bevel edges on every cube face, and glowing emissive lantern/window voxels.',
+  describe: () => ({
+    name: 'voxel-floating-tea-house',
+    controls: 'OrbitControls drag/wheel, KeyM cycles AO+bevel / AO-only / flat, KeyE exports GLB, Space pauses',
+    units: 'metres (1 voxel = 0.24 m), seconds',
+    actions: '{ action: "toggle" }, { action: "export" }, { action: "pause" }, { action: "reset" }',
+  }),
+  observe: () => ({
+    t: Number(simTime.toFixed(3)),
+    paused,
+    mode: SHADE_MODES[modeIdx].name,
+    aoStrength: Number(vUniforms.uAoStrength.value.toFixed(2)),
+    bevelStrength: Number(vUniforms.uBevelStrength.value.toFixed(2)),
+    voxels: gridStats,
+    lastExportBytes,
+    camera: cameraSpherical(),
+  }),
+  act(input = {}) {
+    if (input.key === 'KeyM' || input.action === 'toggle') {
+      modeIdx = (modeIdx + 1) % SHADE_MODES.length;
+      applyShadeMode();
+    } else if (input.key === 'KeyE' || input.action === 'export') {
+      triggerExport(input.download !== false);
+    } else if (input.key === 'Space' || input.action === 'pause') {
+      paused = !paused;
+    } else if (input.action === 'reset') {
+      camera.position.set(13.5, 10.2, 15.2);
+      controls.target.set(0, 0.6, 0.2);
+      controls.update();
+      modeIdx = 0;
+      applyShadeMode();
+      simTime = 0;
+      paused = false;
+    }
+    renderFrame();
+    return this.observe();
+  },
+  setState(partial = {}) {
+    if (typeof partial.t === 'number') { simTime = partial.t; paused = partial.paused ?? true; }
+    else if (typeof partial.paused === 'boolean') { paused = partial.paused; }
+    if (typeof partial.mode === 'string') {
+      const idx = SHADE_MODES.findIndex((m) => m.name === partial.mode);
+      if (idx >= 0) { modeIdx = idx; applyShadeMode(); }
+    }
+    if (typeof partial.aoStrength === 'number') vUniforms.uAoStrength.value = partial.aoStrength;
+    if (typeof partial.bevelStrength === 'number') vUniforms.uBevelStrength.value = partial.bevelStrength;
+    if (partial.camera) setCameraSpherical(partial.camera);
+    renderFrame();
+    return this.observe();
+  },
+};
+
+function tick(now) {
+  const dt = Math.min(0.1, Math.max(0, (now - lastNow) / 1000));
+  lastNow = now;
+  if (!paused) simTime += dt;
+  renderFrame();
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

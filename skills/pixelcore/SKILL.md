@@ -1,15 +1,6 @@
 ---
 name: pixelcore
-description: >-
-  Builds pixel-art scenes, games, films and seamless loops, stills, posters, UI screens and animated characters that
-  are lit, layered and alive, on a bundled zero-dependency WebGL2 engine. Works for any subject from whatever the user
-  brings (words alone, a photo, a painting, pixel art, a sketch, a screenshot of their own game, a clip), at any frame
-  size. Composes everything from general primitives: depth planes; surfaces with a shape, a form and a material;
-  computed 2D light with shadows, occlusion, reflections, gloss, haze and glow; motion operators for any painted shape.
-  Procedural, no sprite sheets. Use when the user asks for 2D pixel art, retro or 16-bit visuals, a 2D pixel game,
-  side-scroller, platformer or top-down game, a pixel animation, walk cycle or creature, a parallax pixel scene, 2D
-  lighting, a pixel GIF, loop or wallpaper, or a pixel menu or HUD, even with no engine named. Not for vector, 3D or
-  photoreal art. Checked with paprika3d's open and look.
+description: "Zero-dependency 2D WebGL2 deferred-lit pixel-art engine: procedural parallax scenes, games, loops, characters and pixel UI with no sprite sheets. Use for 2D lit pixel art or 16-bit 2D games."
 license: MIT
 compatibility: >-
   Engine and starter pages run in any browser with WebGL2 (zero dependencies, plain ES modules). Checked with

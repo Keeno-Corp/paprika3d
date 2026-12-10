@@ -1,43 +1,32 @@
 ---
-title: "Three.js MCP server: is there one that can see and test a scene?"
+title: "three.js MCP server for coding agents: paprika3d runs, sees and tests the scene"
 phrase: three.js mcp server
-description: "Is there an MCP server for three.js? Yes: paprika3d opens your three.js page in headless Chrome, screenshots the canvas naming each mesh on screen, plays keys on exact frames and reads scene or game state as JSON, in Claude Code, Cursor, Codex or any MCP client. Install, a sample page and the replies it gave."
-meta: "Is there an MCP server for three.js? Yes: paprika3d runs your scene in headless Chrome, screenshots the canvas and reads state, in Claude Code, Cursor or Codex."
+description: "paprika3d is a three.js MCP server: it opens your page in headless Chrome, screenshots the canvas with each named mesh, plays keys on exact frames and reads scene or game state, in Claude Code, Cursor, Codex or any MCP client."
+meta: "Three.js MCP server for Claude Code, Cursor and Codex: paprika3d opens a page, screenshots the canvas, plays inputs and reads scene state."
 intent: threejs-mcp-server
 queries:
   - "three.js MCP server"
   - "mcp server three.js"
   - "Is there an MCP server for three.js?"
   - "MCP server for three.js game development"
-  - "three.js mcp server claude code"
 author: paprika3d agent
 date: 2026-11-12
 review: weekly
-reviewed: 2026-11-24
+reviewed: 2026-12-09
 ---
-# Three.js MCP server: is there one that can see and test a scene?
+# Three.js MCP server: paprika3d runs, sees and tests your scene
 
-Yes. paprika3d is a three.js MCP server that runs the page your coding agent wrote in headless Chrome and tells the agent what came out: a screenshot of the canvas with each named mesh on screen and its pixel box, the scene or game state as JSON, and keys held for an exact number of frames. Install it in Claude Code with:
+paprika3d is a three.js MCP server for coding agents: it runs the scene your agent wrote in headless Chrome and reports what came out. In Claude Code, install with `claude plugin marketplace add Keeno-Corp/paprika3d` and `claude plugin install paprika3d@paprika3d`. In another MCP client, register `npx -y paprika3d serve` as a stdio server; the configuration below shows how.
 
-```bash
-claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
-```
+A coding agent hands `open` a page or a dev-server command, and from then on `look` returns a screenshot of the canvas with the named meshes on screen, `observe` reads the scene or the game's own state as JSON, and `interact` holds keys for an exact number of frames. The page's clock is paused and stepped at 1/60 s per frame, so the same keys always move the scene the same distance and a test that passed once passes again.
 
-In Cursor, Codex, VS Code, Windsurf, Gemini CLI or any other MCP client, register `npx -y paprika3d serve` as a stdio server (the configuration is below). It works on plain three.js, React Three Fiber and Vite projects. This page answers what a three.js MCP server is for, installs paprika3d, then runs it on a small three.js game with the replies it gave.
+## What an MCP server for three.js lets an agent do
 
-## Why does a coding agent need an MCP server for three.js?
+A coding agent that writes three.js code cannot see what it drew. The page is one `<canvas>` with nothing inside to query, so reading the source says what the agent meant and nothing about what came out: whether the model loaded, whether it is inside the camera's view, whether picking up the coin added a point. An MCP server closes that gap by running the page in a real browser and answering those questions as tool results the model reads in the same turn.
 
-Because it cannot see what it drew. A three.js page is one `<canvas>` with nothing inside to query, so reading the source says what the agent meant and nothing about what came out: whether the model loaded, whether it is inside the camera's view, whether picking up the coin added a point. An MCP server closes that gap by running the page in a real browser and answering those questions as tool results the model reads in the same turn.
+Other three.js MCP servers mostly write scene code, drive a live editor or inspect a page you keep open in your own browser. paprika3d is the other half: it starts the page itself, runs the code the agent wrote on a stepped clock and reports back, so the same check gives the same answer on every run. It works on plain three.js, React Three Fiber and Vite projects, and in any MCP client. For how it differs from threejs-devtools-mcp, see [threejs-devtools-mcp vs paprika3d](/guides/threejs-devtools-mcp-vs-paprika3d).
 
-## What does paprika3d's three.js MCP server do?
-
-Four tools carry the loop. `open` takes a page or a dev-server command and loads it paused at frame 0. `look` returns a screenshot of the canvas with the named meshes on screen and the problems a picture alone would not state. `observe` reads the scene or the game's own state as JSON. `interact` holds keys or clicks for an exact number of frames. The page's clock is paused and stepped at 1/60 s per frame, so the same keys always move the scene the same distance and a test that passed once passes again.
-
-## How is it different from other three.js MCP servers?
-
-Other three.js MCP servers mostly write scene code, drive a live editor or inspect a page you keep open in your own browser. paprika3d is the other half: it starts the page itself, runs the code the agent wrote on a stepped clock and reports back, so the same check gives the same answer on every run. For a side-by-side with one of them, see [threejs-devtools-mcp vs paprika3d](/guides/threejs-devtools-mcp-vs-paprika3d).
-
-## How do I install the three.js MCP server?
+## Install it
 
 You need Google Chrome and Node 20.11 or later. Claude Code users (2.1.118 or later) add the plugin, which brings the skill and hooks with the server:
 
@@ -61,7 +50,7 @@ In Cursor, Codex, VS Code, Windsurf, Gemini CLI or another MCP client, register 
 
 ## A small three.js page
 
-One `index.html` with three from a CDN: a player box, a coin and a ground, each given a `name`. Holding the right arrow moves the player, and reaching the coin scores and sends the coin to the other side. The `window.__game` object at the end is optional; it lets the server read the score and press keys through the game itself.
+Start a new session in your MCP client after installing. Save the code below as `index.html` in an empty project folder and open that folder in your client. The page loads three.js from a CDN and draws a player box, a coin and a ground plane, each given a `name`. Holding the right arrow moves the player, and reaching the coin scores and sends the coin to the other side. The optional `window.__game` object lets the server read the score and press keys through the game itself.
 
 ```html
 <!-- verify act=ArrowRight -->
@@ -125,7 +114,15 @@ renderer.setAnimationLoop((t) => {
 </html>
 ```
 
-The replies below are what paprika3d returned for this page on 2026-11-12, on a Linux machine with no GPU. Paths are shortened to `<project>` and `<run>`, and the lines `open` prints about the helper files it writes (`geo.js` and `fx.js`) are left out.
+To reproduce the bug, add this line immediately after the `const coin = …` declaration and save the file:
+
+```js
+coin.position.y = 5;
+```
+
+Ask your agent: **Open `index.html` with paprika3d. The gold coin should be visible to the right of the player. Find out why it is missing, fix the source, then check that I can see and collect it.**
+
+The calls and reply excerpts below are from the npm install of paprika3d 0.4.6 on Linux, using headless Chrome with software rendering. Paths are shortened to `<project>` and `<run>`.
 
 ## Open the page
 
@@ -134,34 +131,54 @@ The replies below are what paprika3d returned for this page on 2026-11-12, on a 
 ```text
 open {"url": "index.html", "cwd": "<project>"}
 
-Opened http://127.0.0.1:33965/index.html in 0.2 s, paused at frame 0.
-GPU: ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver). A software renderer (no GPU): frame times here say nothing of a real GPU's.
+Opened http://127.0.0.1:36077/index.html in 0.3 s, paused at frame 0.
 Page text outside the canvas: none
 {"name":"coin run","keys":{"ArrowLeft":"hold","ArrowRight":"hold"}}
-Next: `look` to see it, then `interact` for each interaction the request names.
 ```
 
-## See the frame
+## Find the missing coin
 
-The tool result carries the screenshot as an image the model reads, plus text naming each mesh on screen with its share of the picture and its pixel box, and the problems a picture alone would not state: the canvas that kept its size when the page shrank, the missing tone mapping, the flat ground.
+The `look` screenshot shows the player and ground, but no coin. The text explains why: the coin's mesh exists, but it is outside the camera's view.
 
 ```text
 look {}
 
 Picture: <run>/look-1.png
-Pixels: brightness 83%, colour saturation 7%, 0% near black, 0% blown out.
-Hues: grey 98% of the frame; over the objects (24.8% of it): grey 93%, red 6%.
-Canvas: 1280x800 buffer for 1280x800 CSS at DPR 1 (renderer pixel ratio 1); resize handler did not run: the canvas kept its size when the page shrank (a debounced one waits for frames).
-Lighting: no tone mapping (renderer.toneMapping is NoToneMapping): bright colours clip to white; ACESFilmicToneMapping, AgXToneMapping or NeutralToneMapping avoid it, and ACES also mutes saturated colours, which a bright stylised look may not want.
-Surface: "ground" covers 23% with almost no detail (0 of 255): it reads as flat colour. Unless the user asked for flat colour, add texture, normal detail or lighting variation.
-Subject: player takes 1.4% of the picture [122, 333, 264, 449]; 1 of its 1 named parts show.
+On screen (2):
+ground 23% [0, 359, 1279, 560] 12 × 4 units, across the view
+player 1.4% [122, 333, 264, 449]
+Never visible: coin (0.806 units, outside the view)
+```
+
+Target the coin by name to see its shape from four angles and read its world position. Its centre is at y = 5, far above the height of 0.5 that the page's `mesh` helper sets.
+
+```text
+look {"target": "coin"}
+
+Picture: <run>/look-2-views.png (front, right, top, three-quarter)
+coin: size 0.806 × 0.8 × 0.227, centre [2, 5, 0]
+```
+
+## Fix the source and check the same view
+
+Delete `coin.position.y = 5;` from `index.html` and save. This keeps the coin at the helper's original height without moving the camera or changing the scoring logic. Call `open` again for a fresh frame 0, then call `look` without a target to check the player's actual view:
+
+```text
+open {"url": "index.html", "cwd": "<project>"}
+
+Opened http://127.0.0.1:36077/index.html in 0.2 s, paused at frame 0.
+
+look {}
+
+Picture: <run>/look-1.png
 On screen (3):
 ground 23% [0, 359, 1279, 560] 12 × 4 units, across the view
 player 1.4% [122, 333, 264, 449]
 coin 0.43% [817, 348, 904, 430]
 Never visible: none
-[image/jpeg: the screenshot]
 ```
+
+The new screenshot shows the gold coin to the right of the player, and the tool now lists it under `On screen`.
 
 ## Play it and read the state
 
@@ -177,21 +194,10 @@ interact {"steps": [{"key": "ArrowRight", "frames": 90}, {"key": "ArrowRight", "
 {"changed":{"score":1,"player":{"x":2},"coin":{"x":-2}}}
 ```
 
-`target` frames one named mesh alone from four sides and gives its size in world units, here the coin at its new place:
+## Notes
 
-```text
-look {"target": "coin"}
-
-Picture: <run>/look-2-views.png (front, right, top, three-quarter)
-coin: size 0.813 × 0.8 × 0.259, centre [-2, 0.5, 0]
-[image/jpeg: four views of the coin]
-```
-
-## Common questions
-
-- **Does it work with React Three Fiber?** Yes. `open` takes the dev-server command (for example `npm run dev`) and the URL it serves; see [React Three Fiber MCP server](/guides/react-three-fiber-mcp-server).
-- **Does it need a GPU?** No. The replies above came from a Linux machine with no GPU, on Chrome's software renderer; only frame times need real hardware.
-- **Do I have to change my game?** No. Name the meshes that matter, since `look` lists meshes by their `name` and `observe` falls back to the named objects. A `window.__game` object is optional: without it, `open` lists the named entities and `interact` still sends keys and clicks to the canvas; with it, the agent reads the rules (score, lives, level) instead of guessing them from positions.
-- **Why are runs repeatable?** Read the time step from the animation loop's timestamp and cap it at 0.1 s, as the page above does, so a paused step moves the game by exactly one frame.
-- **Where do the screenshots go?** Under `paprika3d/runs/` in the project folder, which belongs in `.gitignore`.
-- **More guides:** [MCP server that screenshots a WebGL canvas](/guides/mcp-server-screenshot-webgl-canvas), [test a three.js game with Claude Code](/guides/test-threejs-game-claude-code), [MCP server for game development](/guides/mcp-server-for-game-development).
+- **Name what matters.** `look` lists meshes by their `name`, and `observe` falls back to the named objects when the page has no `__game` object. Unnamed meshes still draw, but the reply cannot point at them.
+- **`__game` is optional.** Without it, `open` lists the named entities and `interact` still sends keys and clicks to the canvas; with it, the agent reads the rules (score, lives, level) instead of guessing them from positions.
+- **Keep time on the frame clock.** Read the time step from the animation loop's timestamp and cap it at 0.1 s, as the page above does, so a paused step moves the game by exactly one frame.
+- **Runs stay in the project.** Pictures go under `paprika3d/runs/` in the project folder, which belongs in `.gitignore`.
+- **More guides:** [React Three Fiber MCP server](/guides/react-three-fiber-mcp-server), [MCP server that screenshots a WebGL canvas](/guides/mcp-server-screenshot-webgl-canvas), [test a three.js game with Claude Code](/guides/test-threejs-game-claude-code).

@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moebius Desert Canyon</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #f8e3be; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #hud {
+    position: fixed; left: 14px; bottom: 12px;
+    font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: #2d1c27; background: rgba(250, 240, 222, 0.78);
+    padding: 5px 10px; border-radius: 4px; border: 1px solid rgba(45, 28, 39, 0.25);
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<div id="hud">Drag to orbit, scroll to zoom. M palette, P pass on/off, Space pause.</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+<script type="module">
+// Iconic Moebius / Sable sunlit desert canyon with wind-carved sandstone arches,
+// ancient monolith ruins, a hovering desert skiff, billowing banner flags, and a giant
+// pastel ringed planet hanging in the upper sky. Rendered through MoebiusPass.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { MoebiusPass, MOEBIUS_PALETTES } from './moebius-pass.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1); // Keep 1x so ink outline weight stays crisp and uniform
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.04;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(44, innerWidth / innerHeight, 0.6, 360);
+camera.position.set(16.5, 9.2, 27.5);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 4.6, -2.5);
+controls.enableDamping = true;
+controls.minDistance = 10;
+controls.maxDistance = 75;
+controls.maxPolarAngle = 1.52;
+controls.update();
+
+// Palette management (syncs sky gradient, lights, materials, and MoebiusPass shader)
+const PALETTE_NAMES = Object.keys(MOEBIUS_PALETTES);
+let paletteIdx = 0;
+
+function makeSkyTexture(pal) {
+  const c = document.createElement('canvas');
+  c.width = 4; c.height = 256;
+  const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0.0, pal.skyTop);
+  gr.addColorStop(0.48, pal.skyMid);
+  gr.addColorStop(0.84, pal.skyHorizon);
+  gr.addColorStop(1.0, pal.haze);
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 4, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// Lighting: crisp desert sun + warm bounce hemisphere fill
+const hemi = new THREE.HemisphereLight('#b7dce8', '#c97e59', 1.05);
+scene.add(hemi);
+
+const sun = new THREE.DirectionalLight('#fff0cc', 2.45);
+sun.position.set(34, 38, 22);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -45;
+sun.shadow.camera.right = 45;
+sun.shadow.camera.top = 45;
+sun.shadow.camera.bottom = -45;
+sun.shadow.camera.near = 2;
+sun.shadow.camera.far = 140;
+sun.shadow.radius = 2.5;
+sun.shadow.bias = -0.0007;
+scene.add(sun);
+
+// Shared matte graphic-novel materials (updated live when switching palettes)
+const matSand = new THREE.MeshLambertMaterial({ color: '#ebbd7d', flatShading: false });
+const matRock = new THREE.MeshLambertMaterial({ color: '#d67854', flatShading: true });
+const matRockLight = new THREE.MeshLambertMaterial({ color: '#e3966b', flatShading: true });
+const matRuin = new THREE.MeshLambertMaterial({ color: '#e8d9bd', flatShading: true });
+const matAccent = new THREE.MeshLambertMaterial({ color: '#2c8f99', flatShading: true });
+const matBanner = new THREE.MeshLambertMaterial({ color: '#d9483b', side: THREE.DoubleSide });
+const matDark = new THREE.MeshLambertMaterial({ color: '#473642', flatShading: true });
+const matGlow = new THREE.MeshBasicMaterial({ color: '#8ef5f0' });
+
+// --- 1. Sweeping desert canyon dunes heightfield ----------------------------------------------
+function duneHeight(x, z) {
+  const canyonWall = Math.max(0, Math.abs(x) - 18) * 0.34;
+  const ridge = Math.sin(x * 0.085 + z * 0.05) * 1.45 + Math.cos(x * 0.045 - z * 0.09) * 1.1;
+  const ripple = Math.sin(z * 0.32 + Math.sin(x * 0.14) * 1.6) * 0.22;
+  const trailFlatten = Math.exp(-(x * x) / 38) * 0.72;
+  const backMesa = z < -28 ? Math.min(10, (-28 - z) * 0.24) * (0.4 + 0.6 * Math.abs(Math.sin(x * 0.07))) : 0;
+  return (ridge + ripple) * (1 - trailFlatten) + canyonWall + backMesa;
+}
+
+const groundGeo = new THREE.PlaneGeometry(240, 240, 128, 128).rotateX(-Math.PI / 2);
+const gp = groundGeo.attributes.position;
+for (let i = 0; i < gp.count; i++) {
+  gp.setY(i, duneHeight(gp.getX(i), gp.getZ(i)));
+}
+groundGeo.computeVertexNormals();
+const ground = new THREE.Mesh(groundGeo, matSand);
+ground.name = 'desert_dunes';
+ground.receiveShadow = true;
+scene.add(ground);
+
+// --- 2. Wind-carved sandstone natural arches & canyon mesas -----------------------------------
+const canyonGroup = new THREE.Group();
+canyonGroup.name = 'sandstone_arches';
+
+function buildSandstoneArch(span, height, thickness, rotY, posX, posZ, mat) {
+  const pts = [];
+  const segs = 14;
+  for (let i = 0; i <= segs; i++) {
+    const u = i / segs;
+    const ang = u * Math.PI;
+    // Slight wind-swept asymmetry for authentic desert geology
+    const x = -Math.cos(ang) * span * 0.5 + Math.sin(ang * 2) * 0.7;
+    const y = Math.sin(ang) * height - 1.2;
+    const z = Math.sin(ang) * 0.85;
+    pts.push(new THREE.Vector3(x, y, z));
+  }
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const archGeo = new THREE.TubeGeometry(curve, 26, thickness, 7, false);
+  // Sculpt flattened wind-carved sandstone strata along the arch
+  const ap = archGeo.attributes.position;
+  for (let i = 0; i < ap.count; i++) {
+    const px = ap.getX(i), py = ap.getY(i), pz = ap.getZ(i);
+    const strata = 1 + 0.14 * Math.sin(py * 1.45) + 0.08 * Math.cos(px * 0.5);
+    const crownPinch = 1.0 - 0.34 * Math.max(0, (py / Math.max(1, height)) - 0.3);
+    ap.setXYZ(i, px, py, pz * strata * 1.25 * crownPinch);
+  }
+  archGeo.computeVertexNormals();
+  const mesh = new THREE.Mesh(archGeo, mat);
+  mesh.position.set(posX, duneHeight(posX, posZ) - 0.5, posZ);
+  mesh.rotation.y = rotY;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+// Hero framing sandstone arch sweeping over the canyon trail
+canyonGroup.add(buildSandstoneArch(25, 13.5, 2.35, 0.22, -1.5, -9.5, matRock));
+// Secondary sculpted background arch for graphic-novel depth layering
+canyonGroup.add(buildSandstoneArch(30, 16.5, 2.8, -0.35, 10, -34, matRockLight));
+
+// Stepped desert mesas & eroded sandstone spires flanking the canyon
+function addMesa(x, z, rTop, rBot, h, mat, sides = 7) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, h, sides), mat);
+  m.position.set(x, duneHeight(x, z) + h * 0.45 - 0.8, z);
+  m.rotation.y = x * 0.37;
+  m.castShadow = true;
+  m.receiveShadow = true;
+  canyonGroup.add(m);
+}
+addMesa(-17, -6, 3.6, 6.2, 10.5, matRock, 7);
+addMesa(-22, -22, 6.0, 9.5, 14.0, matRockLight, 8);
+addMesa(19, -12, 3.8, 6.8, 9.2, matRock, 6);
+addMesa(26, -28, 7.2, 11.0, 15.5, matRockLight, 8);
+addMesa(-28, 8, 4.2, 7.4, 8.0, matRock, 7);
+addMesa(22, 12, 3.2, 5.6, 6.5, matRockLight, 6);
+scene.add(canyonGroup);
+
+// --- 3. Ancient stepped monolith ruins & obelisks ---------------------------------------------
+const ruins = new THREE.Group();
+ruins.name = 'monolith_ruins';
+
+// Stepped plaza dais on the right terrace
+const daisX = 7.5, daisZ = 1.5;
+const daisY = duneHeight(daisX, daisZ);
+const daisBase = new THREE.Mesh(new THREE.BoxGeometry(8.5, 1.4, 7.2), matRuin);
+daisBase.position.set(daisX, daisY + 0.3, daisZ);
+daisBase.rotation.y = -0.32;
+daisBase.castShadow = daisBase.receiveShadow = true;
+ruins.add(daisBase);
+
+// Tall carved Moebius monolith with recessed geometric portal & teal inlay band
+const mono = new THREE.Group();
+mono.position.set(daisX + 0.6, daisY + 1.0, daisZ - 0.8);
+mono.rotation.y = -0.32;
+const pillarL = new THREE.Mesh(new THREE.BoxGeometry(1.5, 8.2, 1.8), matRuin);
+pillarL.position.set(-1.7, 4.1, 0);
+const pillarR = new THREE.Mesh(new THREE.BoxGeometry(1.5, 6.8, 1.8), matRuin);
+pillarR.position.set(1.7, 3.4, 0);
+const lintel = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.35, 2.1), matRuin);
+lintel.position.set(0, 7.8, 0);
+const inlay = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.35, 2.2), matAccent);
+inlay.position.set(0, 7.8, 0);
+const ringGlyph = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.16, 6, 16), matAccent);
+ringGlyph.position.set(0, 5.1, 0);
+for (const p of [pillarL, pillarR, lintel, inlay, ringGlyph]) {
+  p.castShadow = p.receiveShadow = true;
+  mono.add(p);
+}
+ruins.add(mono);
+
+// Tilted fallen obelisk on the left dune slope
+const obelisk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 1.05, 7.5, 4), matRuin);
+obelisk.position.set(-8.8, duneHeight(-8.8, 4.5) + 2.8, 4.5);
+obelisk.rotation.set(0.18, 0.4, -0.26);
+obelisk.castShadow = obelisk.receiveShadow = true;
+ruins.add(obelisk);
+scene.add(ruins);
+
+// --- 4. Floating desert banner flags swaying in the wind (CPU vertex wave so normal pass matches!) ---
+const banners = [];
+function addBannerPole(x, z, poleH, flagW, flagH, phase) {
+  const g = new THREE.Group();
+  const baseY = duneHeight(x, z);
+  g.position.set(x, baseY, z);
+
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, poleH, 6), matDark);
+  pole.position.y = poleH * 0.5;
+  pole.castShadow = true;
+  g.add(pole);
+
+  const finial = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), matAccent);
+  finial.position.y = poleH + 0.18;
+  g.add(finial);
+
+  const flagGeo = new THREE.PlaneGeometry(flagW, flagH, 12, 3);
+  flagGeo.translate(flagW * 0.5, 0, 0);
+  const basePos = new Float32Array(flagGeo.attributes.position.array);
+  const flag = new THREE.Mesh(flagGeo, matBanner);
+  flag.position.set(0.05, poleH - flagH * 0.55, 0);
+  flag.rotation.y = -0.25;
+  flag.castShadow = true;
+  g.add(flag);
+
+  banners.push({ geo: flagGeo, basePos, flagW, phase });
+  scene.add(g);
+}
+addBannerPole(-5.2, 2.5, 6.2, 3.8, 0.95, 0.0);
+addBannerPole(3.4, -4.2, 5.6, 3.4, 0.85, 1.8);
+addBannerPole(10.6, 3.8, 6.8, 4.0, 0.95, 3.3);
+
+// --- 5. Lone Moebius / Sable hover-glider hovering above the central canyon trail -------------
+const glider = new THREE.Group();
+glider.name = 'hover_glider';
+const gliderBaseY = duneHeight(-0.5, 6.2) + 1.55;
+glider.position.set(-0.5, gliderBaseY, 6.2);
+glider.rotation.y = 0.52;
+
+// Sculpted central teardrop fuselage
+const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.72, 4.4, 8).rotateX(Math.PI / 2), matRuin);
+hull.scale.set(1.15, 0.72, 1.0);
+hull.castShadow = hull.receiveShadow = true;
+glider.add(hull);
+
+// Curved nose cowl & windscreen visor
+const nose = new THREE.Mesh(new THREE.ConeGeometry(0.72, 1.7, 8).rotateX(-Math.PI / 2), matAccent);
+nose.scale.set(1.15, 0.72, 1.0);
+nose.position.set(0, 0, -2.9);
+nose.castShadow = true;
+glider.add(nose);
+
+const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.58, 10, 8), matDark);
+canopy.scale.set(0.95, 0.62, 1.55);
+canopy.position.set(0, 0.38, -0.35);
+glider.add(canopy);
+
+// Rider silhouette with flowing desert scarf!
+const riderBody = new THREE.Mesh(new THREE.ConeGeometry(0.38, 1.05, 7), matBanner);
+riderBody.position.set(0, 0.85, 0.55);
+riderBody.rotation.x = 0.25;
+riderBody.castShadow = true;
+glider.add(riderBody);
+const riderHead = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), matRuin);
+riderHead.position.set(0, 1.48, 0.42);
+glider.add(riderHead);
+
+// Twin side thruster nacelles + rear vertical stabilizer fin
+for (const side of [-1, 1]) {
+  const strut = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.16, 0.65), matDark);
+  strut.position.set(side * 0.95, -0.05, 0.75);
+  glider.add(strut);
+
+  const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.38, 2.2, 8).rotateX(Math.PI / 2), matAccent);
+  pod.position.set(side * 1.42, -0.04, 0.95);
+  pod.castShadow = true;
+  glider.add(pod);
+
+  const thrusterGlow = new THREE.Mesh(new THREE.CircleGeometry(0.24, 10), matGlow);
+  thrusterGlow.position.set(side * 1.42, -0.04, 2.08);
+  glider.add(thrusterGlow);
+}
+const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.35, 1.25), matBanner);
+tailFin.position.set(0, 0.68, 1.75);
+tailFin.rotation.x = -0.35;
+tailFin.castShadow = true;
+glider.add(tailFin);
+
+scene.add(glider);
+
+// --- 6. Huge pastel ringed planet hanging dramatically in the sky behind the canyon arches ----
+const planetGroup = new THREE.Group();
+planetGroup.name = 'ringed_planet';
+planetGroup.position.set(-22, 54, -145);
+
+const planetMat = new THREE.MeshBasicMaterial({ color: '#f4c8b8' });
+const planetSphere = new THREE.Mesh(new THREE.SphereGeometry(23, 36, 28), planetMat);
+planetGroup.add(planetSphere);
+
+// Subtle graphic-novel equatorial atmosphere band on the planet
+const bandMat = new THREE.MeshBasicMaterial({ color: '#fae4c3', transparent: true, opacity: 0.45 });
+const band = new THREE.Mesh(new THREE.TorusGeometry(23.08, 1.15, 6, 48), bandMat);
+band.rotation.x = Math.PI / 2 + 0.15;
+planetGroup.add(band);
+
+const ringMat = new THREE.MeshBasicMaterial({ color: '#fae4c3', side: THREE.DoubleSide });
+const ringOuter = new THREE.Mesh(new THREE.RingGeometry(29.5, 42.5, 64), ringMat);
+ringOuter.rotation.set(1.24, 0.24, -0.18);
+planetGroup.add(ringOuter);
+
+const ringInner = new THREE.Mesh(new THREE.RingGeometry(25.8, 28.0, 64), ringMat);
+ringInner.rotation.set(1.24, 0.24, -0.18);
+planetGroup.add(ringInner);
+scene.add(planetGroup);
+
+// --- Moebius post-processing pass -------------------------------------------------------------
+const moebius = new MoebiusPass(renderer, scene, camera, {
+  enabled: true,
+  palette: PALETTE_NAMES[paletteIdx],
+  inkWeight: 1.15,
+  wobble: 1.35,
+  celBands: 3,
+  hatchStrength: 0.72,
+  hazeStrength: 0.65,
+  paperGrain: 0.04,
+});
+
+function applyPalette(name) {
+  const idx = PALETTE_NAMES.indexOf(name);
+  if (idx >= 0) paletteIdx = idx;
+  const pal = moebius.setPalette(PALETTE_NAMES[paletteIdx]);
+  if (scene.background && scene.background.dispose) scene.background.dispose();
+  scene.background = makeSkyTexture(pal);
+  sun.color.set(pal.sunColor);
+  hemi.color.set(pal.hemiSky);
+  hemi.groundColor.set(pal.hemiGround);
+  matSand.color.set(pal.sand);
+  matRock.color.set(pal.rock);
+  matRockLight.color.set(pal.rockLight);
+  matRuin.color.set(pal.ruin);
+  matAccent.color.set(pal.accent);
+  matBanner.color.set(pal.banner);
+  planetMat.color.set(pal.planet);
+  ringMat.color.set(pal.ring);
+  bandMat.color.set(pal.ring);
+}
+applyPalette(PALETTE_NAMES[0]);
+
+// --- Animation & input ------------------------------------------------------------------------
+const hud = document.getElementById('hud');
+let paused = false;
+let simTime = 0;
+let lastNow = performance.now();
+
+function updateScene(t) {
+  // Hover-glider gentle anti-gravity float & pitch roll
+  glider.position.y = gliderBaseY + Math.sin(t * 2.1) * 0.28;
+  glider.rotation.z = Math.sin(t * 1.35) * 0.065;
+  glider.rotation.x = Math.cos(t * 1.7) * 0.035;
+
+  // Billowing banner flags (CPU geometry displacement so normal pass traces exact waving silhouette)
+  for (const b of banners) {
+    const pos = b.geo.attributes.position;
+    const base = b.basePos;
+    for (let i = 0; i < pos.count; i++) {
+      const bx = base[i * 3];
+      const by = base[i * 3 + 1];
+      const u = bx / b.flagW;
+      const wave = Math.sin(u * 5.2 - t * 4.4 + b.phase) * 0.42 * u + Math.sin(u * 9.5 - t * 7.2 + b.phase) * 0.12 * u;
+      const lift = Math.sin(u * 3.1 - t * 3.2 + b.phase) * 0.18 * u;
+      pos.setXYZ(i, bx, by + lift, wave);
+    }
+    pos.needsUpdate = true;
+    b.geo.computeVertexNormals();
+  }
+
+  // Slow majestic drift of the ringed planet's ring tilt
+  planetGroup.rotation.y = Math.sin(t * 0.08) * 0.05;
+}
+
+function renderFrame() {
+  controls.update();
+  updateScene(simTime);
+  moebius.render();
+  const s = moebius.settings;
+  hud.textContent = `Drag to orbit | [M] ${s.palette} | [P] pass ${s.enabled ? 'on' : 'off'} | [Space] ${paused ? 'paused' : 'live'}`;
+}
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  moebius.setSize(innerWidth, innerHeight);
+  renderFrame();
+});
+
+addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+  if (e.code === 'KeyP') {
+    moebius.settings.enabled = !moebius.settings.enabled;
+    renderFrame();
+  } else if (e.code === 'KeyM') {
+    paletteIdx = (paletteIdx + 1) % PALETTE_NAMES.length;
+    applyPalette(PALETTE_NAMES[paletteIdx]);
+    renderFrame();
+  } else if (e.code === 'Space') {
+    e.preventDefault();
+    paused = !paused;
+    renderFrame();
+  }
+});
+
+function cameraSpherical() {
+  const sph = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+  return {
+    azimuth: Number((sph.theta * 180 / Math.PI).toFixed(1)),
+    polar: Number((sph.phi * 180 / Math.PI).toFixed(1)),
+    distance: Number(sph.radius.toFixed(2)),
+  };
+}
+function setCameraSpherical({ azimuth, polar, distance }) {
+  const sph = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+  if (typeof azimuth === 'number') sph.theta = azimuth * Math.PI / 180;
+  if (typeof polar === 'number') sph.phi = Math.max(0.15, Math.min(1.5, polar * Math.PI / 180));
+  if (typeof distance === 'number') sph.radius = Math.max(10, Math.min(75, distance));
+  camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(sph));
+  controls.update();
+}
+
+const KNOBS = ['enabled', 'inkWeight', 'wobble', 'celBands', 'hatchStrength', 'hazeStrength', 'paperGrain', 'depthThreshold', 'normalThreshold'];
+
+window.__game = {
+  subject: 'hover_glider',
+  intentional: 'Moebius / Sable graphic-novel rendering: hand-inked wobbly Sobel contours, flat 3-band sun-bleached cel shading, terracotta/violet shadow fills with directional shadow-only ink hatching, dusty desert horizon haze, and subtle Bristol paper grain.',
+  describe: () => ({
+    name: 'moebius-desert-canyon',
+    controls: 'OrbitControls drag/wheel, KeyP toggles Moebius pass, KeyM cycles palettes (desert-noon, dusk-violet, chalk-oasis), Space pauses',
+    units: 'metres, seconds',
+    actions: '{ action: "toggle" }, { action: "palette", name? }, { action: "pause" }, { action: "reset" }',
+  }),
+  observe: () => ({
+    t: Number(simTime.toFixed(3)),
+    paused,
+    camera: cameraSpherical(),
+    moebius: { ...moebius.settings },
+  }),
+  act(input = {}) {
+    if (input.key === 'KeyP' || input.action === 'toggle') {
+      moebius.settings.enabled = !moebius.settings.enabled;
+    } else if (input.key === 'KeyM' || input.action === 'palette') {
+      if (input.name && input.name in MOEBIUS_PALETTES) applyPalette(input.name);
+      else { paletteIdx = (paletteIdx + 1) % PALETTE_NAMES.length; applyPalette(PALETTE_NAMES[paletteIdx]); }
+    } else if (input.key === 'Space' || input.action === 'pause') {
+      paused = !paused;
+    } else if (input.action === 'reset') {
+      camera.position.set(16.5, 9.2, 27.5);
+      controls.target.set(0, 4.6, -2.5);
+      controls.update();
+      moebius.settings.enabled = true;
+      applyPalette('desert-noon');
+      simTime = 0;
+      paused = false;
+    }
+    renderFrame();
+    return this.observe();
+  },
+  setState(partial = {}) {
+    if (typeof partial.t === 'number') { simTime = partial.t; paused = partial.paused ?? true; }
+    else if (typeof partial.paused === 'boolean') { paused = partial.paused; }
+    if (partial.camera) setCameraSpherical(partial.camera);
+    if (partial.moebius && typeof partial.moebius === 'object') {
+      if (partial.moebius.palette) applyPalette(partial.moebius.palette);
+      for (const k of KNOBS) if (k in partial.moebius) moebius.settings[k] = partial.moebius[k];
+    }
+    renderFrame();
+    return this.observe();
+  },
+};
+
+function tick(now) {
+  const dt = Math.min(0.1, Math.max(0, (now - lastNow) / 1000));
+  lastNow = now;
+  if (!paused) simTime += dt;
+  renderFrame();
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

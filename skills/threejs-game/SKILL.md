@@ -1,7 +1,7 @@
 ---
 name: threejs-game
 user-invocable: false
-description: Runs, sees, plays, measures and speeds up any three.js, React Three Fiber or WebGL page as you build it - a game, a product viewer or configurator, a simulation, a shader or post-processing demo - in headless Chrome on a paused, seeded clock - what is on screen and what never appears (a model at the wrong scale, out of view or not loaded), frame-exact keyboard, mouse and touch input, the page state as JSON, mesh stats, feel and frame-time measurements. Use it, rather than a Playwright or Chrome DevTools script, to build and check the page in Chrome or Firefox whenever the user asks to make, fix, test, extend, screenshot or profile a three.js or WebGL page, new or existing; a Playwright suite still fits CI runs, real devices and multiplayer.
+description: "Load before building, fixing, testing or profiling any three.js, React Three Fiber or WebGL page. Runs headless Chrome on a paused, seeded clock with open, look, interact, observe, eval, feel, perf and model tools, plus routes to paprika3d style and procedural 3D asset skills."
 ---
 
 # Building and testing a three.js game with the harness
@@ -89,3 +89,10 @@ window.__game = {
 - **Names.** Give meshes a `name` (`player`, `coin`): `look` lists what is on screen by name. Put the main object's named parts under one named group and set `subject` to it.
 
 `templates/plain.html` is a complete small game in this shape. In React, keep the state in a plain module and set `window.__game` in the Canvas's `onCreated` (`templates/r3f.tsx`).
+
+## Bundled style and 3D asset skills
+
+When the request names a distinct visual style or needs procedural 3D assets built in code, read the matching skill before writing shaders or geometry (each ships copy-ready templates with `window.__game`):
+
+- **Art styles (14):** `../papercraft/SKILL.md` (pop-up cut paper), `../pixel-diorama/SKILL.md` (3D pixel art / stroked toon), `../inkworks/SKILL.md` (engineering sketch / blueprint), `../psx-lowpoly/SKILL.md` (PS1 240p / vertex snap / affine), `../painterly/SKILL.md` (Kuwahara / watercolour), `../ghibli-anime/SKILL.md` (Ghibli sky / toon / wind grass), `../pixelcore/SKILL.md` (2D deferred-lit pixel art), `../living-ascii/SKILL.md` (directional ASCII strands / 3D pass), `../dither-1bit/SKILL.md` (Obra Dinn / Bayer 1-bit dither), `../crosshatch-sketch/SKILL.md` (pen cross-hatching / engraving), `../comic-halftone/SKILL.md` (Spider-Verse / Ben-Day halftone), `../voxel-art/SKILL.md` (MagicaVoxel / mesh voxelizer / baked AO), `../moebius-sable/SKILL.md` (Moebius / Sable desert cel + ink), `../claymation/SKILL.md` (plasticine clay / thumbprint normals / 12 fps jitter).
+- **Procedural 3D assets (6, when `asset_search` lacks a fit):** `../ez-tree/SKILL.md` (species trees & foliage -> `.glb`), `../procedural-buildings/SKILL.md` (modular instanced multi-story buildings), `../procedural-worlds/SKILL.md` (Delaunay/MST dungeons & WFC villages), `../procedural-ik/SKILL.md` (zero-rig analytic IK spiders/walkers), `../procedural-rocks/SKILL.md` (erosion rocks, cliffs & MarchingCubes SDF arches), `../prop-craft/SKILL.md` (parametric props with canvas PBR maps).

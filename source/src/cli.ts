@@ -43,6 +43,8 @@ ${REPO ? `  contract-lint <files...>   check game contract files against the for
   bench --tasks a,b [--runs 1] [--models opus] [--conditions with,without,lean,feel,store] [--parallel 1] [--run-id ID] [--demand TEXT]
                              run the benchmark grid in /tmp/paprika3d-bench and write bench/out/results-<run-id>.md;
                              --demand adds TEXT to the plugin arms' prompt (with, lean, feel), for models that never pick the plugin up by themselves
+  swarm (--preset NAME | --prompt TEXT | --prompt-file PATH) [--cwd DIR] [--workers 8] [--waves 2] [--model claude-opus-4-6] [--dry-run]
+                             repo-only internal dogfooding: run the 8-16 worker Paprika Swarm locally on this machine using real local Chrome GPU
 ` : ""}  loop --minutes N (--prompt TEXT | --prompt-file PATH) [--cwd DIR] [--model ID] [--agent claude|agy|codex] [--builder-turns 150] [--judge-turns 20]
        [--builder-prompt FILE] [--judge-prompt FILE] [--idle-stop] [--builder-no-plugin] [--claude CMD] [--builder-claude CMD]
                              build the request over N minutes in fresh agent sessions, judged and
@@ -64,7 +66,7 @@ const [cmd, ...args] = process.argv.slice(2);
 const flag = (name: string) => args.includes(name);
 const value = (name: string) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 
-switch (REPO || !["contract-lint", "bench"].includes(cmd!) ? cmd : undefined) {
+switch (REPO || !["contract-lint", "bench", "swarm"].includes(cmd!) ? cmd : undefined) {
   case "serve":
     await serve();
     break;
@@ -118,6 +120,38 @@ switch (REPO || !["contract-lint", "bench"].includes(cmd!) ? cmd : undefined) {
       console.log(`results: ${path}`);
     } catch (e) {
       console.error(`paprika3d bench: ${(e as Error).message}`);
+      process.exit(1);
+    }
+    break;
+  }
+  case "swarm": {
+    try {
+      const { runSwarmCli } = await import("../experiments/swarm/run.ts");
+      const num = (name: string) => { const v = value(name); return v !== undefined ? Number(v) : undefined; };
+      const r = await runSwarmCli({
+        preset: value("--preset"),
+        title: value("--title"),
+        prompt: value("--prompt"),
+        promptFile: value("--prompt-file"),
+        cwd: value("--cwd"),
+        workers: num("--workers"),
+        waves: num("--waves"),
+        model: value("--model"),
+        maxTurns: num("--max-turns"),
+        maxAgentUsd: num("--max-agent-usd"),
+        maxSwarmUsd: num("--max-swarm-usd"),
+        workerTimeoutS: num("--worker-timeout-s"),
+        heavyWorkerTimeoutS: num("--heavy-worker-timeout-s"),
+        wave2Mode: value("--wave2-mode") as "micro" | "surgeon" | "parallel" | undefined,
+        maxWave2Lanes: num("--max-wave2-lanes"),
+        coordinatorDir: value("--coordinator-dir"),
+        paprikaBin: value("--paprika-bin"),
+        dryRun: flag("--dry-run"),
+      });
+      console.log(r.text);
+      process.exit(r.ok ? 0 : 1);
+    } catch (e) {
+      console.error(`paprika3d swarm: ${(e as Error).message}`);
       process.exit(1);
     }
     break;

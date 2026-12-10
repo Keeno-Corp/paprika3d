@@ -1,8 +1,8 @@
 ---
-title: three.js InstancedMesh color per instance, and why setColorAt changes nothing
+title: three.js InstancedMesh color per instance: setColorAt not working
 phrase: three.js instancedmesh color per instance
 description: How to give each instance of a three.js InstancedMesh its own colour with setColorAt, and the three faults behind "setColorAt doesn't work" (vertexColors on the material, a mesh made with no room, a change never uploaded), each told apart by one eval call and checked against the drawn pixels with the paprika3d plugin's look sample.
-meta: three.js InstancedMesh color per instance with setColorAt, and the three reasons it shows black, nothing or the old colour, told apart in one call.
+meta: "Give each three.js InstancedMesh instance its own colour with setColorAt, and fix the 3 reasons it shows black, nothing or the old colour."
 intent: instancedmesh-per-instance-color
 queries:
   - "How to change texture/color per object instance in InstancedMesh"
@@ -15,7 +15,7 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# three.js InstancedMesh color per instance, and why setColorAt changes nothing
+# three.js InstancedMesh color per instance: setColorAt not working
 
 ## How an instance gets its colour
 

@@ -1,8 +1,8 @@
 ---
-title: three.js Draco, meshopt or KTX2? Tell which compression a GLB uses and set up its loader
+title: three.js Draco, meshopt or KTX2: which loader your GLB needs
 phrase: three.js draco, meshopt or ktx2
 description: Which compression a GLB file uses (Draco or meshopt for geometry, KTX2 or WebP for textures), the error each one gives when the three.js page has no decoder for it, the GLTFLoader setup that loads all three, and what each costs in bytes, read with the paprika3d plugin's model_audit and open tools.
-meta: three.js Draco, meshopt or KTX2? Tell which compression a GLB uses, set up the loader it needs, and check the decoders load.
+meta: "three.js Draco, meshopt or KTX2? Tell which compression a GLB uses, set up DRACOLoader, MeshoptDecoder or KTX2Loader (or drei useGLTF) and fix decoder paths."
 intent: glb-draco-meshopt-ktx2-check
 queries:
   - "How to create ktx2 correctly"
@@ -16,7 +16,7 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# three.js Draco, meshopt or KTX2? Tell which compression a GLB uses and set up its loader
+# three.js Draco, meshopt or KTX2: which loader your GLB needs
 
 ## Three compressions, three decoders
 

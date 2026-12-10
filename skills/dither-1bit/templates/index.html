@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moonlit Lighthouse - 1-Bit Bayer Dither</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #181612; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; image-rendering: pixelated; }
+  #hud {
+    position: fixed; left: 16px; bottom: 14px;
+    font: 12px/1.4 Menlo, Monaco, monospace;
+    color: #e5dec9; background: rgba(24, 21, 17, 0.72);
+    padding: 6px 10px; border: 1px solid rgba(229, 222, 201, 0.35);
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<div id="hud">Drag to orbit, scroll to zoom. M palette (<span id="pal-label">obra-dinn</span>), P dither on/off, Space pause.</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+<script type="module">
+// Moonlit lighthouse and wooden sailing ship hull rendered through DitherPass
+// (ordered 4x4 / 8x8 Bayer matrix dithering after niccolofanton/dithering-shader, MIT).
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { DitherPass, DITHER_PALETTE_NAMES } from './dither-pass.js';
+
+const palLabel = document.getElementById('pal-label');
+
+const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1); // Keep 1x so ordered Bayer cells stay crisp and aligned
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.4, 320);
+const DEFAULT_CAM = new THREE.Vector3(14.5, 6.4, 24.5);
+const DEFAULT_TARGET = new THREE.Vector3(0.4, 5.0, -1.5);
+camera.position.copy(DEFAULT_CAM);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.copy(DEFAULT_TARGET);
+controls.enableDamping = true;
+controls.minDistance = 8;
+controls.maxDistance = 68;
+controls.maxPolarAngle = 1.48;
+controls.update();
+
+// Deterministic PRNG for procedural textures, stars and boulders
+let seed = 1807;
+const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+function canvasTex(w, h, draw, srgb = true) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+// Dramatic moonlit night sky with horizon mist glow and crisp stars
+scene.background = canvasTex(512, 512, (g, w, h) => {
+  const gr = g.createLinearGradient(0, 0, 0, h);
+  gr.addColorStop(0.0, '#090f1a');
+  gr.addColorStop(0.38, '#16243a');
+  gr.addColorStop(0.72, '#344c6a');
+  gr.addColorStop(0.92, '#69839e');
+  gr.addColorStop(1.0, '#2a394b');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, w, h);
+
+  // Moonlit cloud bands across mid-sky for rich Bayer dither gradients
+  for (let i = 0; i < 18; i++) {
+    const cx = rand() * w;
+    const cy = 95 + rand() * 210;
+    const rx = 55 + rand() * 110;
+    const ry = 8 + rand() * 22;
+    const cg = g.createRadialGradient(cx, cy, 2, cx, cy, rx);
+    cg.addColorStop(0, 'rgba(210, 224, 240, 0.24)');
+    cg.addColorStop(1, 'rgba(210, 224, 240, 0.0)');
+    g.fillStyle = cg;
+    g.save();
+    g.translate(cx, cy);
+    g.scale(1, ry / rx);
+    g.beginPath();
+    g.arc(0, 0, rx, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+  }
+
+  // Faint starfield in upper sky
+  for (let i = 0; i < 110; i++) {
+    const x = rand() * w;
+    const y = rand() * h * 0.55;
+    const a = 0.35 + rand() * 0.65;
+    const sz = rand() > 0.85 ? 2 : 1;
+    g.fillStyle = `rgba(245, 242, 232, ${a.toFixed(2)})`;
+    g.fillRect(x, y, sz, sz);
+  }
+});
+scene.fog = new THREE.FogExp2('#1c2a3c', 0.0115);
+
+// Procedural textures: weathered stone courses, oak hull planks, stitched sail canvas
+const stoneTex = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#cfcabf';
+  g.fillRect(0, 0, w, h);
+  const rows = 8;
+  const rh = h / rows;
+  for (let r = 0; r < rows; r++) {
+    const y = r * rh;
+    const offset = (r % 2) * 32;
+    for (let c = -1; c < 5; c++) {
+      const shade = 185 + Math.floor(rand() * 55);
+      g.fillStyle = `rgb(${shade},${shade - 4},${shade - 10})`;
+      g.fillRect(c * 64 + offset + 2, y + 2, 60, rh - 4);
+    }
+    g.fillStyle = '#48433b';
+    g.fillRect(0, y, w, 2);
+  }
+});
+stoneTex.repeat.set(3, 5);
+
+const plankTex = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#5d4736';
+  g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 12; i++) {
+    const y = i * (h / 12);
+    const v = 72 + Math.floor(rand() * 44);
+    g.fillStyle = `rgb(${v + 24},${v + 8},${v - 8})`;
+    g.fillRect(0, y + 2, w, h / 12 - 3);
+    g.fillStyle = '#241a13';
+    g.fillRect(0, y, w, 2);
+  }
+});
+plankTex.repeat.set(3, 2);
+
+const sailTex = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#e6decb';
+  g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 10; i++) {
+    const x = i * (w / 10);
+    g.fillStyle = 'rgba(85, 76, 62, 0.32)';
+    g.fillRect(x, 0, 2, h);
+  }
+  for (let i = 0; i < 6; i++) {
+    const y = i * (h / 6);
+    g.fillStyle = 'rgba(70, 62, 50, 0.22)';
+    g.fillRect(0, y, w, 2);
+  }
+});
+
+// --- High-contrast maritime lighting designed for 1-bit ordered dithering ---
+const hemi = new THREE.HemisphereLight('#82a2c4', '#161f29', 0.48);
+scene.add(hemi);
+
+const moonLight = new THREE.DirectionalLight('#eef4ff', 2.45);
+moonLight.position.set(-22, 26, -18);
+moonLight.castShadow = true;
+moonLight.shadow.mapSize.set(2048, 2048);
+moonLight.shadow.camera.left = -28;
+moonLight.shadow.camera.right = 28;
+moonLight.shadow.camera.top = 28;
+moonLight.shadow.camera.bottom = -20;
+moonLight.shadow.camera.near = 2;
+moonLight.shadow.camera.far = 90;
+moonLight.shadow.bias = -0.0005;
+scene.add(moonLight);
+
+// Crisp rim fill from the sea side so the ship hull and lighthouse tower separate clearly
+const rimLight = new THREE.DirectionalLight('#b7d2f2', 0.95);
+rimLight.position.set(18, 12, 22);
+scene.add(rimLight);
+
+// --- Full moon and soft atmospheric halo ---
+const moonGroup = new THREE.Group();
+moonGroup.name = 'moon';
+moonGroup.position.set(-26, 24, -62);
+const moonDisc = new THREE.Mesh(
+  new THREE.SphereGeometry(5.6, 28, 20),
+  new THREE.MeshBasicMaterial({ color: '#fffdf2', fog: false })
+);
+moonGroup.add(moonDisc);
+
+const haloTex = canvasTex(256, 256, (g, w, h) => {
+  const gr = g.createRadialGradient(w / 2, h / 2, w * 0.14, w / 2, h / 2, w * 0.5);
+  gr.addColorStop(0.0, 'rgba(245, 240, 225, 0.72)');
+  gr.addColorStop(0.45, 'rgba(180, 202, 228, 0.28)');
+  gr.addColorStop(1.0, 'rgba(120, 150, 185, 0.0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, w, h);
+});
+const moonHalo = new THREE.Mesh(
+  new THREE.PlaneGeometry(34, 34),
+  new THREE.MeshBasicMaterial({
+    map: haloTex,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    fog: false,
+  })
+);
+moonHalo.position.z = -0.5;
+moonGroup.add(moonHalo);
+scene.add(moonGroup);
+
+// --- Rolling moonlit ocean ---
+const oceanGeo = new THREE.PlaneGeometry(210, 210, 88, 88);
+oceanGeo.rotateX(-Math.PI / 2);
+const oceanBaseY = new Float32Array(oceanGeo.attributes.position.count);
+const oceanColors = new Float32Array(oceanGeo.attributes.position.count * 3);
+oceanGeo.setAttribute('color', new THREE.BufferAttribute(oceanColors, 3));
+
+const oceanMat = new THREE.MeshPhongMaterial({
+  color: '#3c546e',
+  specular: '#f4f1e6',
+  shininess: 95,
+  vertexColors: true,
+  flatShading: false,
+});
+const ocean = new THREE.Mesh(oceanGeo, oceanMat);
+ocean.name = 'ocean';
+ocean.receiveShadow = true;
+scene.add(ocean);
+
+function waveHeight(x, z, t) {
+  return (
+    Math.sin(x * 0.19 + t * 1.15) * 0.42 +
+    Math.cos(z * 0.23 - t * 0.92) * 0.34 +
+    Math.sin((x + z) * 0.14 + t * 0.75) * 0.24
+  );
+}
+
+const colDeep = new THREE.Color('#192838');
+const colCrest = new THREE.Color('#c9d5e2');
+const tmpCol = new THREE.Color();
+
+function updateOcean(t) {
+  const pos = oceanGeo.attributes.position;
+  const col = oceanGeo.attributes.color;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    const h = waveHeight(x, z, t);
+    pos.setY(i, oceanBaseY[i] + h);
+    const crest = THREE.MathUtils.smoothstep(h, -0.3, 0.85);
+    tmpCol.copy(colDeep).lerp(colCrest, crest * 0.72);
+    col.setXYZ(i, tmpCol.r, tmpCol.g, tmpCol.b);
+  }
+  pos.needsUpdate = true;
+  col.needsUpdate = true;
+  oceanGeo.computeVertexNormals();
+}
+
+// --- Craggy rocky headland & tall lighthouse (mid-right) ---
+const headland = new THREE.Group();
+headland.name = 'headland_lighthouse';
+headland.position.set(7.8, 0, -5.2);
+scene.add(headland);
+
+const rockMat = new THREE.MeshStandardMaterial({
+  color: '#4e555e',
+  roughness: 0.92,
+  metalness: 0.04,
+  flatShading: true,
+});
+
+// Layered cliff terraces
+const cliffBase = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 10.6, 4.4, 11, 2), rockMat);
+cliffBase.position.set(0, 1.4, 0);
+cliffBase.scale.set(1.18, 1, 0.92);
+cliffBase.castShadow = cliffBase.receiveShadow = true;
+headland.add(cliffBase);
+
+const cliffCap = new THREE.Mesh(new THREE.CylinderGeometry(5.1, 7.1, 2.2, 10), rockMat);
+cliffCap.position.set(-0.4, 4.1, -0.3);
+cliffCap.castShadow = cliffCap.receiveShadow = true;
+headland.add(cliffCap);
+
+for (let i = 0; i < 16; i++) {
+  const ang = (i / 16) * Math.PI * 2 + rand() * 0.35;
+  const dist = 4.6 + rand() * 4.8;
+  const r = 1.0 + rand() * 1.9;
+  const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), rockMat);
+  rock.position.set(Math.cos(ang) * dist, 0.3 + rand() * 2.2, Math.sin(ang) * dist * 0.85);
+  rock.scale.set(1.2, 0.65 + rand() * 0.55, 0.9 + rand() * 0.5);
+  rock.rotation.set(rand() * 2, rand() * 3, rand() * 2);
+  rock.castShadow = rock.receiveShadow = true;
+  headland.add(rock);
+}
+
+// Lighthouse tower with high-contrast stone & dark iron bands
+const towerMatLight = new THREE.MeshStandardMaterial({
+  color: '#e5dfd1',
+  map: stoneTex,
+  roughness: 0.85,
+  metalness: 0.05,
+});
+const towerMatBand = new THREE.MeshStandardMaterial({
+  color: '#252930',
+  roughness: 0.82,
+  metalness: 0.12,
+});
+const ironMat = new THREE.MeshStandardMaterial({
+  color: '#1b1f26',
+  roughness: 0.55,
+  metalness: 0.45,
+});
+
+const tower = new THREE.Group();
+tower.name = 'lighthouse';
+tower.position.set(0.2, 5.1, -0.4);
+headland.add(tower);
+
+// Plinth + tapered shaft segments (alternating whitewashed stone and dark maritime bands)
+const plinth = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 2.35, 1.3, 16), towerMatBand);
+plinth.position.y = 0.65;
+plinth.castShadow = plinth.receiveShadow = true;
+tower.add(plinth);
+
+const bandSpecs = [
+  [1.82, 2.02, 2.5, 2.55, towerMatLight],
+  [1.64, 1.82, 1.9, 4.75, towerMatBand],
+  [1.42, 1.64, 2.6, 7.0, towerMatLight],
+  [1.26, 1.42, 1.7, 9.15, towerMatBand],
+  [1.14, 1.26, 1.5, 10.75, towerMatLight],
+];
+for (const [rTop, rBot, h, y, mat] of bandSpecs) {
+  const seg = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, h, 20), mat);
+  seg.position.y = y;
+  seg.castShadow = seg.receiveShadow = true;
+  tower.add(seg);
+}
+
+// Narrow tower windows
+const windowMat = new THREE.MeshBasicMaterial({ color: '#ffefc2' });
+for (const wy of [3.2, 6.8, 9.2]) {
+  const win = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.58, 0.25), windowMat);
+  win.position.set(-1.35 + (wy - 3.2) * 0.05, wy, 1.15);
+  win.rotation.y = -0.65;
+  tower.add(win);
+}
+
+// Iron gallery balcony & handrail
+const galleryDeck = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.35, 0.42, 20), ironMat);
+galleryDeck.position.y = 11.7;
+galleryDeck.castShadow = galleryDeck.receiveShadow = true;
+tower.add(galleryDeck);
+
+const railRing = new THREE.Mesh(new THREE.TorusGeometry(1.66, 0.055, 8, 28), ironMat);
+railRing.rotation.x = Math.PI / 2;
+railRing.position.y = 12.45;
+tower.add(railRing);
+
+for (let i = 0; i < 12; i++) {
+  const a = (i / 12) * Math.PI * 2;
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.65, 6), ironMat);
+  post.position.set(Math.cos(a) * 1.66, 12.15, Math.sin(a) * 1.66);
+  tower.add(post);
+}
+
+// Lantern room with glowing beacon core & sweeping light beams
+const lanternCore = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.82, 0.82, 1.45, 16),
+  new THREE.MeshBasicMaterial({ color: '#fff8dc' })
+);
+lanternCore.position.y = 12.65;
+tower.add(lanternCore);
+
+for (let i = 0; i < 8; i++) {
+  const a = (i / 8) * Math.PI * 2;
+  const mullion = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.65, 6), ironMat);
+  mullion.position.set(Math.cos(a) * 0.96, 12.68, Math.sin(a) * 0.96);
+  tower.add(mullion);
+}
+
+const dome = new THREE.Mesh(new THREE.SphereGeometry(1.06, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), ironMat);
+dome.position.y = 13.42;
+dome.castShadow = true;
+tower.add(dome);
+
+const spire = new THREE.Mesh(new THREE.ConeGeometry(0.14, 1.15, 8), ironMat);
+spire.position.y = 14.85;
+tower.add(spire);
+
+// Rotating twin lighthouse beams
+const beaconPivot = new THREE.Group();
+beaconPivot.name = 'beacon_pivot';
+beaconPivot.position.y = 12.7;
+tower.add(beaconPivot);
+
+const beamTex = canvasTex(64, 256, (g, w, h) => {
+  const gr = g.createLinearGradient(0, 0, 0, h);
+  gr.addColorStop(0.0, 'rgba(255, 248, 224, 0.0)');
+  gr.addColorStop(0.75, 'rgba(255, 248, 224, 0.38)');
+  gr.addColorStop(1.0, 'rgba(255, 252, 238, 0.78)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, w, h);
+});
+
+const beamMat = new THREE.MeshBasicMaterial({
+  map: beamTex,
+  color: '#fff6d6',
+  transparent: true,
+  opacity: 0.65,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+  blending: THREE.AdditiveBlending,
+});
+
+for (const dir of [1, -1]) {
+  const beamGeo = new THREE.ConeGeometry(4.2, 26, 20, 1, true);
+  beamGeo.translate(0, -13, 0);
+  beamGeo.rotateZ(dir * Math.PI / 2);
+  const beam = new THREE.Mesh(beamGeo, beamMat);
+  beam.position.x = dir * 0.7;
+  beaconPivot.add(beam);
+}
+
+const beaconLight = new THREE.PointLight('#ffe8b3', 32, 34, 1.5);
+beaconLight.position.set(0, 12.7, 0);
+tower.add(beaconLight);
+
+// Stone keeper's cottage nestled beside the lighthouse
+const cottage = new THREE.Group();
+cottage.name = 'keepers_cottage';
+cottage.position.set(-2.9, 5.15, 1.2);
+cottage.rotation.y = 0.42;
+const cotBody = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.9, 2.3), towerMatLight);
+cotBody.position.y = 0.95;
+cotBody.castShadow = cotBody.receiveShadow = true;
+cottage.add(cotBody);
+const cotRoof = new THREE.Mesh(new THREE.ConeGeometry(2.45, 1.45, 4), towerMatBand);
+cotRoof.position.y = 2.6;
+cotRoof.rotation.y = Math.PI / 4;
+cotRoof.scale.set(1.15, 1, 0.88);
+cotRoof.castShadow = true;
+cottage.add(cotRoof);
+const cotWin = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.1), windowMat);
+cotWin.position.set(0.3, 1.0, 1.16);
+cottage.add(cotWin);
+headland.add(cottage);
+
+// --- Classic wooden sailing ship hull in foreground-left (Obra Dinn homage) ---
+const ship = new THREE.Group();
+ship.name = 'sailing_ship';
+ship.position.set(-5.6, 0.15, 3.8);
+ship.rotation.y = 0.54;
+scene.add(ship);
+
+const hullWoodMat = new THREE.MeshStandardMaterial({
+  color: '#6b4c35',
+  map: plankTex,
+  roughness: 0.82,
+  metalness: 0.08,
+});
+const trimWoodMat = new THREE.MeshStandardMaterial({
+  color: '#d8cbb2',
+  roughness: 0.78,
+  metalness: 0.05,
+});
+const darkTimberMat = new THREE.MeshStandardMaterial({
+  color: '#2c211a',
+  roughness: 0.85,
+  metalness: 0.08,
+});
+const sailMat = new THREE.MeshStandardMaterial({
+  color: '#ebe3cf',
+  map: sailTex,
+  roughness: 0.9,
+  metalness: 0.02,
+  side: THREE.DoubleSide,
+});
+
+// Sculpted timber hull using tapered ribs & bow/stern sheer
+const hullShape = new THREE.Shape();
+hullShape.moveTo(-2.1, 0);
+hullShape.quadraticCurveTo(-2.55, 1.2, -2.15, 2.35);
+hullShape.lineTo(2.15, 2.35);
+hullShape.quadraticCurveTo(2.55, 1.2, 2.1, 0);
+hullShape.lineTo(0, -0.45);
+hullShape.closePath();
+
+const hullGeo = new THREE.ExtrudeGeometry(hullShape, {
+  depth: 10.6,
+  bevelEnabled: true,
+  bevelThickness: 1.4,
+  bevelSize: 0.55,
+  bevelSegments: 4,
+  steps: 10,
+});
+hullGeo.translate(0, 0, -5.3);
+// Pinch bow (+z) and narrow stern (-z) into authentic ship hull curves
+const hPos = hullGeo.attributes.position;
+for (let i = 0; i < hPos.count; i++) {
+  const x = hPos.getX(i);
+  const y = hPos.getY(i);
+  const z = hPos.getZ(i);
+  const zn = z / 6.7; // -1 stern to +1 bow
+  const bowPinch = zn > 0 ? Math.pow(Math.max(0, 1 - zn * 0.96), 0.72) : Math.pow(Math.max(0.35, 1 + zn * 0.42), 0.55);
+  const sheer = zn * zn * 0.85 + (zn < 0 ? Math.abs(zn) * 0.55 : 0);
+  hPos.setX(i, x * bowPinch);
+  hPos.setY(i, y + sheer);
+}
+hullGeo.computeVertexNormals();
+const hullMesh = new THREE.Mesh(hullGeo, hullWoodMat);
+hullMesh.name = 'ship_hull';
+hullMesh.castShadow = hullMesh.receiveShadow = true;
+ship.add(hullMesh);
+
+// Pale painted gunwale stripe so hull reads sharply in 1-bit monochrome
+const stripeGeo = new THREE.BoxGeometry(4.5, 0.24, 9.8);
+const stripe = new THREE.Mesh(stripeGeo, trimWoodMat);
+stripe.position.set(0, 2.1, -0.2);
+stripe.scale.set(0.88, 1, 1);
+ship.add(stripe);
+
+// Deck planks & raised stern castle with lit mullioned windows
+const mainDeck = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.25, 9.6), trimWoodMat);
+mainDeck.position.set(0, 2.38, -0.2);
+mainDeck.receiveShadow = true;
+ship.add(mainDeck);
+
+const sternCastle = new THREE.Mesh(new THREE.BoxGeometry(3.45, 1.55, 3.2), hullWoodMat);
+sternCastle.position.set(0, 3.25, -3.9);
+sternCastle.castShadow = sternCastle.receiveShadow = true;
+ship.add(sternCastle);
+
+const sternRoof = new THREE.Mesh(new THREE.BoxGeometry(3.65, 0.18, 3.4), darkTimberMat);
+sternRoof.position.set(0, 4.08, -3.9);
+ship.add(sternRoof);
+
+// Glowing stern cabin windows + stern taffrail lantern
+for (const sx of [-0.95, 0, 0.95]) {
+  const sw = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.65, 0.14), windowMat);
+  sw.position.set(sx, 3.3, -5.52);
+  ship.add(sw);
+}
+const deckLantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), windowMat);
+deckLantern.position.set(0, 4.75, -5.45);
+ship.add(deckLantern);
+const shipLight = new THREE.PointLight('#ffdf9c', 12, 16, 1.6);
+shipLight.position.set(0, 4.9, -4.8);
+ship.add(shipLight);
+
+// Bowsprit jutting forward
+const bowsprit = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.16, 4.8, 8), darkTimberMat);
+bowsprit.position.set(0, 3.55, 7.2);
+bowsprit.rotation.x = 1.24;
+bowsprit.castShadow = true;
+ship.add(bowsprit);
+
+// Helper to build a billowing curved square sail
+function makeBillowSail(width, height, curveDepth) {
+  const geo = new THREE.PlaneGeometry(width, height, 12, 10);
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const u = p.getX(i) / (width * 0.5);
+    const v = p.getY(i) / (height * 0.5);
+    const belly = Math.cos(u * Math.PI * 0.45) * Math.cos(v * Math.PI * 0.42) * curveDepth;
+    p.setZ(i, belly);
+  }
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, sailMat);
+  m.castShadow = m.receiveShadow = true;
+  return m;
+}
+
+// Two masts with cross-yards, crow's nests, billowing sails & rigging lines
+const mastSpecs = [
+  { z: 1.5, h: 10.8, yBase: 2.3, yards: [[5.4, 5.8, 2.8], [4.1, 8.9, 2.2]] },
+  { z: -2.2, h: 12.2, yBase: 2.4, yards: [[6.0, 6.4, 3.1], [4.5, 9.8, 2.4]] },
+];
+const sails = [];
+for (const ms of mastSpecs) {
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.22, ms.h, 10), darkTimberMat);
+  mast.position.set(0, ms.yBase + ms.h * 0.5, ms.z);
+  mast.castShadow = true;
+  ship.add(mast);
+
+  const nest = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.42, 0.42, 10), darkTimberMat);
+  nest.position.set(0, ms.yBase + ms.h * 0.64, ms.z);
+  ship.add(nest);
+
+  for (const [yw, yy, sh] of ms.yards) {
+    const yard = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, yw, 8), darkTimberMat);
+    yard.rotation.z = Math.PI / 2;
+    yard.position.set(0, yy, ms.z + 0.14);
+    yard.castShadow = true;
+    ship.add(yard);
+
+    const sail = makeBillowSail(yw * 0.9, sh, 0.72);
+    sail.position.set(0, yy - sh * 0.48, ms.z + 0.22);
+    ship.add(sail);
+    sails.push(sail);
+  }
+}
+
+// Crisp rigging stays (high contrast thin lines that read well in 1-bit dither)
+const rigMat = new THREE.LineBasicMaterial({ color: '#c4bfb0' });
+const rigPoints = [
+  [0, 12.6, 1.5, 0, 4.1, 8.9],
+  [0, 14.1, -2.2, 0, 12.2, 1.5],
+  [0, 14.1, -2.2, 0, 4.1, -5.2],
+  [0, 9.6, 1.5, -1.7, 2.6, 1.1],
+  [0, 9.6, 1.5, 1.7, 2.6, 1.1],
+  [0, 10.8, -2.2, -1.7, 2.8, -2.5],
+  [0, 10.8, -2.2, 1.7, 2.8, -2.5],
+];
+for (const [x1, y1, z1, x2, y2, z2] of rigPoints) {
+  const g = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(x1, y1, z1),
+    new THREE.Vector3(x2, y2, z2),
+  ]);
+  ship.add(new THREE.Line(g, rigMat));
+}
+
+// --- DitherPass post-process ---
+const ditherPass = new DitherPass(renderer, scene, camera, { palette: 'obra-dinn' });
+ditherPass.setSize(innerWidth, innerHeight);
+
+let simTime = 0;
+let paused = false;
+let lastNow = performance.now();
+
+function updateScene(t) {
+  updateOcean(t);
+  // Lighthouse beam sweeps continuously across the waves
+  beaconPivot.rotation.y = t * 0.45 + 0.55;
+  // Ship rides the rolling waves with pitch and roll
+  const sy = waveHeight(ship.position.x, ship.position.z, t);
+  ship.position.y = sy - 0.15;
+  ship.rotation.z = Math.sin(t * 1.12 + 0.4) * 0.065;
+  ship.rotation.x = Math.cos(t * 0.85) * 0.04;
+  // Subtle wind breath in sails
+  for (let i = 0; i < sails.length; i++) {
+    sails[i].scale.z = 1.0 + Math.sin(t * 1.8 + i * 0.9) * 0.14;
+  }
+}
+
+function syncHud() {
+  palLabel.textContent = ditherPass.settings.enabled ? ditherPass.settings.palette : 'off (raw 3D)';
+}
+
+function renderFrame() {
+  controls.update();
+  updateScene(simTime);
+  syncHud();
+  ditherPass.render();
+}
+
+function cameraSpherical() {
+  const offset = camera.position.clone().sub(controls.target);
+  const sph = new THREE.Spherical().setFromVector3(offset);
+  return {
+    azimuth: Number((sph.theta * 180 / Math.PI).toFixed(1)),
+    polar: Number((sph.phi * 180 / Math.PI).toFixed(1)),
+    distance: Number(sph.radius.toFixed(2)),
+  };
+}
+
+function setCameraSpherical({ azimuth, polar, distance }) {
+  const offset = camera.position.clone().sub(controls.target);
+  const sph = new THREE.Spherical().setFromVector3(offset);
+  if (typeof azimuth === 'number') sph.theta = azimuth * Math.PI / 180;
+  if (typeof polar === 'number') sph.phi = Math.max(0.15, Math.min(1.48, polar * Math.PI / 180));
+  if (typeof distance === 'number') sph.radius = Math.max(8, Math.min(68, distance));
+  camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(sph));
+  controls.update();
+}
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  ditherPass.setSize(innerWidth, innerHeight);
+  renderFrame();
+});
+
+addEventListener('keydown', (e) => {
+  if (e.code === 'KeyP') {
+    ditherPass.settings.enabled = !ditherPass.settings.enabled;
+    renderFrame();
+  } else if (e.code === 'KeyM') {
+    ditherPass.settings.enabled = true;
+    ditherPass.cyclePalette();
+    renderFrame();
+  } else if (e.code === 'Space') {
+    e.preventDefault();
+    paused = !paused;
+    renderFrame();
+  }
+});
+
+window.__game = {
+  describe() {
+    return {
+      name: 'dither-1bit-moonlit-lighthouse',
+      controls: 'OrbitControls mouse drag/wheel, KeyM cycles palettes (obra-dinn, mac-1bit, gameboy, amber-crt, color-4), KeyP toggles pass, Space pauses',
+      units: 'metres',
+      intentional: 'Ordered Bayer 1-bit monochrome and retro palette dithering over a high-contrast moonlit lighthouse and wooden sailing ship',
+    };
+  },
+  observe() {
+    const s = ditherPass.settings;
+    return {
+      t: Number(simTime.toFixed(3)),
+      paused,
+      camera: cameraSpherical(),
+      dither: {
+        enabled: s.enabled,
+        palette: s.palette,
+        mode: s.mode,
+        matrixSize: s.matrixSize,
+        pixelSize: s.pixelSize,
+        levels: s.levels,
+        contrast: s.contrast,
+        brightness: s.brightness,
+        edgeBoost: s.edgeBoost,
+        scanlines: s.scanlines,
+        invert: s.invert,
+      },
+    };
+  },
+  act(input = {}) {
+    const s = ditherPass.settings;
+    if (input.key === 'KeyP' || (input.action === 'toggle' && input.effect !== 'palette')) {
+      s.enabled = !s.enabled;
+    } else if (input.key === 'KeyM' || input.action === 'cyclePalette') {
+      s.enabled = true;
+      ditherPass.cyclePalette();
+    } else if (input.action === 'setPalette' && typeof input.palette === 'string') {
+      s.enabled = true;
+      ditherPass.setPalette(input.palette);
+    } else if (input.key === 'Space' || input.action === 'pause') {
+      paused = !paused;
+    } else if (input.action === 'reset') {
+      camera.position.copy(DEFAULT_CAM);
+      controls.target.copy(DEFAULT_TARGET);
+      controls.update();
+      s.enabled = true;
+      ditherPass.setPalette('obra-dinn');
+      simTime = 0;
+      paused = false;
+    }
+    renderFrame();
+    return this.observe();
+  },
+  setState(partial = {}) {
+    if (typeof partial.t === 'number') { simTime = partial.t; paused = partial.paused ?? true; }
+    else if (typeof partial.paused === 'boolean') { paused = partial.paused; }
+    if (partial.camera && typeof partial.camera === 'object') setCameraSpherical(partial.camera);
+    if (typeof partial.azimuth === 'number' || typeof partial.polar === 'number' || typeof partial.distance === 'number') {
+      setCameraSpherical(partial);
+    }
+    if (typeof partial.palette === 'string') {
+      ditherPass.setPalette(partial.palette);
+    }
+    if (partial.dither && typeof partial.dither === 'object') {
+      if (typeof partial.dither.palette === 'string') ditherPass.setPalette(partial.dither.palette);
+      Object.assign(ditherPass.settings, partial.dither);
+    }
+    renderFrame();
+    return this.observe();
+  },
+};
+
+updateScene(0);
+
+function tick(now) {
+  const dt = Math.min(0.1, Math.max(0, (now - lastNow) / 1000));
+  lastNow = now;
+  if (!paused) simTime += dt;
+  renderFrame();
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

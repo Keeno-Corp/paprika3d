@@ -1,11 +1,6 @@
 ---
 name: painterly
-description: >-
-  Gives a three.js game or scene a hand-painted look: a Kuwahara brush-stroke filter (flat strokes that follow the
-  edges) and a watercolour finish (paper tooth, wet edges, granulation, a hand wobble, thin low-contrast pigment), as
-  one small WebGL post pass with a template scene. Use when the request or its pictures say painterly, painted,
-  watercolour or watercolor, gouache, oil paint, impressionist, storybook or picture-book painting, or painted anime-style
-  backgrounds. Checked with paprika3d's open and look.
+description: "Hand-painted and watercolour post-pass for three.js: anisotropic Kuwahara brush strokes, paper tooth, wet edges and granulation. Use for painterly, watercolour, gouache, oil or storybook 3D."
 license: MIT
 compatibility: The pass and the template run in any browser with WebGL2 (three.js r187 from jsDelivr through an import map; the pass needs three >= 0.160 and a WebGLRenderer, not WebGPURenderer). No packages to install. With paprika3d, open, look, interact, observe and perf check the page.
 metadata:

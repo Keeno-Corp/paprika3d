@@ -1,8 +1,8 @@
 ---
-title: How to add a game over screen and a restart to a three.js game
+title: How to add a game over screen and restart in three.js
 phrase: how to add a game over screen
 description: How to add a game over screen and a restart button to a small three.js browser game: a state value for playing or over, lives that end the round, an HTML overlay with the score, one reset function that sets every value for the first round and every restart, the three restart mistakes (a second loop, listeners added again, a value left behind), and checks of the last hit and the restart with paprika3d's interact and look.
-meta: How to add a game over screen and a restart to a three.js game: a state value, lives, an HTML overlay, and one reset function for every value.
+meta: Add a game over screen and restart button to a three.js game: a playing/over state, lives, an HTML overlay with the score, and one reset function. With code.
 intent: add-a-game-over-screen
 queries:
   - "how to add game over screen"
@@ -15,7 +15,7 @@ date: 2026-10-30
 review: weekly
 reviewed: 2026-11-09
 ---
-# How to add a game over screen and a restart to a three.js game
+# How to add a game over screen and restart in three.js
 
 A game over screen takes four pieces, and none of them is 3D:
 

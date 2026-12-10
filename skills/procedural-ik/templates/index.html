@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Procedural IK Creature</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #c5d6df; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #hud {
+    position: fixed; left: 14px; bottom: 12px;
+    font: 12px/1.45 Menlo, Consolas, monospace;
+    color: #f4f7f8; background: rgba(15, 25, 31, 0.62);
+    padding: 7px 11px; border-radius: 6px;
+    pointer-events: none; backdrop-filter: blur(4px);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+  }
+</style>
+</head>
+<body>
+<div id="hud">Loading procedural IK...</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+<script type="module">
+// Procedural zero-rig IK creature walking across sunlit rocky terrain.
+// Based on majidmanzarpour/threejs-procedural-spider (MIT).
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { ProceduralCreature, SurfaceWorld } from './ik-creature.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+{
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.45;
+  pmrem.dispose();
+}
+const camera = new THREE.PerspectiveCamera(44, innerWidth / innerHeight, 0.2, 260);
+
+// Deterministic PRNG for procedural rock textures and boulder scatter
+let rngState = 1337;
+const rand = () => (rngState = (rngState * 16807) % 2147483647) / 2147483647;
+
+function makeCanvasTex(w, h, draw, srgb = true) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+// Sunlit alpine sky backdrop
+scene.background = makeCanvasTex(32, 256, (g, w, h) => {
+  const gr = g.createLinearGradient(0, 0, 0, h);
+  gr.addColorStop(0.0, '#4a7fb5');
+  gr.addColorStop(0.48, '#8ebad6');
+  gr.addColorStop(0.78, '#d9e3db');
+  gr.addColorStop(1.0, '#eedcc0');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, w, h);
+});
+scene.fog = new THREE.Fog('#cfdcd6', 36, 125);
+
+// Warm afternoon key light + cool sky fill + subtle rim
+const hemi = new THREE.HemisphereLight('#b9daf4', '#5c5342', 0.9);
+scene.add(hemi);
+
+const sun = new THREE.DirectionalLight('#fff2d4', 2.45);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -16;
+sun.shadow.camera.right = 16;
+sun.shadow.camera.top = 16;
+sun.shadow.camera.bottom = -16;
+sun.shadow.camera.near = 2;
+sun.shadow.camera.far = 75;
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.02;
+scene.add(sun);
+scene.add(sun.target);
+
+// Analytic bumpy rocky highland heightfield
+function terrainHeight(x, z) {
+  const swell = 1.25 * Math.sin(x * 0.11 + 0.4) * Math.cos(z * 0.10 - 0.2);
+  const ridge = 0.85 * Math.sin(x * 0.23 - z * 0.17) + 0.42 * Math.cos(x * 0.37 + z * 0.31);
+  const bumps = 0.22 * Math.sin(x * 0.85 + 1.1) * Math.sin(z * 0.78 + 0.5);
+  const mound = 1.35 * Math.exp(-((x - 5.5) ** 2 + (z - 3.5) ** 2) / 36)
+              + 1.15 * Math.exp(-((x + 7.0) ** 2 + (z + 4.5) ** 2) / 42);
+  const rim = Math.max(0, (Math.hypot(x, z) - 24) * 0.18);
+  return swell + ridge * 0.65 + bumps + mound + rim;
+}
+
+const surface = new SurfaceWorld({ heightAt: terrainHeight, bounds: 42 });
+
+// Procedural rocky ground texture
+const rockAlbedo = makeCanvasTex(512, 512, (g, w, h) => {
+  g.fillStyle = '#c9c1b2';
+  g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 650; i++) {
+    const x = rand() * w;
+    const y = rand() * h;
+    const r = 6 + rand() * 34;
+    const v = 165 + Math.floor(rand() * 62);
+    g.fillStyle = `rgba(${v},${v - 6},${v - 16},0.22)`;
+    for (const ox of [-w, 0, w]) {
+      for (const oy of [-h, 0, h]) {
+        g.beginPath();
+        g.arc(x + ox, y + oy, r, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  }
+  for (let i = 0; i < 1600; i++) {
+    const x = rand() * w;
+    const y = rand() * h;
+    const s = 1 + rand() * 4;
+    const v = 120 + Math.floor(rand() * 95);
+    g.fillStyle = `rgba(${v},${v - 5},${v - 12},0.3)`;
+    g.fillRect(x, y, s, s);
+  }
+});
+rockAlbedo.repeat.set(9, 9);
+
+// Build vertex-colored sunlit rocky terrain mesh
+const FIELD = 96;
+const groundGeo = new THREE.PlaneGeometry(FIELD, FIELD, 128, 128);
+groundGeo.rotateX(-Math.PI / 2);
+const gPos = groundGeo.attributes.position;
+const gCol = new Float32Array(gPos.count * 3);
+const cSand = new THREE.Color('#b69e7c');
+const cSlate = new THREE.Color('#747775');
+const cMoss = new THREE.Color('#667e4c');
+const cHigh = new THREE.Color('#c8baa0');
+const tmpCol = new THREE.Color();
+
+for (let i = 0; i < gPos.count; i++) {
+  const x = gPos.getX(i);
+  const z = gPos.getZ(i);
+  const y = terrainHeight(x, z);
+  gPos.setY(i, y);
+  const n = surface.normalAt(x, z);
+  const slope = 1 - n.y;
+  const mossPatch = Math.max(0, Math.sin(x * 0.21 + 1.2) * Math.cos(z * 0.19 - 0.8));
+  tmpCol.copy(cSand).lerp(cHigh, Math.min(1, Math.max(0, (y + 1.0) * 0.25)));
+  tmpCol.lerp(cSlate, Math.min(1, slope * 2.8));
+  tmpCol.lerp(cMoss, mossPatch * Math.max(0, 1 - slope * 3.5) * 0.65);
+  gCol[i * 3] = tmpCol.r;
+  gCol[i * 3 + 1] = tmpCol.g;
+  gCol[i * 3 + 2] = tmpCol.b;
+}
+groundGeo.setAttribute('color', new THREE.BufferAttribute(gCol, 3));
+groundGeo.computeVertexNormals();
+
+const ground = new THREE.Mesh(
+  groundGeo,
+  new THREE.MeshStandardMaterial({ vertexColors: true, map: rockAlbedo, roughness: 0.9, metalness: 0.04 })
+);
+ground.name = 'rocky_terrain';
+ground.receiveShadow = true;
+scene.add(ground);
+
+// Sculpted boulders scattered across the terrain (matched with analytic colliders for real IK stepping)
+const boulderGroup = new THREE.Group();
+boulderGroup.name = 'terrain_boulders';
+const boulderMat = new THREE.MeshStandardMaterial({ color: '#7d7a72', map: rockAlbedo, roughness: 0.88, metalness: 0.06 });
+
+function makeBoulder(x, z, r) {
+  const geo = new THREE.IcosahedronGeometry(r, 2);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const vz = pos.getZ(i);
+    const k = 1 + 0.14 * Math.sin(vx * 2.7 + x) * Math.cos(vy * 3.1 + z) + 0.09 * Math.sin(vz * 4.3);
+    pos.setXYZ(i, vx * k, vy * k * 0.78, vz * k);
+  }
+  geo.computeVertexNormals();
+  const y = terrainHeight(x, z) + r * 0.22;
+  const m = new THREE.Mesh(geo, boulderMat);
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  boulderGroup.add(m);
+  surface.addSphere(new THREE.Vector3(x, y, z), r * 0.88);
+}
+
+const boulderSpots = [
+  [3.6, 2.8, 0.95], [-3.8, 3.2, 1.15], [5.8, -3.4, 1.35], [-5.4, -4.1, 1.05],
+  [1.6, -5.8, 0.85], [-1.8, 6.4, 1.25], [8.5, 1.4, 1.45], [-8.8, 0.8, 1.3],
+  [7.2, 6.8, 1.55], [-6.8, -8.2, 1.4], [0.5, 9.2, 1.1], [-9.4, 6.2, 1.6],
+  [11.2, -5.6, 1.75], [-11.5, -3.2, 1.5], [4.2, -9.8, 1.2], [-2.5, -1.8, 0.65],
+  [2.1, 0.6, 0.55],
+];
+for (const [bx, bz, br] of boulderSpots) makeBoulder(bx, bz, br);
+scene.add(boulderGroup);
+
+// Footstep dust puffs (lightweight pool)
+const dustPuffs = [];
+const puffGeo = new THREE.SphereGeometry(0.16, 7, 6);
+const puffMat = new THREE.MeshStandardMaterial({ color: '#d4c8b2', roughness: 1.0, transparent: true, opacity: 0.45 });
+const dustGroup = new THREE.Group();
+dustGroup.name = 'footstep_dust';
+scene.add(dustGroup);
+
+function spawnDust(point) {
+  let slot = dustPuffs.find((p) => p.life <= 0);
+  if (!slot && dustPuffs.length < 18) {
+    const mesh = new THREE.Mesh(puffGeo, puffMat.clone());
+    dustGroup.add(mesh);
+    slot = { mesh, life: 0, vel: new THREE.Vector3() };
+    dustPuffs.push(slot);
+  }
+  if (!slot) return;
+  slot.life = 1.0;
+  slot.mesh.visible = true;
+  slot.mesh.position.copy(point).add(new THREE.Vector3(0, 0.08, 0));
+  slot.mesh.scale.setScalar(0.5);
+  slot.vel.set((rand() - 0.5) * 0.4, 0.55 + rand() * 0.35, (rand() - 0.5) * 0.4);
+}
+
+function updateDust(dt) {
+  for (const p of dustPuffs) {
+    if (p.life <= 0) continue;
+    p.life -= dt * 1.9;
+    if (p.life <= 0) {
+      p.mesh.visible = false;
+      continue;
+    }
+    p.mesh.position.addScaledVector(p.vel, dt);
+    const sc = 0.5 + (1 - p.life) * 1.45;
+    p.mesh.scale.setScalar(sc);
+    p.mesh.material.opacity = p.life * 0.38;
+  }
+}
+
+// Create the procedural IK creature
+const creature = new ProceduralCreature(scene, surface, {
+  mode: 'spider',
+  startPos: new THREE.Vector3(0, 0, 0),
+  onFootStep: (pt) => spawnDust(pt),
+});
+
+// Camera + OrbitControls following the creature smoothly
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.minDistance = 4.5;
+controls.maxDistance = 30;
+controls.maxPolarAngle = 1.46;
+
+const followTarget = new THREE.Vector3().copy(creature.bodyOrigin);
+controls.target.copy(followTarget);
+camera.position.copy(followTarget).add(new THREE.Vector3(7.6, 5.2, 8.2));
+controls.update();
+
+// Input state (strictly event.code)
+const keys = new Set();
+let autopilot = true;
+let paused = false;
+let patrolTime = 0;
+let gaitSpeedScale = 1.0;
+let lastNow = performance.now();
+
+const hud = document.getElementById('hud');
+
+function readMoveInput() {
+  let ix = 0;
+  let iy = 0;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) iy += 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) iy -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) ix += 1;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
+
+  if (ix !== 0 || iy !== 0) {
+    const camDir = new THREE.Vector3();
+    camera.getWorldDirection(camDir);
+    const camYaw = Math.atan2(-camDir.x, -camDir.z);
+    return { ix, iy, camYaw, sprint: keys.has('ShiftLeft') || keys.has('ShiftRight') };
+  }
+
+  if (autopilot) {
+    // Scenic figure-8 patrol over bumpy rocky terrain and boulders
+    const targetX = Math.sin(patrolTime * 0.24) * 9.5;
+    const targetZ = Math.sin(patrolTime * 0.48) * 6.2;
+    const dx = targetX - creature.pos.x;
+    const dz = targetZ - creature.pos.z;
+    const len = Math.hypot(dx, dz);
+    if (len > 0.35) {
+      return { ix: dx / len, iy: -dz / len, camYaw: 0, sprint: false };
+    }
+  }
+  return { ix: 0, iy: 0, camYaw: 0, sprint: false };
+}
+
+function updateSunAndCamera() {
+  const prevTarget = followTarget.clone();
+  followTarget.lerp(creature.bodyOrigin, 0.14);
+  const delta = followTarget.clone().sub(prevTarget);
+  camera.position.add(delta);
+  controls.target.copy(followTarget);
+  controls.update();
+
+  sun.position.set(creature.pos.x + 14, creature.pos.y + 22, creature.pos.z + 11);
+  sun.target.position.copy(creature.pos);
+  sun.target.updateMatrixWorld();
+}
+
+function updateHud() {
+  const c = creature.getLegContacts();
+  hud.textContent =
+    `Mode: ${creature.mode} [M] | Autopilot: ${autopilot ? 'on' : 'off'} [P] | ` +
+    `Legs planted: ${c.planted}/${c.total} | WASD steer | Space ${paused ? 'paused' : 'live'} | Drag orbit`;
+}
+
+function stepSimulation(dt) {
+  if (!paused && dt > 0) {
+    const scaledDt = dt * gaitSpeedScale;
+    patrolTime += scaledDt;
+    const inp = readMoveInput();
+    creature.update(scaledDt, inp);
+    updateDust(scaledDt);
+  }
+  updateSunAndCamera();
+  renderer.render(scene, camera);
+  updateHud();
+}
+
+// Pre-warm a few frames so the creature starts mid-stride on load
+for (let i = 0; i < 45; i++) {
+  patrolTime += 1 / 60;
+  creature.update(1 / 60, readMoveInput());
+}
+followTarget.copy(creature.bodyOrigin);
+controls.target.copy(followTarget);
+camera.position.copy(followTarget).add(new THREE.Vector3(7.6, 5.2, 8.2));
+controls.update();
+updateSunAndCamera();
+updateHud();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.render(scene, camera);
+});
+
+addEventListener('keydown', (e) => {
+  keys.add(e.code);
+  if (e.code === 'KeyW' || e.code === 'KeyA' || e.code === 'KeyS' || e.code === 'KeyD'
+      || e.code === 'ArrowUp' || e.code === 'ArrowDown' || e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+    autopilot = false;
+  } else if (e.code === 'KeyM') {
+    creature.setMode(creature.mode === 'spider' ? 'walker' : 'spider');
+    stepSimulation(0);
+  } else if (e.code === 'KeyP') {
+    autopilot = !autopilot;
+    stepSimulation(0);
+  } else if (e.code === 'Space') {
+    e.preventDefault();
+    paused = !paused;
+    stepSimulation(0);
+  } else if (e.code === 'KeyR') {
+    creature.reset(new THREE.Vector3(0, 0, 0));
+    patrolTime = 0;
+    followTarget.copy(creature.bodyOrigin);
+    controls.target.copy(followTarget);
+    camera.position.copy(followTarget).add(new THREE.Vector3(7.6, 5.2, 8.2));
+    controls.update();
+    stepSimulation(0);
+  }
+});
+
+addEventListener('keyup', (e) => {
+  keys.delete(e.code);
+});
+
+function cameraSpherical() {
+  const offset = camera.position.clone().sub(controls.target);
+  const sph = new THREE.Spherical().setFromVector3(offset);
+  return {
+    azimuth: Number(((sph.theta * 180) / Math.PI).toFixed(1)),
+    polar: Number(((sph.phi * 180) / Math.PI).toFixed(1)),
+    distance: Number(sph.radius.toFixed(2)),
+  };
+}
+
+function setCameraSpherical({ azimuth, polar, distance }) {
+  const offset = camera.position.clone().sub(controls.target);
+  const sph = new THREE.Spherical().setFromVector3(offset);
+  if (typeof azimuth === 'number') sph.theta = (azimuth * Math.PI) / 180;
+  if (typeof polar === 'number') sph.phi = Math.max(0.18, Math.min(1.46, (polar * Math.PI) / 180));
+  if (typeof distance === 'number') sph.radius = Math.max(4.5, Math.min(30, distance));
+  camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(sph));
+  controls.update();
+}
+
+window.__game = {
+  describe() {
+    return {
+      name: 'procedural-ik-creature',
+      controls: 'WASD steer, KeyM switch 8-leg spider / 4-leg walker, KeyP toggle autopilot, Space pause, KeyR reset, OrbitControls drag/zoom',
+      units: 'metres',
+      intentional: 'Zero-rig analytic/decomposed 2-bone+tarsus IK creature walking across sunlit rocky terrain with real foot targets, spring suspension, and articulated waist flex',
+    };
+  },
+  observe() {
+    const c = creature.getLegContacts();
+    return {
+      mode: creature.mode,
+      pos: [
+        Number(creature.pos.x.toFixed(3)),
+        Number(creature.pos.y.toFixed(3)),
+        Number(creature.pos.z.toFixed(3)),
+      ],
+      autopilot,
+      paused,
+      gaitSpeed: Number((creature.curSpeed).toFixed(2)),
+      legContacts: c,
+      camera: cameraSpherical(),
+    };
+  },
+  act(input = {}) {
+    if (input.key) {
+      const down = input.down !== false;
+      if (down) {
+        if (input.key === 'KeyM') {
+          creature.setMode(creature.mode === 'spider' ? 'walker' : 'spider');
+        } else if (input.key === 'KeyP') {
+          autopilot = !autopilot;
+        } else if (input.key === 'Space') {
+          paused = !paused;
+        } else if (input.key === 'KeyR') {
+          creature.reset(new THREE.Vector3(0, 0, 0));
+          patrolTime = 0;
+        } else {
+          keys.add(input.key);
+          if (['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(input.key)) autopilot = false;
+        }
+      } else {
+        keys.delete(input.key);
+      }
+    } else if (input.action === 'setMode' && input.mode) {
+      creature.setMode(input.mode);
+    } else if (input.action === 'toggleAutopilot') {
+      autopilot = !autopilot;
+    } else if (input.action === 'pause') {
+      paused = !paused;
+    } else if (input.action === 'reset') {
+      creature.reset(new THREE.Vector3(0, 0, 0));
+      patrolTime = 0;
+      autopilot = true;
+      paused = false;
+      keys.clear();
+    }
+    stepSimulation(0);
+    return this.observe();
+  },
+  setState(partial = {}) {
+    if (typeof partial.mode === 'string') creature.setMode(partial.mode);
+    if (Array.isArray(partial.pos) && partial.pos.length === 3) {
+      creature.reset(new THREE.Vector3(partial.pos[0], partial.pos[1], partial.pos[2]));
+      followTarget.copy(creature.bodyOrigin);
+      controls.target.copy(followTarget);
+    }
+    if (typeof partial.autopilot === 'boolean') autopilot = partial.autopilot;
+    if (typeof partial.paused === 'boolean') paused = partial.paused;
+    if (typeof partial.gaitSpeed === 'number') gaitSpeedScale = Math.max(0.1, Math.min(3.0, partial.gaitSpeed));
+    if (partial.camera && typeof partial.camera === 'object') setCameraSpherical(partial.camera);
+    if (typeof partial.azimuth === 'number' || typeof partial.polar === 'number' || typeof partial.distance === 'number') {
+      setCameraSpherical(partial);
+    }
+    stepSimulation(0);
+    return this.observe();
+  },
+};
+
+function tick(now) {
+  const dt = Math.min(0.1, Math.max(0, (now - lastNow) / 1000));
+  lastNow = now;
+  stepSimulation(dt);
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

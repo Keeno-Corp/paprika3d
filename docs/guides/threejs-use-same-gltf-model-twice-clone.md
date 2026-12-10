@@ -1,8 +1,8 @@
 ---
-title: Use the same glTF model twice in three.js, with clone() or SkeletonUtils.clone, and find the copy that is missing
+title: Use the same glTF model twice in three.js: clone vs SkeletonUtils
 phrase: use the same gltf model twice
 description: A glTF model loaded once and added to a three.js scene twice draws once, and a skinned model copied with clone() draws where the first copy stands. Why both happen, the fix for each (Object3D.clone, SkeletonUtils.clone, drei's Clone), and how a coding agent with the paprika3d plugin sees the missing copy in look's on-screen list and finds whose bones each skin follows with one eval.
-meta: Use the same glTF model twice in three.js: why a second add moves the model, why clone() breaks a skinned mesh, and SkeletonUtils.clone.
+meta: "Use the same glTF model twice in three.js or R3F: why adding it again moves it, why clone() breaks a skinned mesh, and when you need SkeletonUtils.clone."
 intent: use-same-gltf-twice-clone-model
 queries:
   - "Use the same GLTF model twice in react-three-fiber/drei/Three.js"
@@ -15,7 +15,7 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# Use the same glTF model twice in three.js, with clone() or SkeletonUtils.clone, and find the copy that is missing
+# Use the same glTF model twice in three.js: clone vs SkeletonUtils
 
 ## One object, one parent
 

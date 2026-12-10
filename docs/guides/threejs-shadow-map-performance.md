@@ -1,8 +1,8 @@
 ---
-title: Why do three.js shadows drop my fps? Shadow map performance explained
+title: Why do three.js shadows drop my fps? Shadow map cost and fixes
 phrase: why do three.js shadows drop my fps
 description: What three.js shadows cost per frame (a depth pass per casting light, six for a point light, and the map's pixels), and how a coding agent counts the shadow draw calls with the paprika3d plugin's open and perf, prices each change (maps drawn once, lamps without shadows, a smaller map) on a fresh page with perf variants, and checks with look that a static scene's picture did not change.
-meta: Why do three.js shadows drop my fps? Each casting light redraws the scene (a point light six times) every frame; draw static shadow maps once.
+meta: "Why do three.js shadows drop my fps? Each casting light redraws the scene every frame (a point light 6x). Fixes: autoUpdate off, smaller maps, fewer lights."
 intent: shadow-map-cost
 queries:
   - "How to render shadow map one time"
@@ -17,7 +17,7 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# Why do three.js shadows drop my fps? Shadow map performance explained
+# Why do three.js shadows drop my fps? Shadow map cost and fixes
 
 Short answer: every light with `castShadow` draws the shadow-casting objects again into its own depth map, every frame. A directional or spot light adds one pass, a point light adds six, and the GPU then fills and samples each `shadow.mapSize` map. For a scene that does not move, set `renderer.shadowMap.autoUpdate = false` and `renderer.shadowMap.needsUpdate = true` once, turn `castShadow` off on lamps that do not need it, and shrink the maps. A coding agent can count the extra draw calls and price each change on the real page with the paprika3d plugin's `perf`, then check with `look` that the picture did not change.
 

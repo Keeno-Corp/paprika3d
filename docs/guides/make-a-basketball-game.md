@@ -1,8 +1,8 @@
 ---
-title: How to make a basketball game in three.js: a throw, an arc and the rim
+title: How to make a basketball game in three.js: swipe, arc, rim
 phrase: how to make a basketball game
 description: How to make a basketball game for a first-time game maker: a swipe that throws, gravity that bends the throw into an arc, a rim and backboard the ball bounces off with the Rapier physics engine, and a basket rule that wants the ball to drop through the ring from above, in a small three.js shooting game with a 60 second clock; why a higher arc goes in more often, and how an AI agent with paprika3d throws the ball itself and reads where it went.
-meta: How to make a basketball game in three.js: swipe to throw, an arc under gravity, a rim the ball bounces off, and a basket rule that counts once.
+meta: Make a three.js basketball shooting game: swipe to throw, a gravity arc, a rim and backboard with Rapier physics, a basket that counts once, a 60 s clock.
 intent: make-a-basketball-game
 queries:
   - "how to make a basketball game"
@@ -15,7 +15,7 @@ date: 2026-11-01
 review: weekly
 reviewed: 2026-11-09
 ---
-# How to make a basketball game in three.js: a throw, an arc and the rim
+# How to make a basketball game in three.js: swipe, arc, rim
 
 A basketball game, in its smallest form, is a shooting game: you throw a ball at a hoop, gravity curves the throw into an arc, the ball either drops through the ring or bounces off the metal and the board behind it, and a clock counts down while you try for as many baskets as you can. That is the arcade hoop game, and it is a good first sports game, because every part of it is something you can see. A full five-a-side match adds players who run, pass and defend, which is a much larger game; start with the shot.
 

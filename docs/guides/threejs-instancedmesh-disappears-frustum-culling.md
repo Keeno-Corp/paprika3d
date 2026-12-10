@@ -1,8 +1,8 @@
 ---
-title: three.js InstancedMesh disappears when the camera moves? Check its bounding sphere
+title: three.js InstancedMesh disappears? Fix its bounding sphere
 phrase: three.js instancedmesh disappears
 description: Why a three.js InstancedMesh vanishes when the camera turns, or draws instances behind the camera, and how a coding agent finds the stale bounding sphere with the paprika3d plugin's look and eval, fixes it with computeBoundingSphere, and counts what splitting the mesh into chunks saves with perf.
-meta: three.js InstancedMesh disappears when the camera turns: one bounding sphere culls every instance. Find a stale one and recompute it.
+meta: "three.js InstancedMesh disappears when the camera moves: one bounding sphere culls all instances. Recompute it with computeBoundingSphere() after moving them."
 intent: instancedmesh-disappears-frustum-culling
 queries:
   - "How to do frustum culling with instancedMesh?"
@@ -15,7 +15,7 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# three.js InstancedMesh disappears when the camera moves? Check its bounding sphere
+# three.js InstancedMesh disappears? Fix its bounding sphere
 
 ## One sphere for every instance
 

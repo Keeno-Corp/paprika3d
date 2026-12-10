@@ -1,14 +1,6 @@
 ---
 name: inkworks
-description: >-
-  Builds interactive 3D "how it works" explainer pages for any machine or mechanism (engines, pumps, locks, gearboxes,
-  turbines, printers, hearts) in the Inkworks look, a white engineering drawing with ink-outlined three.js parts,
-  numbered balloon labels and a cycle you can slow down, step, scrub and orbit. Two layouts, a full drafting sheet with
-  instruments and a cycle chart, or a clean figure card with the model alone. You write one mechanism file of geometry,
-  kinematics and words, the kit does the rest. The ink-line look also suits a hand-drawn or blueprint-style game. Use
-  for "3D explainer of how X works", "interactive simulation of an engine", "animated cutaway", "inkworks", "drafting
-  sheet", "blueprint style 3D page", "ink line", "hand-drawn 3D", "explain this mechanism in 3D", or a GIF of one.
-  Checked with paprika3d's open and look.
+description: "Ink engineering-sketch and blueprint 3D pages in three.js: crisp ink outlines on grid paper, cutaway housings, numbered balloon labels. Use for technical drafting, blueprints or how-it-works 3D."
 license: MIT
 compatibility: The kit runs in any modern browser with no build step (three.js r169 and Google Fonts from a CDN). scripts/new_project.py needs Python 3, standard library only. With paprika3d, open, look, interact, observe, eval and perf check the page.
 metadata:

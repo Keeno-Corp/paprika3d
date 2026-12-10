@@ -1,8 +1,8 @@
 ---
-title: three.js Error creating WebGL context: why WebGLRenderer got no WebGL 2 context
+title: THREE.WebGLRenderer: Error creating WebGL context (three.js fix)
 phrase: error creating webgl context
 description: What three.js means by "THREE.WebGLRenderer: Error creating WebGL context.", the lines of WebGLRenderer.js that throw it, the reasons a browser refuses a WebGL 2 context, and how a coding agent reads the failure from the paprika3d plugin's open reply.
-meta: How to fix three.js "THREE.WebGLRenderer: Error creating WebGL context": what triggers it, the line that prints it, and the fix in code.
+meta: "three.js \"Error creating WebGL context\": a 2D context already on the canvas, WebGL 2 off or blocklisted, no WebGL 2 on the device, or jsdom. The fix for each."
 intent: error-creating-webgl-context
 message: THREE.WebGLRenderer: Error creating WebGL context.
 queries:

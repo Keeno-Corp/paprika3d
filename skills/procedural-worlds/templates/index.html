@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Procedural Worlds: Dungeon &amp; WFC Village</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0c1018; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #hud {
+    position: fixed; left: 14px; bottom: 12px;
+    font: 12px/1.45 ui-monospace, Menlo, monospace;
+    color: #f3efe4; background: rgba(14, 18, 24, 0.7);
+    padding: 8px 12px; border-radius: 6px; pointer-events: none;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  }
+</style>
+</head>
+<body>
+<div id="hud">Drag to orbit, scroll to zoom. M switch dungeon/wfc-village, R reseed, T theme, Space pause.</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+<script type="module">
+// Dual-mode procedural world showcase combining:
+// 1. Delaunay/MST semantic dungeon generation (threejs-procedural-dungeon, MIT)
+// 2. 2D/3D Wave Function Collapse village tile solver (three-wfc + ndwfc, MIT)
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import {
+  DUNGEON_THEMES,
+  DUNGEON_THEME_NAMES,
+  generateDungeon,
+  buildDungeonMesh,
+} from './dungeon.js';
+import {
+  WFC_THEMES,
+  WFC_THEME_NAMES,
+  buildWfcVillage,
+} from './wfc.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.4, 420);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.minDistance = 8;
+controls.maxDistance = 160;
+controls.maxPolarAngle = 1.46;
+
+const hemiLight = new THREE.HemisphereLight(0xd8eeff, 0x3b4832, 0.85);
+scene.add(hemiLight);
+
+const mainLight = new THREE.DirectionalLight(0xfff0d2, 2.2);
+mainLight.position.set(32, 46, 26);
+mainLight.castShadow = true;
+mainLight.shadow.mapSize.set(2048, 2048);
+mainLight.shadow.camera.near = 8;
+mainLight.shadow.camera.far = 160;
+const sBound = 46;
+mainLight.shadow.camera.left = -sBound;
+mainLight.shadow.camera.right = sBound;
+mainLight.shadow.camera.top = sBound;
+mainLight.shadow.camera.bottom = -sBound;
+mainLight.shadow.bias = -0.0005;
+mainLight.shadow.normalBias = 0.035;
+scene.add(mainLight);
+
+const rimLight = new THREE.DirectionalLight(0xa0c4eb, 0.38);
+rimLight.position.set(-28, 20, -24);
+scene.add(rimLight);
+
+function makeSkyGradient(top, mid, low) {
+  const c = document.createElement('canvas');
+  c.width = 16;
+  c.height = 256;
+  const g = c.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0.0, top);
+  grad.addColorStop(0.55, mid);
+  grad.addColorStop(1.0, low);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 16, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const worldRoot = new THREE.Group();
+worldRoot.name = 'ProceduralWorld';
+scene.add(worldRoot);
+
+const state = {
+  mode: 'wfc-village', // 'wfc-village' | 'dungeon'
+  seed: 4201,
+  themeIndex: 0,
+  dungeonTheme: DUNGEON_THEME_NAMES[0],
+  wfcTheme: WFC_THEME_NAMES[0],
+  roomCount: 14,
+  gridSize: 9,
+  paused: false,
+  t: 0,
+};
+
+let activeWorld = null;
+const hud = document.getElementById('hud');
+
+function activeThemeName() {
+  return state.mode === 'dungeon' ? state.dungeonTheme : state.wfcTheme;
+}
+
+function updateHud() {
+  if (!activeWorld) return;
+  const st = activeWorld.stats;
+  if (state.mode === 'dungeon') {
+    hud.textContent = `Mode: Dungeon (${DUNGEON_THEMES[state.dungeonTheme].label}) | Seed ${state.seed} | ${st.rooms} rooms, ${st.torches} torches | M mode, R reseed, T theme, Space pause`;
+  } else {
+    hud.textContent = `Mode: WFC Village (${WFC_THEMES[state.wfcTheme].label}) | Seed ${state.seed} | ${st.gridSize}x${st.gridSize} (${st.tiles} tiles, ${st.solveMs} ms) | M mode, R reseed, T theme, Space pause`;
+  }
+}
+
+function frameCameraForMode() {
+  controls.target.set(0, 1.2, 0);
+  if (state.mode === 'dungeon') {
+    const span = activeWorld?.stats?.worldSpan ?? 52;
+    const dist = Math.max(36, span * 0.92);
+    camera.position.set(dist * 0.62, dist * 0.72, dist * 0.64);
+  } else {
+    const span = activeWorld?.stats?.worldSpan ?? 36;
+    const dist = Math.max(26, span * 0.88);
+    camera.position.set(dist * 0.66, dist * 0.56, dist * 0.68);
+  }
+  controls.update();
+}
+
+function rebuildWorld(refocus = false) {
+  while (worldRoot.children.length > 0) {
+    worldRoot.remove(worldRoot.children[0]);
+  }
+
+  if (state.mode === 'dungeon') {
+    const dungeon = generateDungeon({
+      seed: state.seed,
+      roomCount: state.roomCount,
+      theme: state.dungeonTheme,
+    });
+    activeWorld = buildDungeonMesh(dungeon, state.dungeonTheme);
+    const th = activeWorld.theme;
+    scene.background = new THREE.Color(th.bg);
+    scene.fog = new THREE.FogExp2(th.fog, 0.0085);
+    hemiLight.color.setHex(th.hemiSky);
+    hemiLight.groundColor.setHex(th.hemiGround);
+    hemiLight.intensity = 0.78;
+    mainLight.color.setHex(th.dirColor);
+    mainLight.intensity = th.dirIntensity;
+    mainLight.position.set(28, 48, 22);
+    rimLight.intensity = 0.25;
+  } else {
+    activeWorld = buildWfcVillage({
+      seed: state.seed,
+      gridSize: state.gridSize,
+      theme: state.wfcTheme,
+    });
+    const th = activeWorld.theme;
+    scene.background = makeSkyGradient(th.skyTop, th.skyMid, th.skyLow);
+    scene.fog = new THREE.Fog(th.fog, 55, 190);
+    hemiLight.color.setHex(th.hemiSky);
+    hemiLight.groundColor.setHex(th.hemiGround);
+    hemiLight.intensity = 0.88;
+    mainLight.color.setHex(th.sunColor);
+    mainLight.intensity = th.sunIntensity;
+    mainLight.position.set(32, 42, 26);
+    rimLight.intensity = 0.4;
+  }
+
+  worldRoot.add(activeWorld.group);
+  activeWorld.update(state.t);
+  if (refocus) frameCameraForMode();
+  updateHud();
+}
+
+rebuildWorld(true);
+
+function cameraSpherical() {
+  const offset = camera.position.clone().sub(controls.target);
+  const sph = new THREE.Spherical().setFromVector3(offset);
+  return {
+    azimuth: Number(sph.theta.toFixed(3)),
+    polar: Number(sph.phi.toFixed(3)),
+    distance: Number(sph.radius.toFixed(2)),
+  };
+}
+
+function setCameraSpherical(cam) {
+  const offset = camera.position.clone().sub(controls.target);
+  const sph = new THREE.Spherical().setFromVector3(offset);
+  if (typeof cam.azimuth === 'number') sph.theta = cam.azimuth;
+  if (typeof cam.polar === 'number') sph.phi = Math.max(0.18, Math.min(1.45, cam.polar));
+  if (typeof cam.distance === 'number') sph.radius = Math.max(8, Math.min(160, cam.distance));
+  camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(sph));
+  controls.update();
+}
+
+function toggleMode() {
+  state.mode = state.mode === 'dungeon' ? 'wfc-village' : 'dungeon';
+  rebuildWorld(true);
+}
+
+function reseed() {
+  state.seed = ((state.seed * 1664525 + 1013904223) >>> 0) % 90000 + 1000;
+  rebuildWorld(false);
+}
+
+function cycleTheme() {
+  state.themeIndex = (state.themeIndex + 1) % 4;
+  state.dungeonTheme = DUNGEON_THEME_NAMES[state.themeIndex % DUNGEON_THEME_NAMES.length];
+  state.wfcTheme = WFC_THEME_NAMES[state.themeIndex % WFC_THEME_NAMES.length];
+  rebuildWorld(false);
+}
+
+function renderFrame() {
+  if (activeWorld) activeWorld.update(state.t);
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyM') {
+    toggleMode();
+    renderFrame();
+  } else if (e.code === 'KeyR') {
+    reseed();
+    renderFrame();
+  } else if (e.code === 'KeyT') {
+    cycleTheme();
+    renderFrame();
+  } else if (e.code === 'Space') {
+    e.preventDefault();
+    state.paused = !state.paused;
+    renderFrame();
+  }
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderFrame();
+});
+
+window.__game = {
+  describe() {
+    return {
+      name: 'procedural-worlds-showcase',
+      controls: 'OrbitControls mouse drag/wheel, KeyM toggle dungeon/wfc-village, KeyR reseed, KeyT cycle theme, Space pause',
+      units: 'metres',
+      intentional: 'Switchable procedural 3D world generator showing a Wave Function Collapse cobblestone canal village and a Delaunay/MST semantic torchlit stone dungeon',
+    };
+  },
+  observe() {
+    const st = activeWorld?.stats ?? {};
+    return {
+      mode: state.mode,
+      seed: state.seed,
+      theme: activeThemeName(),
+      rooms: state.mode === 'dungeon' ? (st.rooms ?? 0) : 0,
+      tiles: state.mode === 'wfc-village' ? (st.tiles ?? 0) : 0,
+      triangles: st.triangles ?? 0,
+      paused: state.paused,
+      t: Number(state.t.toFixed(3)),
+      camera: cameraSpherical(),
+    };
+  },
+  act(input = {}) {
+    if (input.key === 'KeyM' || input.action === 'toggleMode') {
+      toggleMode();
+    } else if (input.key === 'KeyR' || input.action === 'reseed') {
+      reseed();
+    } else if (input.key === 'KeyT' || input.action === 'cycleTheme') {
+      cycleTheme();
+    } else if (input.key === 'Space' || input.action === 'pause') {
+      state.paused = !state.paused;
+    } else if (input.action === 'reset') {
+      state.mode = 'wfc-village';
+      state.seed = 4201;
+      state.themeIndex = 0;
+      state.dungeonTheme = DUNGEON_THEME_NAMES[0];
+      state.wfcTheme = WFC_THEME_NAMES[0];
+      state.paused = false;
+      state.t = 0;
+      rebuildWorld(true);
+    }
+    renderFrame();
+    return this.observe();
+  },
+  setState(partial = {}) {
+    let rebuild = false;
+    let refocus = false;
+    if (typeof partial.mode === 'string' && (partial.mode === 'dungeon' || partial.mode === 'wfc-village')) {
+      if (partial.mode !== state.mode) {
+        state.mode = partial.mode;
+        rebuild = true;
+        refocus = true;
+      }
+    }
+    if (typeof partial.seed === 'number' && partial.seed !== state.seed) {
+      state.seed = Math.floor(partial.seed);
+      rebuild = true;
+    }
+    if (typeof partial.theme === 'string') {
+      if (DUNGEON_THEMES[partial.theme]) {
+        state.dungeonTheme = partial.theme;
+        state.themeIndex = DUNGEON_THEME_NAMES.indexOf(partial.theme);
+        rebuild = true;
+      }
+      if (WFC_THEMES[partial.theme]) {
+        state.wfcTheme = partial.theme;
+        state.themeIndex = WFC_THEME_NAMES.indexOf(partial.theme);
+        rebuild = true;
+      }
+    }
+    if (typeof partial.roomCount === 'number') {
+      state.roomCount = Math.max(6, Math.min(28, Math.round(partial.roomCount)));
+      rebuild = true;
+    }
+    if (typeof partial.gridSize === 'number') {
+      state.gridSize = Math.max(5, Math.min(16, Math.round(partial.gridSize)));
+      rebuild = true;
+    }
+    if (typeof partial.t === 'number') {
+      state.t = partial.t;
+      state.paused = partial.paused ?? true;
+    } else if (typeof partial.paused === 'boolean') {
+      state.paused = partial.paused;
+    }
+    if (rebuild) rebuildWorld(refocus);
+    if (partial.camera && typeof partial.camera === 'object') setCameraSpherical(partial.camera);
+    if (typeof partial.azimuth === 'number' || typeof partial.polar === 'number' || typeof partial.distance === 'number') {
+      setCameraSpherical(partial);
+    }
+    renderFrame();
+    return this.observe();
+  },
+};
+
+let lastNow = performance.now();
+function tick(now) {
+  const dt = Math.min(0.1, Math.max(0, (now - lastNow) / 1000));
+  lastNow = now;
+  if (!state.paused) state.t += dt;
+  renderFrame();
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

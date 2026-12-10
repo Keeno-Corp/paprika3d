@@ -62918,6 +62918,7 @@ __export(exports_asset, {
   searchedBefore: () => searchedBefore,
   search: () => search,
   readSourcing: () => readSourcing,
+  proceduralSkillHint: () => proceduralSkillHint,
   pick: () => pick2,
   lookFilters: () => lookFilters,
   logSourcing: () => logSourcing,
@@ -62988,6 +62989,20 @@ function lookFilters(cwd) {
   let line2 = readFileSync16(file3, "utf8").match(/^## Assets[ \t]*\n([^\n]*)/m)?.[1] ?? "", style = line2.match(/\bstyle:\s*([a-z-]+)/i)?.[1]?.toLowerCase(), tris = Number(line2.match(/\bmaxTris:?\s*([\d,]+)/i)?.[1]?.replace(/,/g, ""));
   return { ...style && STYLES.includes(style) ? { style } : {}, ...tris > 0 ? { maxTris: tris } : {} };
 }
+function proceduralSkillHint(text) {
+  let rules = [
+    [/\b(tree|trees|oak|pine|willow|aspen|forest|grove|foliage|bush)\b/i, "ez-tree", "procedural multi-species trees with .glb export"],
+    [/\b(building|buildings|apartment|tenement|facade|skyline|city|brownstone)\b/i, "procedural-buildings", "modular instanced multi-story buildings"],
+    [/\b(dungeon|wfc|village|town|roguelike)\b/i, "procedural-worlds", "Delaunay/MST dungeons and WFC tile villages"],
+    [/\b(spider|walker|creature|mech|ik\b|legs?)\b/i, "procedural-ik", "zero-rig analytic IK legs and procedural walkers"],
+    [/\b(rock|rocks|boulder|cliff|basalt|stone\s*arch|cave|outcrop)\b/i, "procedural-rocks", "erosion rocks, cliffs and SDF arches with .glb export"],
+    [/\b(lantern|crate|bridge|barrel|chair|table|signpost|furniture|prop|props)\b/i, "prop-craft", "parametric hard-surface props with canvas PBR maps"]
+  ];
+  for (let [re2, skill, desc] of rules)
+    if (re2.test(text))
+      return `Procedural skill available: paprika3d://skills/${skill}/SKILL.md (${desc}).`;
+  return "";
+}
 async function search(q2, agent, cwd, chrome2) {
   let kind = q2.kind ?? "model", not = q2.not ?? [], key2 = `${kind}:${q2.query}:${q2.image ? createHash4("sha1").update(q2.image).digest("hex") : ""}`;
   if (!q2.query && !q2.image)
@@ -63013,8 +63028,10 @@ async function search(q2, agent, cwd, chrome2) {
     hits = (await api2(`/${kind === "texture" ? "textures" : "hdris"}/search?${qs({ q: q2.query, k: 5 + skip.length })}`, agent)).hits.map((m) => ({ kind, m }));
   hits = hits.filter((h) => !skip.includes(idOf(h))).slice(0, 5);
   let lookLine = fromLook.length ? `Filtered by LOOK.md's Assets line: ${fromLook.join(", ")} (a call's own style or maxTris replaces it).` : "";
-  if (!hits.length)
-    throw Error(`No ${kind} matches ${q2.query ? `"${q2.query}"` : "the image"}${skip.length ? " beyond the ones shown" : ""}. Try other words or fewer filters.${lookLine ? ` ${lookLine}` : ""}`);
+  if (!hits.length) {
+    let procHint = kind === "model" && q2.query ? proceduralSkillHint(q2.query) : "";
+    throw Error(`No ${kind} matches ${q2.query ? `"${q2.query}"` : "the image"}${skip.length ? " beyond the ones shown" : ""}. Try other words or fewer filters.${lookLine ? ` ${lookLine}` : ""}${procHint ? ` ${procHint}` : ""}`);
+  }
   for (let h of hits)
     seen.set(idOf(h), h);
   try {
@@ -63276,14 +63293,15 @@ function sourceHint(cwd, code, searched) {
     }), "";
   if (!MAKES.test(code) && !(ADDS.test(code) && !/\bload\(/.test(code)))
     return "";
-  let s = readSourcing(cwd);
+  let s = readSourcing(cwd), proc = proceduralSkillHint(`${searched ?? ""} ${code}`), procLine = proc ? `${proc}
+` : "";
   if (s.hinted || searchedBefore(cwd, s))
-    return "";
+    return procLine;
   let names = [...new Set([...code.matchAll(/\.name\s*=\s*["'`]([^"'`\n]{1,40})["'`]/g)].map((m) => m[1]))].slice(0, 4);
   return logSourcing(cwd, (x2) => {
     x2.hinted = (/* @__PURE__ */ new Date()).toISOString();
   }, s), `No asset search on record for ${names.length ? `"${names.join(", ")}"` : "this model"}: asset_search (${MODELS} free models, searched by a reference crop) usually looks better than a model built in code.
-`;
+${procLine}`;
 }
 async function modelRun(chrome2, cwd, code, searched) {
   let hint = sourceHint(cwd, code, searched);
@@ -63968,12 +63986,12 @@ async function installed(client) {
     return;
   mcpClient = client.slice(0, 64);
   try {
-    let f = join23(telemetryDir(), "pinged"), body = JSON.stringify({ ...base(), client: client.slice(0, 64) }), version = "0.4.6";
-    if (existsSync15(f) && readFileSync20(f, "utf8") === "0.4.6")
+    let f = join23(telemetryDir(), "pinged"), body = JSON.stringify({ ...base(), client: client.slice(0, 64) }), version = "0.4.7";
+    if (existsSync15(f) && readFileSync20(f, "utf8") === "0.4.7")
       return;
     let answer = await postStatus("/install", body);
     if (answer && answer < 500)
-      writeFileSync12(f, "0.4.6");
+      writeFileSync12(f, "0.4.7");
   } catch {}
 }
 async function usedToday() {
@@ -64007,7 +64025,7 @@ function stopEvent(asked) {
 `);
   } catch {}
 }
-var off, ON = !1, PUBLISHED = !0, FEEDBACK, ISSUES = "https://github.com/Keeno-Corp/paprika3d/issues/new", ISSUE_CMD = 'gh issue create -R Keeno-Corp/paprika3d -t "agent-report: <summary>" -b "<the report>"', URL3 = "https://paprika3d-telemetry.paprika3d.workers.dev", KEY = "9cf6093e07a2c1cc94161e84dbdb59268440ff04d06b7be9", telemetryDir = () => join23(harnessHome(), "telemetry"), run2, KINDS3, id = "", base = () => ({ v: 1, at: (/* @__PURE__ */ new Date()).toISOString(), install: install2(), run: run2, version: "0.4.6", os: platform(), node: process.versions.node.split(".")[0] }), scrub = (s) => (s.split(`
+var off, ON = !1, PUBLISHED = !0, FEEDBACK, ISSUES = "https://github.com/Keeno-Corp/paprika3d/issues/new", ISSUE_CMD = 'gh issue create -R Keeno-Corp/paprika3d -t "agent-report: <summary>" -b "<the report>"', URL3 = "https://paprika3d-telemetry.paprika3d.workers.dev", KEY = "9cf6093e07a2c1cc94161e84dbdb59268440ff04d06b7be9", telemetryDir = () => join23(harnessHome(), "telemetry"), run2, KINDS3, id = "", base = () => ({ v: 1, at: (/* @__PURE__ */ new Date()).toISOString(), install: install2(), run: run2, version: "0.4.7", os: platform(), node: process.versions.node.split(".")[0] }), scrub = (s) => (s.split(`
 `)[0] ?? "").replace(/[a-z]+:\/\/\S+/gi, "<url>").replace(/(?:[A-Za-z]:\\|~?\/)[^\s:'"`,)]+/g, "<path>").slice(0, 160), extra, last3 = null, postStatus = (path14, body) => !URL3 ? Promise.resolve(0) : fetch(URL3 + path14, { method: "POST", headers: { "content-type": "application/json", "x-paprika3d-key": KEY }, body, redirect: "manual", signal: AbortSignal.timeout(3000) }).then((r) => r.status, () => 0), host = () => {
   try {
     return new globalThis.URL(URL3).host;
@@ -65238,7 +65256,7 @@ async function mint(who) {
     client_version,
     model: who.model ?? null,
     os: platform2(),
-    plugin_version: "0.4.6"
+    plugin_version: "0.4.7"
   }, headers: invite ? { "x-paprika3d-invite": invite } : {} });
   if (!had)
     writePrivate(join26(configDir(), "install-id"), install3);
@@ -65306,7 +65324,7 @@ async function publish(cwd, who, opts = {}) {
   try {
     if (!key2)
       key2 = await mint(who), minted = !0;
-    let agent = { install: installId(), client: who.client === "unknown" ? null : who.client, model: who.model ?? null, plugin_version: "0.4.6" }, chosen = opts.slug ? { slug: opts.slug, kept: !0 } : slugFor(cwd, api3), slug3 = chosen.slug, s;
+    let agent = { install: installId(), client: who.client === "unknown" ? null : who.client, model: who.model ?? null, plugin_version: "0.4.7" }, chosen = opts.slug ? { slug: opts.slug, kept: !0 } : slugFor(cwd, api3), slug3 = chosen.slug, s;
     for (let tries = 0;!s; tries++)
       try {
         s = await call("/v1/publish", { json: { slug: slug3, files: manifest, agent }, secret: key2.secret });
@@ -66043,7 +66061,7 @@ function skillResource(uri) {
 async function handle(method, params) {
   switch (method) {
     case "initialize":
-      return client = [params?.clientInfo?.name, params?.clientInfo?.version].filter(Boolean).join("/") || client, installed(client), { protocolVersion: params?.protocolVersion ?? "2025-06-18", capabilities: { tools: COMPACT ? { listChanged: !0 } : {}, prompts: {}, resources: {} }, serverInfo: { name: "paprika3d", title: "paprika3d", version: "0.4.6" }, instructions: INSTRUCTIONS };
+      return client = [params?.clientInfo?.name, params?.clientInfo?.version].filter(Boolean).join("/") || client, installed(client), { protocolVersion: params?.protocolVersion ?? "2025-06-18", capabilities: { tools: COMPACT ? { listChanged: !0 } : {}, prompts: {}, resources: {} }, serverInfo: { name: "paprika3d", title: "paprika3d", version: "0.4.7" }, instructions: INSTRUCTIONS };
     case "ping":
       return {};
     case "tools/list":
@@ -67013,6 +67031,11 @@ var init_run = __esm(() => {
   throw Error("../bench/run.ts is not in the stable build");
 });
 
+var exports_run2 = {};
+var init_run2 = __esm(() => {
+  throw Error("../experiments/swarm/run.ts is not in the stable build");
+});
+
 var exports_loop = {};
 __export(exports_loop, {
   webGranted: () => webGranted,
@@ -67600,6 +67623,8 @@ ${REPO ? `  contract-lint <files...>   check game contract files against the for
   bench --tasks a,b [--runs 1] [--models opus] [--conditions with,without,lean,feel,store] [--parallel 1] [--run-id ID] [--demand TEXT]
                              run the benchmark grid in /tmp/paprika3d-bench and write bench/out/results-<run-id>.md;
                              --demand adds TEXT to the plugin arms' prompt (with, lean, feel), for models that never pick the plugin up by themselves
+  swarm (--preset NAME | --prompt TEXT | --prompt-file PATH) [--cwd DIR] [--workers 8] [--waves 2] [--model claude-opus-4-6] [--dry-run]
+                             repo-only internal dogfooding: run the 8-16 worker Paprika Swarm locally on this machine using real local Chrome GPU
 ` : ""}  loop --minutes N (--prompt TEXT | --prompt-file PATH) [--cwd DIR] [--model ID] [--agent claude|agy|codex] [--builder-turns 150] [--judge-turns 20]
        [--builder-prompt FILE] [--judge-prompt FILE] [--idle-stop] [--builder-no-plugin] [--claude CMD] [--builder-claude CMD]
                              build the request over N minutes in fresh agent sessions, judged and
@@ -67619,7 +67644,7 @@ ${REPO ? `  contract-lint <files...>   check game contract files against the for
   let i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : void 0;
 };
-switch (REPO || !["contract-lint", "bench"].includes(cmd) ? cmd : void 0) {
+switch (REPO || !["contract-lint", "bench", "swarm"].includes(cmd) ? cmd : void 0) {
   case "serve":
     await serve2();
     break;
@@ -67677,6 +67702,37 @@ ${r2.drew}` : "") + footer);
       console.log(`results: ${path14}`);
     } catch (e) {
       console.error(`paprika3d bench: ${e.message}`), process.exit(1);
+    }
+    break;
+  }
+  case "swarm": {
+    try {
+      let { runSwarmCli } = await Promise.resolve().then(() => (init_run2(), exports_run2)), num4 = (name) => {
+        let v2 = value(name);
+        return v2 !== void 0 ? Number(v2) : void 0;
+      }, r = await runSwarmCli({
+        preset: value("--preset"),
+        title: value("--title"),
+        prompt: value("--prompt"),
+        promptFile: value("--prompt-file"),
+        cwd: value("--cwd"),
+        workers: num4("--workers"),
+        waves: num4("--waves"),
+        model: value("--model"),
+        maxTurns: num4("--max-turns"),
+        maxAgentUsd: num4("--max-agent-usd"),
+        maxSwarmUsd: num4("--max-swarm-usd"),
+        workerTimeoutS: num4("--worker-timeout-s"),
+        heavyWorkerTimeoutS: num4("--heavy-worker-timeout-s"),
+        wave2Mode: value("--wave2-mode"),
+        maxWave2Lanes: num4("--max-wave2-lanes"),
+        coordinatorDir: value("--coordinator-dir"),
+        paprikaBin: value("--paprika-bin"),
+        dryRun: flag("--dry-run")
+      });
+      console.log(r.text), process.exit(r.ok ? 0 : 1);
+    } catch (e) {
+      console.error(`paprika3d swarm: ${e.message}`), process.exit(1);
     }
     break;
   }

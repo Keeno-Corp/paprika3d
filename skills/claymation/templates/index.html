@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claymation Mushroom Cottage</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #c7d5de; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #hud {
+    position: fixed; left: 14px; bottom: 12px;
+    font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: #3d2c24; background: rgba(255, 248, 236, 0.82);
+    padding: 5px 10px; border-radius: 8px; pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<div id="hud">Drag to orbit, scroll to zoom. M 12fps/smooth, J sculpt-jitter, P tilt-shift, Space pause.</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+<script type="module">
+// Miniature stop-motion plasticine tabletop diorama: plump clay mushroom house,
+// smiling clay character waving on twos at 12 fps, rolled clay cobblestones, clay pine trees,
+// warm tungsten studio key + soft fill lighting, thumbprint normal map & subsurface wrap glow.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { ClayStudio, ClayTiltShiftPass, steppedTime, steppedFrame } from './clay.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1); // Keep 1x for consistent macro tilt-shift blur and fast frames
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.2, 120);
+camera.position.set(7.6, 5.4, 11.4);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 1.55, 0.2);
+controls.enableDamping = true;
+controls.minDistance = 5.5;
+controls.maxDistance = 24;
+controls.maxPolarAngle = 1.46;
+controls.update();
+
+// Warm studio cyclorama backdrop (like a physical Aardman tabletop soundstage)
+const bgCanvas = document.createElement('canvas');
+bgCanvas.width = 4; bgCanvas.height = 256;
+const bgCtx = bgCanvas.getContext('2d');
+const bgGrad = bgCtx.createLinearGradient(0, 0, 0, 256);
+bgGrad.addColorStop(0.0, '#9db9cf');
+bgGrad.addColorStop(0.45, '#d5e2e8');
+bgGrad.addColorStop(0.76, '#f2e4ce');
+bgGrad.addColorStop(1.0, '#d9bfa0');
+bgCtx.fillStyle = bgGrad;
+bgCtx.fillRect(0, 0, 4, 256);
+const bgTex = new THREE.CanvasTexture(bgCanvas);
+bgTex.colorSpace = THREE.SRGBColorSpace;
+scene.background = bgTex;
+
+// Warm tungsten studio key + cool overhead bounce + warm plasticine rim backlight
+const hemi = new THREE.HemisphereLight('#d4e7f7', '#75533e', 0.92);
+scene.add(hemi);
+
+const keyLight = new THREE.DirectionalLight('#ffdfb4', 2.45);
+keyLight.position.set(9.5, 13.5, 8.5);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048);
+keyLight.shadow.camera.left = -8.5;
+keyLight.shadow.camera.right = 8.5;
+keyLight.shadow.camera.top = 8.5;
+keyLight.shadow.camera.bottom = -8.5;
+keyLight.shadow.camera.near = 2;
+keyLight.shadow.camera.far = 36;
+keyLight.shadow.radius = 4.2;
+keyLight.shadow.bias = -0.0007;
+scene.add(keyLight);
+
+// Back-left studio rim light to light up waxy plasticine subsurface wrap glow
+const rimLight = new THREE.DirectionalLight('#ffd299', 0.85);
+rimLight.position.set(-8, 6.5, -9);
+scene.add(rimLight);
+
+// --- Clay studio material factory -------------------------------------------------------------
+const clay = new ClayStudio({ size: 256, repeat: 2.2, fps: 12, jitterAmp: 0.015 });
+
+const matGrass = clay.material('#6fa854', { scatterTint: '#b8e86b', jitterAmp: 0.011 });
+const matSoil = clay.material('#8f6142', { scatterTint: '#d68c5c', jitterAmp: 0.010 });
+const matCap = clay.material('#d94132', { scatterTint: '#ff965e', scatterStrength: 0.68, jitterAmp: 0.016 });
+const matCream = clay.material('#f2e5cb', { scatterTint: '#ffcf94', scatterStrength: 0.56, jitterAmp: 0.014 });
+const matWood = clay.material('#7a4d30', { scatterTint: '#c97e48', jitterAmp: 0.012 });
+const matStone = clay.material('#c4bab0', { scatterTint: '#e6d8c5', jitterAmp: 0.014 });
+const matPine = clay.material('#3c7d4b', { scatterTint: '#84cf78', jitterAmp: 0.015 });
+const matPineLight = clay.material('#519457', { scatterTint: '#99db7f', jitterAmp: 0.015 });
+const matSkin = clay.material('#f5bf98', { scatterTint: '#ff946e', scatterStrength: 0.65, jitterAmp: 0.015 });
+const matOveralls = clay.material('#3a7eb5', { scatterTint: '#82c5f5', jitterAmp: 0.015 });
+const matShirt = clay.material('#f2c049', { scatterTint: '#ffe382', jitterAmp: 0.015 });
+const matHat = clay.material('#d9573b', { scatterTint: '#ff9c70', jitterAmp: 0.016 });
+const matSmoke = clay.material('#f2ede4', { scatterTint: '#fff2db', jitterAmp: 0.020 });
+const matSnailShell = clay.material('#e08a3c', { scatterTint: '#ffc478', jitterAmp: 0.014 });
+
+// Glossy baked-enamel plasticine eyes & warm glowing interior windows
+const matEyeWhite = new THREE.MeshStandardMaterial({ color: '#fcfaf5', roughness: 0.18, metalness: 0.0 });
+const matPupil = new THREE.MeshStandardMaterial({ color: '#1a1514', roughness: 0.12, metalness: 0.0 });
+const matWindowGlow = new THREE.MeshStandardMaterial({
+  color: '#ffe394', emissive: '#ffae42', emissiveIntensity: 1.35, roughness: 0.4,
+});
+const matBrass = new THREE.MeshStandardMaterial({ color: '#e6b145', roughness: 0.38, metalness: 0.2 });
+
+// Helper to give any geometry subtle permanent hand-molded lumpiness before adding clay boil
+let seed = 77;
+const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+function handMold(geo, amount = 0.045, freq = 2.3) {
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const lump = Math.sin(x * freq + 0.7) * Math.cos(y * freq * 1.1 - 0.4) * Math.sin(z * freq * 0.9 + 1.2);
+    const k = 1 + lump * amount;
+    p.setXYZ(i, x * k, y * k, z * k);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+const diorama = new THREE.Group();
+diorama.name = 'clay_diorama';
+scene.add(diorama);
+
+// --- 1. Sculpted tabletop meadow plinth -------------------------------------------------------
+const plinthSoil = new THREE.Mesh(handMold(new THREE.CylinderGeometry(5.55, 5.25, 0.75, 40, 4), 0.025, 1.5), matSoil);
+plinthSoil.position.y = -0.38;
+plinthSoil.receiveShadow = plinthSoil.castShadow = true;
+diorama.add(plinthSoil);
+
+const plinthGrass = new THREE.Mesh(handMold(new THREE.CylinderGeometry(5.65, 5.58, 0.36, 44, 3), 0.03, 1.8), matGrass);
+plinthGrass.position.y = 0.08;
+plinthGrass.receiveShadow = plinthGrass.castShadow = true;
+diorama.add(plinthGrass);
+
+// Soft molded grassy mound behind the mushroom house
+const mound = new THREE.Mesh(handMold(new THREE.SphereGeometry(2.6, 24, 16), 0.05, 1.9), matGrass);
+mound.scale.set(1.35, 0.38, 1.1);
+mound.position.set(-1.3, 0.05, -1.6);
+mound.receiveShadow = true;
+diorama.add(mound);
+
+// --- 2. Plump Clay Mushroom House -------------------------------------------------------------
+const house = new THREE.Group();
+house.name = 'mushroom_house';
+house.position.set(-0.65, 0.22, -0.75);
+house.rotation.y = 0.28;
+diorama.add(house);
+
+// Plump hand-pinched cream stalk (LatheGeometry)
+const stalkPts = [
+  new THREE.Vector2(0.01, 0),
+  new THREE.Vector2(1.55, 0.0),
+  new THREE.Vector2(1.62, 0.45),
+  new THREE.Vector2(1.42, 1.15),
+  new THREE.Vector2(1.26, 1.85),
+  new THREE.Vector2(1.34, 2.35),
+  new THREE.Vector2(0.01, 2.45),
+];
+const stalk = new THREE.Mesh(handMold(new THREE.LatheGeometry(stalkPts, 28), 0.035, 2.4), matCream);
+stalk.castShadow = stalk.receiveShadow = true;
+house.add(stalk);
+
+// Bulbous tomato-red plasticine mushroom cap (squashed sculpted dome)
+const capGeo = handMold(new THREE.SphereGeometry(2.55, 32, 22), 0.045, 1.9);
+capGeo.scale(1.06, 0.68, 1.04);
+const cap = new THREE.Mesh(capGeo, matCap);
+cap.position.set(0, 2.85, 0);
+cap.rotation.z = -0.05; // charming playful stop-motion tilt
+cap.castShadow = cap.receiveShadow = true;
+house.add(cap);
+
+// Thick cream underside gills rim tucked beneath the red cap
+const gills = new THREE.Mesh(new THREE.CylinderGeometry(2.22, 1.25, 0.42, 28), matCream);
+gills.position.set(0, 2.28, 0);
+gills.rotation.z = -0.05;
+house.add(gills);
+
+// Pressed cream plasticine polka-dot buttons scattered over the red cap
+const dotSpecs = [
+  [0.0, 4.46, 0.45, 0.42], [1.45, 3.82, 1.18, 0.36], [-1.38, 3.92, 1.05, 0.38],
+  [2.12, 3.05, -0.45, 0.32], [-2.05, 3.12, -0.62, 0.35], [0.45, 3.65, 2.02, 0.33],
+  [-0.55, 3.85, -1.85, 0.37], [1.15, 3.98, -1.35, 0.31], [-1.72, 2.95, 1.38, 0.28],
+];
+for (const [dx, dy, dz, r] of dotSpecs) {
+  const dot = new THREE.Mesh(handMold(new THREE.SphereGeometry(r, 14, 12), 0.06, 3.5), matCream);
+  dot.scale.set(1.0, 0.46, 1.0);
+  dot.position.set(dx, dy, dz);
+  // Orient polka-dot outward from cap center
+  const n = new THREE.Vector3(dx, (dy - 2.85) * 1.4, dz).normalize();
+  dot.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
+  dot.castShadow = dot.receiveShadow = true;
+  house.add(dot);
+}
+
+// Arched wooden front door + clay frame + brass doorknob
+const doorFrame = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.13, 10, 20, Math.PI), matWood);
+doorFrame.position.set(0, 0.82, 1.44);
+house.add(doorFrame);
+const doorPanel = new THREE.Mesh(handMold(new THREE.BoxGeometry(1.12, 1.15, 0.26, 4, 4, 2), 0.03, 4), matWood);
+doorPanel.position.set(0, 0.58, 1.36);
+doorPanel.castShadow = true;
+house.add(doorPanel);
+const doorArch = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.26, 16).rotateX(Math.PI / 2), matWood);
+doorArch.position.set(0, 1.02, 1.36);
+house.add(doorArch);
+const knob = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), matBrass);
+knob.position.set(0.34, 0.78, 1.54);
+house.add(knob);
+
+// Cozy glowing porthole windows on left & right of the cottage
+function addPorthole(angle) {
+  const g = new THREE.Group();
+  g.rotation.y = angle;
+  const frame = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.10, 10, 18), matWood);
+  frame.position.set(0, 1.35, 1.42);
+  const glass = new THREE.Mesh(new THREE.CircleGeometry(0.35, 16), matWindowGlow);
+  glass.position.set(0, 1.35, 1.40);
+  const barV = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.72, 6), matWood);
+  barV.position.set(0, 1.35, 1.45);
+  const barH = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.72, 6).rotateZ(Math.PI / 2), matWood);
+  barH.position.set(0, 1.35, 1.45);
+  g.add(frame, glass, barV, barH);
+  house.add(g);
+}
+addPorthole(1.15);
+addPorthole(-1.18);
+
+// Warm interior window bounce light
+const cottageLight = new THREE.PointLight('#ffaa4c', 2.4, 6.5, 1.7);
+cottageLight.position.set(-0.65, 1.5, 1.15);
+diorama.add(cottageLight);
+
+// Crooked clay chimney poking through the right side of the cap
+const chimney = new THREE.Mesh(handMold(new THREE.CylinderGeometry(0.32, 0.42, 1.35, 14), 0.06, 3.2), matStone);
+chimney.position.set(1.25, 4.12, -0.35);
+chimney.rotation.z = -0.18;
+chimney.castShadow = true;
+house.add(chimney);
+const chimneyLip = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.11, 8, 16).rotateX(Math.PI / 2), matStone);
+chimneyLip.position.set(1.37, 4.76, -0.35);
+chimneyLip.rotation.z = -0.18;
+house.add(chimneyLip);
+
+// Stepped clay smoke puffs rising from the chimney
+const smokePuffs = [];
+for (let i = 0; i < 6; i++) {
+  const puff = new THREE.Mesh(handMold(new THREE.SphereGeometry(0.28, 12, 10), 0.11, 4.0), matSmoke);
+  puff.castShadow = true;
+  puff.userData = { phase: i / 6 };
+  house.add(puff);
+  smokePuffs.push(puff);
+}
+
+// --- 3. Adorable Smiling Clay Character (waves cheerfully on twos at 12 fps!) -----------------
+const character = new THREE.Group();
+character.name = 'clay_character';
+character.position.set(1.55, 0.26, 2.05);
+character.rotation.y = 0.25;
+diorama.add(character);
+
+// Little clay boots
+for (const side of [-1, 1]) {
+  const boot = new THREE.Mesh(handMold(new THREE.SphereGeometry(0.24, 12, 10), 0.06, 4), matWood);
+  boot.scale.set(0.9, 0.72, 1.32);
+  boot.position.set(side * 0.26, 0.16, 0.06);
+  boot.castShadow = true;
+  character.add(boot);
+}
+
+// Chubby blue overalls torso + yellow sweater shoulders
+const bodyGroup = new THREE.Group();
+character.add(bodyGroup);
+
+const belly = new THREE.Mesh(handMold(new THREE.SphereGeometry(0.56, 18, 16), 0.045, 3.2), matOveralls);
+belly.scale.set(1.0, 1.12, 0.95);
+belly.position.y = 0.78;
+belly.castShadow = belly.receiveShadow = true;
+bodyGroup.add(belly);
+
+const chest = new THREE.Mesh(handMold(new THREE.CylinderGeometry(0.42, 0.50, 0.45, 16), 0.04, 3.5), matShirt);
+chest.position.y = 1.18;
+chest.castShadow = true;
+bodyGroup.add(chest);
+
+// Overalls buttons
+for (const side of [-1, 1]) {
+  const btn = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), matBrass);
+  btn.position.set(side * 0.22, 1.16, 0.43);
+  bodyGroup.add(btn);
+}
+
+// Expressive Aardman-style clay head with big round glossy eyes, rosy nose & wide smile
+const headGroup = new THREE.Group();
+headGroup.position.set(0, 1.72, 0);
+bodyGroup.add(headGroup);
+
+const head = new THREE.Mesh(handMold(new THREE.SphereGeometry(0.48, 20, 18), 0.04, 3.4), matSkin);
+head.scale.set(1.04, 0.98, 0.98);
+head.castShadow = head.receiveShadow = true;
+headGroup.add(head);
+
+// Big round white glossy Aardman eyes + pupils + clay eyelids
+const eyes = [];
+for (const side of [-1, 1]) {
+  const eyeSocket = new THREE.Group();
+  eyeSocket.position.set(side * 0.17, 0.10, 0.40);
+  const white = new THREE.Mesh(new THREE.SphereGeometry(0.145, 14, 12), matEyeWhite);
+  const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 10), matPupil);
+  pupil.position.set(-side * 0.02, 0.01, 0.115);
+  eyeSocket.add(white, pupil);
+  headGroup.add(eyeSocket);
+  eyes.push(eyeSocket);
+}
+
+// Plump clay button nose & happy curved smile
+const nose = new THREE.Mesh(new THREE.SphereGeometry(0.095, 12, 10), matSkin);
+nose.scale.set(1.15, 0.9, 1.15);
+nose.position.set(0, -0.02, 0.48);
+headGroup.add(nose);
+
+const smile = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.042, 8, 16, Math.PI * 0.85), matWood);
+smile.position.set(0, -0.06, 0.43);
+smile.rotation.set(0.25, 0, Math.PI * 1.075);
+headGroup.add(smile);
+
+// Jaunty tilted red clay beret hat with a little clay stem on top
+const beret = new THREE.Mesh(handMold(new THREE.SphereGeometry(0.50, 18, 14), 0.06, 3.2), matHat);
+beret.scale.set(1.12, 0.44, 1.08);
+beret.position.set(-0.04, 0.42, -0.02);
+beret.rotation.z = 0.16;
+beret.castShadow = true;
+headGroup.add(beret);
+const beretStem = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 0.18, 8), matHat);
+beretStem.position.set(-0.08, 0.65, -0.02);
+beretStem.rotation.z = 0.25;
+headGroup.add(beretStem);
+
+// Left arm resting gently at side
+const leftArm = new THREE.Group();
+leftArm.position.set(-0.48, 1.16, 0.02);
+const lUpper = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.42, 8, 10), matShirt);
+lUpper.position.set(-0.08, -0.22, 0);
+lUpper.rotation.z = -0.28;
+lUpper.castShadow = true;
+const lHand = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), matSkin);
+lHand.position.set(-0.18, -0.48, 0.04);
+leftArm.add(lUpper, lHand);
+bodyGroup.add(leftArm);
+
+// Right arm articulated at shoulder to wave cheerfully on twos at 12 fps!
+const waveArm = new THREE.Group();
+waveArm.position.set(0.46, 1.24, 0.04);
+const rUpper = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.44, 8, 10), matShirt);
+rUpper.position.set(0.12, 0.24, 0);
+rUpper.rotation.z = -0.35;
+rUpper.castShadow = true;
+const rHand = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), matSkin);
+rHand.position.set(0.24, 0.54, 0.04);
+rHand.castShadow = true;
+const rThumb = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), matSkin);
+rThumb.position.set(0.12, 0.56, 0.08);
+waveArm.add(rUpper, rHand, rThumb);
+bodyGroup.add(waveArm);
+
+// --- 4. Rolled clay cobblestones, clay pine trees, fence, baby toadstools & garden snail -----
+// Winding path of hand-flattened clay cobblestones from the mushroom door to the plinth edge
+const stoneCoords = [
+  [-0.2, 1.25, 0.46], [0.25, 1.85, 0.42], [0.55, 2.55, 0.48],
+  [0.42, 3.25, 0.40], [0.85, 3.85, 0.44], [0.35, 4.45, 0.36],
+  [-0.55, 2.25, 0.34], [1.15, 2.95, 0.35],
+];
+for (const [sx, sz, sr] of stoneCoords) {
+  const cobble = new THREE.Mesh(handMold(new THREE.SphereGeometry(sr, 14, 10), 0.08, 4.5), matStone);
+  cobble.scale.set(1.12, 0.24, 0.92);
+  cobble.position.set(sx, 0.27, sz);
+  cobble.rotation.y = rand() * Math.PI;
+  cobble.receiveShadow = cobble.castShadow = true;
+  diorama.add(cobble);
+}
+
+// Sculpted clay pine trees (stacked rounded organic clay cones on rolled trunks)
+function addClayPine(x, z, scale, mat) {
+  const tree = new THREE.Group();
+  tree.position.set(x, 0.22, z);
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.26, 0.9, 10), matWood);
+  trunk.position.y = 0.42;
+  trunk.castShadow = true;
+  tree.add(trunk);
+  for (let tier = 0; tier < 3; tier++) {
+    const r = (1.05 - tier * 0.24) * scale;
+    const h = (1.15 - tier * 0.14) * scale;
+    const cone = new THREE.Mesh(handMold(new THREE.ConeGeometry(r, h, 14, 3), 0.06, 3.2), mat);
+    cone.position.y = (0.95 + tier * 0.68) * scale;
+    cone.rotation.set((rand() - 0.5) * 0.08, rand() * Math.PI, (rand() - 0.5) * 0.08);
+    cone.castShadow = cone.receiveShadow = true;
+    tree.add(cone);
+  }
+  diorama.add(tree);
+}
+addClayPine(-3.35, -1.65, 1.12, matPine);
+addClayPine(-2.65, -3.15, 0.92, matPineLight);
+addClayPine(2.95, -2.05, 1.18, matPine);
+addClayPine(3.65, -0.55, 0.84, matPineLight);
+addClayPine(1.95, -3.45, 0.78, matPine);
+
+// Little lumpy wooden clay garden fence curving along the left edge
+for (let i = 0; i < 5; i++) {
+  const a = 2.15 + i * 0.26;
+  const fx = Math.cos(a) * 4.35, fz = Math.sin(a) * 4.35;
+  const post = new THREE.Mesh(handMold(new THREE.CylinderGeometry(0.11, 0.13, 0.85, 8), 0.07, 5), matWood);
+  post.position.set(fx, 0.60, fz);
+  post.rotation.z = (rand() - 0.5) * 0.16;
+  post.castShadow = true;
+  diorama.add(post);
+}
+
+// Baby clay toadstools near the tree roots
+for (const [tx, tz, sc] of [[-2.4, 1.5, 0.45], [-2.9, 1.9, 0.34], [2.9, 1.1, 0.40]]) {
+  const mini = new THREE.Group();
+  mini.position.set(tx, 0.22, tz);
+  const st = new THREE.Mesh(new THREE.CylinderGeometry(0.16 * sc, 0.22 * sc, 0.65 * sc, 10), matCream);
+  st.position.y = 0.32 * sc;
+  const cp = new THREE.Mesh(handMold(new THREE.SphereGeometry(0.46 * sc, 14, 10), 0.07, 5), matCap);
+  cp.scale.set(1, 0.65, 1);
+  cp.position.y = 0.68 * sc;
+  cp.castShadow = st.castShadow = true;
+  mini.add(st, cp);
+  diorama.add(mini);
+}
+
+// Cute clay garden snail crawling slowly along the front-left grass
+const snail = new THREE.Group();
+snail.name = 'clay_snail';
+snail.position.set(-1.65, 0.28, 3.05);
+snail.rotation.y = 0.55;
+const snailBody = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.48, 8, 10).rotateX(Math.PI / 2), matCream);
+snailBody.position.y = 0.14;
+snailBody.castShadow = true;
+const snailShell = new THREE.Mesh(handMold(new THREE.TorusGeometry(0.22, 0.14, 10, 18), 0.06, 5), matSnailShell);
+snailShell.position.set(0, 0.36, -0.05);
+snailShell.rotation.y = Math.PI / 2;
+snailShell.castShadow = true;
+snail.add(snailBody, snailShell);
+for (const side of [-1, 1]) {
+  const stalkEye = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.22, 6), matCream);
+  stalkEye.position.set(side * 0.08, 0.30, 0.28);
+  stalkEye.rotation.z = -side * 0.2;
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), matPupil);
+  tip.position.set(side * 0.10, 0.42, 0.29);
+  snail.add(stalkEye, tip);
+}
+diorama.add(snail);
+
+// --- Optional miniature macro tilt-shift post pass --------------------------------------------
+const tiltPass = new ClayTiltShiftPass(renderer, scene, camera, {
+  enabled: true,
+  focusY: 0.48,
+  focusWidth: 0.28,
+  blurAmount: 2.4,
+  vignette: 0.28,
+  grain: 0.024,
+});
+
+// --- Stop-motion loop, controls & window.__game -----------------------------------------------
+const hud = document.getElementById('hud');
+let stepped = true;
+let jitter = true;
+let paused = false;
+let simTime = 0;
+let lastNow = performance.now();
+const FPS = 12;
+
+function updateScene(rawT) {
+  // Crisp stop-motion "on twos / 12 fps" timing when stepped is true
+  const t = stepped ? steppedTime(rawT, FPS) : rawT;
+  const frameIdx = stepped ? steppedFrame(rawT, FPS) : Math.floor(rawT * 60);
+
+  // Update thumbprint boil & vertex sculpt-jitter across all clay materials
+  clay.update(rawT, { stepped, fps: FPS, jitter });
+
+  // Cheerful waving character (waving arm, subtle squash-and-stretch torso bob, head tilt, periodic blink)
+  waveArm.rotation.z = Math.sin(t * 7.2) * 0.44 - 0.18;
+  waveArm.rotation.x = Math.cos(t * 7.2) * 0.12;
+  const bob = Math.sin(t * 3.6);
+  bodyGroup.scale.set(1 - bob * 0.03, 1 + bob * 0.04, 1 - bob * 0.03);
+  headGroup.rotation.z = Math.sin(t * 3.6 - 0.4) * 0.09;
+  headGroup.rotation.y = Math.sin(t * 1.8) * 0.14;
+
+  // Quick stop-motion blink every ~3 seconds
+  const blinkCycle = (t % 3.2);
+  const eyeScaleY = (blinkCycle > 2.95 && blinkCycle < 3.12) ? 0.14 : 1.0;
+  for (const e of eyes) e.scale.y = eyeScaleY;
+
+  // Rising stop-motion clay smoke balls from the mushroom chimney
+  for (const p of smokePuffs) {
+    const u = (p.userData.phase + t * 0.28) % 1;
+    p.position.set(1.42 + Math.sin(u * 5.0 + t) * 0.18 + u * 0.45, 4.95 + u * 2.1, -0.35 + Math.cos(u * 4.0) * 0.14);
+    const sc = Math.sin(u * Math.PI) * (0.65 + u * 0.9);
+    p.scale.setScalar(Math.max(0.05, sc));
+    p.rotation.set(u * 3.0, u * 2.2, 0);
+  }
+
+  // Gentle snail wiggle
+  snail.position.x = -1.65 + Math.sin(t * 0.45) * 0.25;
+  snail.rotation.y = 0.55 + Math.cos(t * 0.45) * 0.18;
+
+  // Cozy tungsten interior flicker
+  cottageLight.intensity = 2.3 + Math.sin(t * 6.0) * 0.18;
+
+  return frameIdx;
+}
+
+function renderFrame() {
+  controls.update();
+  const frameIdx = updateScene(simTime);
+  tiltPass.render(frameIdx);
+  hud.textContent = `Drag to orbit | [M] ${stepped ? '12fps stepped' : 'smooth'} | [J] jitter ${jitter ? 'on' : 'off'} | [P] tilt-shift ${tiltPass.settings.enabled ? 'on' : 'off'} | [Space] ${paused ? 'paused' : 'live'}`;
+}
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  tiltPass.setSize(innerWidth, innerHeight);
+  renderFrame();
+});
+
+addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+  if (e.code === 'KeyM') {
+    stepped = !stepped;
+    renderFrame();
+  } else if (e.code === 'KeyJ') {
+    jitter = !jitter;
+    renderFrame();
+  } else if (e.code === 'KeyP') {
+    tiltPass.settings.enabled = !tiltPass.settings.enabled;
+    renderFrame();
+  } else if (e.code === 'Space') {
+    e.preventDefault();
+    paused = !paused;
+    renderFrame();
+  }
+});
+
+function cameraSpherical() {
+  const sph = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+  return {
+    azimuth: Number((sph.theta * 180 / Math.PI).toFixed(1)),
+    polar: Number((sph.phi * 180 / Math.PI).toFixed(1)),
+    distance: Number(sph.radius.toFixed(2)),
+  };
+}
+function setCameraSpherical({ azimuth, polar, distance }) {
+  const sph = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+  if (typeof azimuth === 'number') sph.theta = azimuth * Math.PI / 180;
+  if (typeof polar === 'number') sph.phi = Math.max(0.15, Math.min(1.46, polar * Math.PI / 180));
+  if (typeof distance === 'number') sph.radius = Math.max(5.5, Math.min(24, distance));
+  camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(sph));
+  controls.update();
+}
+
+window.__game = {
+  subject: 'clay_diorama',
+  intentional: 'Stop-motion plasticine claymation look: hand-molded bumpy forms with thumbprint normal maps, matte-satin waxy subsurface wrap glow, subtle 12 fps stepped clay boil jitter, and miniature macro tilt-shift blur with warm studio vignette.',
+  describe: () => ({
+    name: 'claymation-mushroom-cottage',
+    controls: 'OrbitControls drag/wheel, KeyM toggles 12fps stepped vs smooth motion, KeyJ toggles thumbprint sculpt-jitter, KeyP toggles tilt-shift pass, Space pauses',
+    units: 'tabletop decimetres, seconds, 12 fps stop-motion frames',
+    actions: '{ action: "toggle", effect?: "stepped" | "jitter" | "tilt" }, { action: "pause" }, { action: "reset" }',
+  }),
+  observe: () => ({
+    t: Number(simTime.toFixed(3)),
+    steppedTime: Number((stepped ? steppedTime(simTime, FPS) : simTime).toFixed(3)),
+    frame: stepped ? steppedFrame(simTime, FPS) : Math.floor(simTime * 60),
+    paused,
+    stepped,
+    jitter,
+    tiltShift: { ...tiltPass.settings },
+    camera: cameraSpherical(),
+  }),
+  act(input = {}) {
+    if (input.key === 'KeyM' || (input.action === 'toggle' && (!input.effect || input.effect === 'stepped'))) {
+      stepped = !stepped;
+    } else if (input.key === 'KeyJ' || (input.action === 'toggle' && input.effect === 'jitter')) {
+      jitter = !jitter;
+    } else if (input.key === 'KeyP' || (input.action === 'toggle' && input.effect === 'tilt')) {
+      tiltPass.settings.enabled = !tiltPass.settings.enabled;
+    } else if (input.key === 'Space' || input.action === 'pause') {
+      paused = !paused;
+    } else if (input.action === 'reset') {
+      camera.position.set(7.6, 5.4, 11.4);
+      controls.target.set(0, 1.55, 0.2);
+      controls.update();
+      stepped = true;
+      jitter = true;
+      tiltPass.settings.enabled = true;
+      simTime = 0;
+      paused = false;
+    }
+    renderFrame();
+    return this.observe();
+  },
+  setState(partial = {}) {
+    if (typeof partial.t === 'number') { simTime = partial.t; paused = partial.paused ?? true; }
+    else if (typeof partial.paused === 'boolean') { paused = partial.paused; }
+    if (typeof partial.stepped === 'boolean') stepped = partial.stepped;
+    if (typeof partial.jitter === 'boolean') jitter = partial.jitter;
+    if (partial.tiltShift && typeof partial.tiltShift === 'object') Object.assign(tiltPass.settings, partial.tiltShift);
+    if (partial.camera) setCameraSpherical(partial.camera);
+    renderFrame();
+    return this.observe();
+  },
+};
+
+function tick(now) {
+  const dt = Math.min(0.1, Math.max(0, (now - lastNow) / 1000));
+  lastNow = now;
+  if (!paused) simTime += dt;
+  renderFrame();
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-// @paprika3d/game-fx 0.4.6, written by paprika3d's open tool: ship it with the page; each open rewrites it unless it is newer
+// @paprika3d/game-fx 0.4.7, written by paprika3d's open tool: ship it with the page; each open rewrites it unless it is newer
 import * as THREE from "three";
 
 import { CanvasTexture, type ColorRepresentation, type Texture, BufferGeometry, Points, PointsMaterial, Vector3, Object3D, type Camera, Mesh, MeshBasicMaterial, Box3, DirectionalLight, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Scene, ShadowMaterial, type WebGLRenderer, InstancedMesh, type Material, type AnimationClip, Shape, type MeshStandardMaterialParameters } from "three";

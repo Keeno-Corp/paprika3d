@@ -13,7 +13,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import type { Browser, CDPSession, Page } from "puppeteer-core";
 import { printedLines, uniq } from "./browser.ts";
 import { FORMAT } from "./eval.ts";
-import { logSourcing, readSourcing, searchedBefore } from "./asset.ts";
+import { logSourcing, proceduralSkillHint, readSourcing, searchedBefore } from "./asset.ts";
 import { MODELS } from "./library.ts";
 
 const STUDIO = resolve(import.meta.dirname, "..", "geo/dist/studio.js");
@@ -132,10 +132,12 @@ export function sourceHint(cwd: string, code: string, searched?: string): string
   if (searched?.trim()) { logSourcing(cwd, s => { s.built.push({ at: new Date().toISOString(), searched: searched.trim().slice(0, 300) }); }); return ""; }
   if (!MAKES.test(code) && !(ADDS.test(code) && !/\bload\(/.test(code))) return "";
   const s = readSourcing(cwd);
-  if (s.hinted || searchedBefore(cwd, s)) return "";
+  const proc = proceduralSkillHint(`${searched ?? ""} ${code}`);
+  const procLine = proc ? `${proc}\n` : "";
+  if (s.hinted || searchedBefore(cwd, s)) return procLine;
   const names = [...new Set([...code.matchAll(/\.name\s*=\s*["'`]([^"'`\n]{1,40})["'`]/g)].map(m => m[1]!))].slice(0, 4);
   logSourcing(cwd, x => { x.hinted = new Date().toISOString(); }, s);
-  return `No asset search on record for ${names.length ? `"${names.join(", ")}"` : "this model"}: asset_search (${MODELS} free models, searched by a reference crop) usually looks better than a model built in code.\n`;
+  return `No asset search on record for ${names.length ? `"${names.join(", ")}"` : "this model"}: asset_search (${MODELS} free models, searched by a reference crop) usually looks better than a model built in code.\n${procLine}`;
 }
 
 /** Runs `code` as an async function body against the modelling scene and returns its value as text, its logged lines and

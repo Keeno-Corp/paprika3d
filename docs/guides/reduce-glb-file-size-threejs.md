@@ -1,8 +1,8 @@
 ---
-title: Reduce GLB file size for three.js: find the textures, shrink them, check the picture
+title: Reduce GLB file size for three.js: textures first, then meshes
 phrase: reduce glb file size
 description: How to reduce a GLB file's size for a three.js page. A coding agent reads which part of the file holds the bytes with the paprika3d plugin's model_audit tool, rewrites the textures smaller with its shrink option, checks that the page looks the same with look save and compare, and reads what the textures cost on the GPU with perf.
-meta: Reduce GLB file size for three.js: find whether textures or triangles make a model heavy, shrink the textures, and check the picture did not change.
+meta: "Reduce GLB file size for three.js: find whether textures or triangles make it heavy, shrink textures to WebP or KTX2, then check the model looks the same."
 intent: reduce-glb-file-size
 queries:
   - "What glb compessions (optimizers) can I find?"
@@ -16,7 +16,7 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# Reduce GLB file size for three.js: find the textures, shrink them, check the picture
+# Reduce GLB file size for three.js: textures first, then meshes
 
 ## Where the bytes in a GLB are
 

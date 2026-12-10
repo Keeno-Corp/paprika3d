@@ -1,8 +1,8 @@
 ---
-title: MCP server for 3D modeling with three.js: build a model in code, see it from four sides, save a GLB
+title: MCP server for 3D modeling in three.js: code a model, save a GLB
 phrase: mcp server for 3d modeling
 description: What an MCP server for 3D modeling gives a coding agent, as the Blender MCP does for Blender, and how the paprika3d plugin's model_run and model_look do it for three.js: a modelling scene kept between calls and across restarts, four true-size views with each part's measurements, a table whose top floats above its legs until the picture shows it, and a GLB saved into the project that the page loads.
-meta: An MCP server for 3D modeling in three.js: your agent builds a model in code, sees it from four sides at true size, and saves a GLB your page loads.
+meta: "Free MCP server for 3D modeling with three.js: your AI agent builds a model in code, checks it from four sides at real size, and saves a GLB your page loads."
 intent: mcp-server-for-3d-modelling
 queries:
   - "Show HN: MCP server for Blender that builds 3D scenes via natural language"
@@ -14,7 +14,7 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# MCP server for 3D modeling with three.js: build a model in code, see it from four sides, save a GLB
+# MCP server for 3D modeling in three.js: code a model, save a GLB
 
 ## What a modelling MCP server gives an agent
 

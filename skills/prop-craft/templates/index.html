@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prop Craft Workshop Courtyard</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #d6c8b4; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #hud {
+    position: fixed; left: 14px; bottom: 12px;
+    font: 12px/1.45 Menlo, Consolas, monospace;
+    color: #f7f2e8; background: rgba(28, 22, 18, 0.68);
+    padding: 7px 11px; border-radius: 6px;
+    pointer-events: none; backdrop-filter: blur(4px);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+  }
+</style>
+</head>
+<body>
+<div id="hud">Building workshop courtyard...</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+<script type="module">
+// Warm workshop courtyard showcasing 7 parametric hard-surface procedural props.
+// Copyright (c) 2026 the paprika3d authors (MIT).
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import {
+  createPropMaterials,
+  makePbrCanvasSet,
+  buildLantern,
+  buildWoodenCrate,
+  buildStoneBridge,
+  buildChair,
+  buildTable,
+  buildBarrel,
+  buildSignpost,
+  serializeGlb,
+  exportGlb,
+} from './prop-kit.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.06;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 180);
+camera.position.set(5.9, 4.1, 6.8);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0.15, 0.95, 0.1);
+controls.enableDamping = true;
+controls.minDistance = 1.1;
+controls.maxDistance = 22;
+controls.maxPolarAngle = 1.49;
+controls.update();
+
+// Warm sunlit studio-courtyard backdrop gradient
+function makeBackdropTex() {
+  const c = document.createElement('canvas');
+  c.width = 32;
+  c.height = 256;
+  const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0.0, '#6a8ba8');
+  gr.addColorStop(0.42, '#b9c6cc');
+  gr.addColorStop(0.75, '#e7d9c2');
+  gr.addColorStop(1.0, '#cdb89c');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 32, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+scene.background = makeBackdropTex();
+scene.fog = new THREE.Fog('#dfd2bf', 18, 56);
+
+// Studio/daylight key + cool sky hemisphere fill + soft rim + warm lantern light
+const hemi = new THREE.HemisphereLight('#cfe3f5', '#6e5a44', 0.88);
+scene.add(hemi);
+
+const sun = new THREE.DirectionalLight('#fff0d2', 2.55);
+sun.position.set(8.5, 12.5, 7.5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -8;
+sun.shadow.camera.right = 8;
+sun.shadow.camera.top = 8;
+sun.shadow.camera.bottom = -8;
+sun.shadow.camera.near = 1;
+sun.shadow.camera.far = 36;
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.018;
+scene.add(sun);
+
+const rim = new THREE.DirectionalLight('#a4c8e6', 0.65);
+rim.position.set(-7.5, 5.5, -6.5);
+scene.add(rim);
+
+const lanternLight = new THREE.PointLight('#ffae42', 1.8, 6.5, 1.8);
+lanternLight.castShadow = false;
+scene.add(lanternLight);
+
+// Courtyard ground + tiered octagonal dressed-stone plinth
+const groundStone = makePbrCanvasSet('stone', { seed: 91, rows: 8, cols: 6, repeat: [12, 12], color: '#9c9282' });
+const ground = new THREE.Mesh(
+  new THREE.CircleGeometry(34, 48).rotateX(-Math.PI / 2),
+  new THREE.MeshStandardMaterial({ ...groundStone, roughness: 0.94, metalness: 0.02, bumpScale: 0.03 })
+);
+ground.name = 'courtyard_ground';
+ground.position.y = -0.28;
+ground.receiveShadow = true;
+scene.add(ground);
+
+const plinthStone = makePbrCanvasSet('stone', { seed: 55, rows: 6, cols: 6, repeat: [3, 3], color: '#b4a998' });
+const plinthMat = new THREE.MeshStandardMaterial({ ...plinthStone, roughness: 0.88, metalness: 0.03, bumpScale: 0.026 });
+const plinthTrimMat = new THREE.MeshStandardMaterial({
+  color: '#9b9182',
+  roughnessMap: plinthStone.roughnessMap,
+  bumpMap: plinthStone.bumpMap,
+  roughness: 0.86,
+  metalness: 0.04,
+  bumpScale: 0.02,
+});
+
+const plinthGroup = new THREE.Group();
+plinthGroup.name = 'stone_plinth';
+const lowerTier = new THREE.Mesh(new THREE.CylinderGeometry(4.35, 4.65, 0.16, 12), plinthTrimMat);
+lowerTier.position.y = -0.2;
+lowerTier.receiveShadow = true;
+lowerTier.castShadow = true;
+plinthGroup.add(lowerTier);
+
+const upperTier = new THREE.Mesh(new THREE.CylinderGeometry(3.85, 4.02, 0.12, 12), plinthMat);
+upperTier.position.y = -0.06;
+upperTier.receiveShadow = true;
+upperTier.castShadow = true;
+plinthGroup.add(upperTier);
+
+// Subtle recessed stone curb ring on top of plinth
+const curbRing = new THREE.Mesh(new THREE.TorusGeometry(3.78, 0.045, 8, 36).rotateX(Math.PI / 2), plinthTrimMat);
+curbRing.position.y = 0.015;
+curbRing.receiveShadow = true;
+curbRing.castShadow = true;
+plinthGroup.add(curbRing);
+scene.add(plinthGroup);
+
+// Shared craft PBR materials
+const materials = createPropMaterials(42);
+
+// Build all 7 procedural props in diorama arrangement
+const dioramaGroup = new THREE.Group();
+dioramaGroup.name = 'workshop_diorama';
+scene.add(dioramaGroup);
+
+const bridge = buildStoneBridge({ materials });
+bridge.position.set(-0.2, 0, -1.65);
+bridge.rotation.y = 0.08;
+dioramaGroup.add(bridge);
+
+const table = buildTable({ materials });
+table.position.set(0.65, 0, 0.72);
+table.rotation.y = -0.24;
+dioramaGroup.add(table);
+
+const lantern = buildLantern({ materials });
+lantern.position.set(0.55, 0.805, 0.68);
+lantern.rotation.y = 0.4;
+dioramaGroup.add(lantern);
+
+const chair = buildChair({ materials });
+chair.position.set(0.95, 0, 1.58);
+chair.rotation.y = -2.65;
+dioramaGroup.add(chair);
+
+const crate = buildWoodenCrate({ materials });
+crate.position.set(-1.82, 0, 0.68);
+crate.rotation.y = 0.34;
+dioramaGroup.add(crate);
+
+const barrel = buildBarrel({ materials });
+barrel.position.set(-1.12, 0, 1.56);
+barrel.rotation.y = -0.5;
+dioramaGroup.add(barrel);
+
+const signpost = buildSignpost({ materials });
+signpost.position.set(2.38, 0, -0.35);
+signpost.rotation.y = -0.52;
+dioramaGroup.add(signpost);
+
+// Solo prop showcase container (reuses builders for clean centered turntable inspection)
+const soloGroup = new THREE.Group();
+soloGroup.name = 'solo_showcase';
+soloGroup.visible = false;
+scene.add(soloGroup);
+
+const PROP_SPECS = {
+  lantern: { build: () => buildLantern({ materials }), target: [0, 0.32, 0], pos: [0.95, 0.62, 1.15] },
+  crate: { build: () => buildWoodenCrate({ materials }), target: [0, 0.45, 0], pos: [1.85, 1.25, 2.05] },
+  bridge: { build: () => buildStoneBridge({ materials }), target: [0, 0.65, 0], pos: [3.6, 2.2, 4.1] },
+  chair: { build: () => buildChair({ materials }), target: [0, 0.48, 0], pos: [1.35, 0.95, 1.55] },
+  table: { build: () => buildTable({ materials }), target: [0, 0.45, 0], pos: [2.25, 1.45, 2.55] },
+  barrel: { build: () => buildBarrel({ materials }), target: [0, 0.46, 0], pos: [1.55, 1.05, 1.75] },
+  signpost: { build: () => buildSignpost({ materials }), target: [0, 1.18, 0], pos: [2.6, 1.9, 3.1] },
+};
+const MODES = ['diorama', ...Object.keys(PROP_SPECS)];
+
+const state = {
+  mode: 'diorama',
+  paused: false,
+  triangles: 0,
+  lastExportBytes: 0,
+};
+
+let activeSoloFlame = null;
+
+function countTriangles(root) {
+  let tris = 0;
+  root.traverse((o) => {
+    if (!o.isMesh || !o.geometry) return;
+    const g = o.geometry;
+    tris += g.index ? g.index.count / 3 : g.attributes.position.count / 3;
+  });
+  return Math.round(tris);
+}
+
+function getActiveExportRoot() {
+  return state.mode === 'diorama' ? dioramaGroup : soloGroup;
+}
+
+function setMode(nextMode, frameCamera = true) {
+  const mode = MODES.includes(nextMode) ? nextMode : 'diorama';
+  state.mode = mode;
+
+  while (soloGroup.children.length) soloGroup.remove(soloGroup.children[0]);
+  soloGroup.rotation.y = 0;
+  activeSoloFlame = null;
+
+  if (mode === 'diorama') {
+    dioramaGroup.visible = true;
+    soloGroup.visible = false;
+    lanternLight.visible = true;
+    lanternLight.position.set(0.55, 1.12, 0.68);
+    if (frameCamera) {
+      controls.target.set(0.15, 0.95, 0.1);
+      camera.position.set(5.9, 4.1, 6.8);
+      controls.update();
+    }
+  } else {
+    dioramaGroup.visible = false;
+    soloGroup.visible = true;
+    const spec = PROP_SPECS[mode];
+    const built = spec.build();
+    soloGroup.add(built);
+    if (built.userData.flame) {
+      activeSoloFlame = built.userData.flame;
+      lanternLight.visible = true;
+      lanternLight.position.set(0, 0.35, 0);
+    } else {
+      lanternLight.visible = false;
+    }
+    if (frameCamera) {
+      controls.target.set(...spec.target);
+      camera.position.set(...spec.pos);
+      controls.update();
+    }
+  }
+
+  state.triangles = countTriangles(getActiveExportRoot());
+  updateHud();
+}
+
+const hud = document.getElementById('hud');
+function updateHud() {
+  hud.textContent =
+    `Mode: ${state.mode} [M] | Props: ${Object.keys(PROP_SPECS).length} | ` +
+    `Tris: ${state.triangles.toLocaleString()} | [E] Export GLB | [Space] ${state.paused ? 'paused' : 'live'} | Drag orbit`;
+}
+
+setMode('diorama', true);
+
+let simTime = 0;
+let lastNow = performance.now();
+
+function renderFrame() {
+  controls.update();
+  const flicker = 1 + Math.sin(simTime * 7.5) * 0.08 + Math.cos(simTime * 13.0) * 0.05;
+  lanternLight.intensity = 1.75 * flicker;
+  if (lantern.userData.flame) {
+    lantern.userData.flame.scale.set(0.85, 1.55 * flicker, 0.85);
+  }
+  if (activeSoloFlame) {
+    activeSoloFlame.scale.set(0.85, 1.55 * flicker, 0.85);
+  }
+  if (state.mode !== 'diorama' && !state.paused) {
+    soloGroup.rotation.y = simTime * 0.35;
+  }
+  renderer.render(scene, camera);
+}
+
+async function handleExport(triggerDownload = true) {
+  const filename = `prop-craft-${state.mode}.glb`;
+  const target = getActiveExportRoot();
+  if (triggerDownload) {
+    state.lastExportBytes = await exportGlb(target, filename);
+  } else {
+    const buf = await serializeGlb(target);
+    state.lastExportBytes = buf.byteLength;
+  }
+  hud.textContent = `Exported ${filename} (${(state.lastExportBytes / 1024).toFixed(1)} KB) | [M] Mode | Drag orbit`;
+  return state.lastExportBytes;
+}
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  renderFrame();
+});
+
+addEventListener('keydown', (e) => {
+  if (e.code === 'KeyM') {
+    const idx = MODES.indexOf(state.mode);
+    setMode(MODES[(idx + 1) % MODES.length], true);
+    renderFrame();
+  } else if (e.code === 'KeyE') {
+    handleExport(true);
+  } else if (e.code === 'Space') {
+    e.preventDefault();
+    state.paused = !state.paused;
+    updateHud();
+    renderFrame();
+  } else if (e.code === 'KeyR') {
+    setMode(state.mode, true);
+    renderFrame();
+  }
+});
+
+function cameraSpherical() {
+  const offset = camera.position.clone().sub(controls.target);
+  const sph = new THREE.Spherical().setFromVector3(offset);
+  return {
+    azimuth: Number(((sph.theta * 180) / Math.PI).toFixed(1)),
+    polar: Number(((sph.phi * 180) / Math.PI).toFixed(1)),
+    distance: Number(sph.radius.toFixed(2)),
+  };
+}
+
+function setCameraSpherical({ azimuth, polar, distance }) {
+  const offset = camera.position.clone().sub(controls.target);
+  const sph = new THREE.Spherical().setFromVector3(offset);
+  if (typeof azimuth === 'number') sph.theta = (azimuth * Math.PI) / 180;
+  if (typeof polar === 'number') sph.phi = Math.max(0.16, Math.min(1.49, (polar * Math.PI) / 180));
+  if (typeof distance === 'number') sph.radius = Math.max(1.1, Math.min(22, distance));
+  camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(sph));
+  controls.update();
+}
+
+window.__game = {
+  describe() {
+    return {
+      name: 'prop-craft-workshop-courtyard',
+      controls: 'OrbitControls drag/zoom, KeyM cycle diorama vs solo prop showcase, KeyE export GLB, Space pause, KeyR reset camera',
+      units: 'metres',
+      intentional: 'Warm sunlit workshop courtyard showcasing 7 parametric hard-surface props built with LatheGeometry, beveled ExtrudeGeometry, welded rings and procedural canvas PBR maps',
+    };
+  },
+  observe() {
+    return {
+      mode: state.mode,
+      props: Object.keys(PROP_SPECS),
+      triangles: state.triangles,
+      paused: state.paused,
+      lastExportBytes: state.lastExportBytes,
+      camera: cameraSpherical(),
+    };
+  },
+  act(input = {}) {
+    if (input.key === 'KeyM' || input.action === 'nextMode') {
+      const idx = MODES.indexOf(state.mode);
+      setMode(MODES[(idx + 1) % MODES.length], true);
+    } else if (input.action === 'select' && input.mode) {
+      setMode(input.mode, true);
+    } else if (input.key === 'KeyE' || input.action === 'export') {
+      handleExport(false);
+    } else if (input.key === 'Space' || input.action === 'pause') {
+      state.paused = !state.paused;
+      updateHud();
+    } else if (input.key === 'KeyR' || input.action === 'reset') {
+      state.paused = false;
+      setMode('diorama', true);
+    }
+    renderFrame();
+    return this.observe();
+  },
+  setState(partial = {}) {
+    if (typeof partial.mode === 'string' && MODES.includes(partial.mode)) {
+      setMode(partial.mode, true);
+    }
+    if (typeof partial.paused === 'boolean') {
+      state.paused = partial.paused;
+      updateHud();
+    }
+    if (partial.camera && typeof partial.camera === 'object') setCameraSpherical(partial.camera);
+    if (typeof partial.azimuth === 'number' || typeof partial.polar === 'number' || typeof partial.distance === 'number') {
+      setCameraSpherical(partial);
+    }
+    renderFrame();
+    return this.observe();
+  },
+};
+
+function tick(now) {
+  const dt = Math.min(0.1, Math.max(0, (now - lastNow) / 1000));
+  lastNow = now;
+  if (!state.paused) simTime += dt;
+  renderFrame();
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

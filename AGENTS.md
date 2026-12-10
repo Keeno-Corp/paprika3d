@@ -44,8 +44,12 @@ match `event.code`.
 
 - The full method and rules: `skills/threejs-game/SKILL.md`, with its starter templates (plain three.js, React Three
   Fiber, Rapier) in `templates/` and its references (`references/geometry.md`, `references/optimize.md` and more) beside it. One task each: `skills/threejs-screenshot/`, `threejs-visual-regression/`,
-  `threejs-play/`, `threejs-test/`, `threejs-perf/`, `threejs-glb-audit/`, `threejs-to-unity/` and `threejs-to-unreal/`. A pop-up paper look:
-  `skills/papercraft/` (by Shikhar, github.com/xikhar/papercraft, MIT).
+  `threejs-play/`, `threejs-test/`, `threejs-perf/`, `threejs-glb-audit/`, `threejs-to-unity/` and `threejs-to-unreal/`.
+  Fourteen MIT art-style skills (`skills/papercraft/`, `pixel-diorama/`, `inkworks/`, `psx-lowpoly/`, `painterly/`,
+  `ghibli-anime/`, `pixelcore/`, `living-ascii/`, `dither-1bit/`, `crosshatch-sketch/`, `comic-halftone/`,
+  `voxel-art/`, `moebius-sable/` and `claymation/`) and six MIT procedural 3D asset-building skills
+  (`skills/ez-tree/`, `procedural-buildings/`, `procedural-worlds/`, `procedural-ik/`, `procedural-rocks/` and
+  `prop-craft/`), each with `window.__game` templates.
 - The `open` tool puts `geo.js` (booleans, hull, extrude, revolve, seeded scatter) and `fx.js` (sound effects, canvas
   textures, particle bursts, a first-load stage, texture coordinates, placement rules, Gerstner water, wind-swayed grass, leaf and conifer cards, an engine handoff GLB
   and its Unreal import script) in the project; `unity_export` writes the open page's scene as a Unity 6 project.

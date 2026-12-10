@@ -195,7 +195,7 @@ setBaseColorFactor(rgba) {
     }
 ```
 
-The drawn pixels differ, `#308a35` on the lid in model-viewer and `#005d15` in three.js, because each page lights the same material its own way: model-viewer with its environment and tone mapping, the three.js page with one hemisphere light and ACES tone mapping. To make the two look alike, match the lighting, not the colour. Giving a part its own material, and checking every swatch, is in the [configurator guide](/guides/threejs-change-material-color-configurator).
+The drawn pixels differ, `#308a35` on the lid in model-viewer and `#005d15` in three.js, because each page lights the same material its own way: model-viewer with its environment and tone mapping, the three.js page with one hemisphere light and ACES tone mapping. To make the two look alike, match the lighting, not the colour. Giving a part its own material, and checking every swatch, is in the [configurator guide](/guides/threejs-change-material-color-configurator), and checking each variant file with `model_audit` is in the [configurator reference](/references/configurator).
 
 ## The page
 

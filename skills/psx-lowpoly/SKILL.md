@@ -1,12 +1,6 @@
 ---
 name: psx-lowpoly
-description: >-
-  Builds three.js games and scenes in the PS1 / PSX retro low-poly style (late-90s PlayStation look): the scene
-  rendered at 240 lines and upscaled with hard pixels, the PS1 dither and 15-bit colour, trembling snapped vertices,
-  swimming affine textures, fog over a short draw distance, an optional CRT, and low-poly models in the era's budgets
-  (smooth-shaded bodies, faceted hair and props, one small nearest-filtered texture atlas). Use when the request or
-  its pictures say PS1, PSX, PlayStation 1, retro 3D, low-poly horror, 32-bit era, vertex wobble, affine textures or
-  dithered low-res 3D. Checked with paprika3d's open and look.
+description: "PS1/PSX retro low-poly 3D in three.js: 240p render, PS1 dither, vertex snapping, affine textures, fog, CRT and low-poly lofting. Use for PS1, PSX, PlayStation 1 or retro low-poly horror."
 license: MIT
 compatibility: The template and the shader kit run in any browser with WebGL2 (three.js r187 from jsDelivr through an import map; the kit needs three >= 0.160 and nothing else). No packages to install. With paprika3d, open, look, interact, observe, eval and perf check the page; model_run and model_look build and check the low-poly models.
 metadata:

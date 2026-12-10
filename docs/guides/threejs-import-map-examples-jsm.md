@@ -1,8 +1,8 @@
 ---
-title: three.js import map for three/addons: load OrbitControls and loaders from examples/jsm without a bundler
+title: three.js import map from a CDN: OrbitControls and three/addons
 phrase: three.js import map
 description: Why three.js needs an import map, what three/addons/ maps to and why it must point at examples/jsm/ in a browser, a CDN-only page pinned to one release, and editor completion; with what the paprika3d plugin's open tool reports for each mistake: an unmapped three, an unmapped three/addons/, the alias path answering 404, and a CDN map an old release behind.
-meta: The three.js import map for three/addons: why three needs one, where three/addons/ must point, and what each broken map prints, checked with open.
+meta: "A working three.js import map for a CDN or node_modules: map three and three/addons/ to examples/jsm, pin one release, load OrbitControls with no bundler."
 intent: import-three-examples-jsm-importmap
 queries:
   - "Why does Three.js require a import map?"
@@ -15,7 +15,7 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# three.js import map for three/addons: load OrbitControls and loaders from examples/jsm without a bundler
+# three.js import map from a CDN: OrbitControls and three/addons
 
 ## Why three.js needs an import map
 

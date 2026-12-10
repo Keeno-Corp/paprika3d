@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.4.7 (2026-12-10)
+
+Thirteen MIT-licensed art-style and procedural 3D asset-building skills join the plugin, each adapted with zero-install
+CDN import maps, `event.code` controls, `window.__game` bridges, `quality-bar.jpg` references and `paprika-make` look
+hooks:
+
+- **Seven new art-style skills:** `living-ascii` (`yusen-dev/living-ascii`, directional 5x7 stroke-glyph ASCII image
+  loops and a GPU structure-tensor 3D scene pass), `dither-1bit` (`niccolofanton/dithering-shader`, ordered Bayer
+  1-bit *Obra Dinn* and retro palette dithering), `crosshatch-sketch` (`spite/sketch`, Sobel ink contours, 4-level
+  directional tonal hatching and sketchbook paper grain), `comic-halftone` (`VelkinaStudio/inkwell`, Spider-Verse cel
+  posterization, rotated CMYK / Ben-Day halftone dots, bold outlines and stepped 12 fps animation), `voxel-art`
+  (`pinion05/voxelize-3d-model`, mesh voxelizer, contact-culled `VoxelGrid` with baked 26-neighbor ambient occlusion
+  and `.glb` export), `moebius-sable` (hand-inked depth+normal outlines, desert cel bands and shadow hatching) and
+  `claymation` (procedural thumbprint normal maps, soft subsurface wrap lighting, 12 fps sculpt-jitter and tilt-shift).
+- **Six procedural 3D asset-building skills:** `ez-tree` (`dgreenheck/ez-tree`, multi-species procedural trees with
+  canvas bark/leaf textures, wind sway, LODs and `.glb` export), `procedural-buildings`
+  (`achrefelouafi/BuildingGeneratorThreeJS`, instanced multi-story urban facades, balconies, awnings, storefronts and
+  rooftop props), `procedural-worlds` (`majidmanzarpour/threejs-procedural-dungeon`, `Fennec-hub/three-wfc` and
+  `LingDong-/ndwfc`, Delaunay/MST semantic dungeons and 2D/3D Wave Function Collapse villages), `procedural-ik`
+  (`majidmanzarpour/threejs-procedural-spider`, zero-rig analytic 2-bone/3-bone IK legs, wave/tripod gait controller
+  and terrain raycast stepping), `procedural-rocks` (`reed-soul/SeedRock` + `MarchingCubes`, erosion rocks, basalt
+  cliffs and SDF stone arches with `.glb` export) and `prop-craft` (parametric hard-surface prop kitbashing with
+  procedural PBR canvas maps and `.glb` export).
+- **Skill discovery and routing across all 46 skills:** compressed skill descriptions from 19.9k to 9.1k chars so
+  clients never truncate skills, added a zero-LLM `UserPromptSubmit` skill-router hook (`hooks/route-skills.ts`) for
+  Claude Code and Codex, added a style/asset routing index inside `threejs-game`, and added contextual
+  `paprika3d://skills/<name>/SKILL.md` hints to `asset_search` and `model_run` replies for every MCP client.
+
 ## 0.4.6 (2026-12-06)
 
 An idle page no longer reloads under the next call. The harness pauses a page left idle for 10 s, which closed its dev

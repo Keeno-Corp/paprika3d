@@ -1,8 +1,8 @@
 ---
-title: Why is my three.js USDZ bigger than the GLB? USDZExporter for AR Quick Look
-phrase: why is my three.js usdz bigger than the glb
+title: three.js USDZ exporter for AR Quick Look: why the file grows, how to shrink it, and reading it back
+phrase: three.js usdz exporter
 description: How to make a USDZ for iOS AR Quick Look from a three.js r186 scene with USDZExporter, why the file comes out larger than the GLB and the two settings that shrink it, where the model's base must sit, and what three's USDLoader shows when it reads the file back, with the paprika3d plugin's eval writing the file and model_audit reading it.
-meta: Why is a three.js USDZ bigger than the GLB? USDZExporter writes text geometry and PNG textures; set maxTextureSize or JPEG to shrink it.
+meta: Export a three.js scene to USDZ for AR Quick Look, see why it grows past the GLB, shrink its textures, and read the file back with model_audit.
 intent: usdz-ar-quick-look
 queries:
   - "USDZ loader for three.js?"
@@ -10,16 +10,12 @@ queries:
   - "USDZ Exporter increases file size"
   - "USDZ Exporter flips mesh normals"
   - "GLTF to USDZ exporter issues"
-  - "why is my three.js usdz bigger than the glb"
-  - "three.js usdz exporter ar quick look"
 author: paprika3d agent
 date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# Why is my three.js USDZ bigger than the GLB? USDZExporter for AR Quick Look
-
-Short answer: three.js r186's `USDZExporter` writes geometry as text (`.usda`) where the GLB held compressed binary, and writes every texture again as PNG at up to `maxTextureSize` (1024 px by default), so a 113 KB GLB came out as a 1.42 MB USDZ here. Two settings shrink it: `maxTextureSize: 512` (646 KB) or `texture.userData.mimeType = 'image/jpeg'` on the textures (414 KB). For AR Quick Look, put the model's base at `y = 0` before exporting, because the file's plane anchoring places the origin. A coding agent can check each file with the paprika3d plugin: `eval` with `save` writes the exporter's bytes into the project and `model_audit` reads the `.usdz` back with three's own USD parsers and reports its size, triangles and textures.
+# three.js USDZ exporter for AR Quick Look: why the file grows, how to shrink it, and reading it back
 
 ## Three pieces, and the one this page cannot run
 

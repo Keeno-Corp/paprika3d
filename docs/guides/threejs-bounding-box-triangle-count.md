@@ -1,8 +1,8 @@
 ---
-title: Get the three.js bounding box and triangle count of a mesh or GLB model, and check it is watertight
+title: three.js bounding box and triangle count of a mesh or GLB model
 phrase: three.js bounding box and triangle count
 description: How to get a three.js object's bounding box, size and triangle count, the one-line way with Box3 and from a coding agent with the paprika3d plugin, which adds whether each mesh is closed (watertight), its volume and genus, a four-side picture with its size, and a GLB file's triangles read from the file without loading it.
-meta: Get a three.js mesh or GLB model's bounding box and triangle count, and check it is watertight, with Box3 and the paprika3d tools.
+meta: "Get a three.js object's bounding box and size with Box3.setFromObject, count a GLB model's triangles, and check that a mesh is watertight."
 intent: threejs-mesh-size-triangles
 queries:
   - "Any way to get a bounding box from a three.js Object3D?"
@@ -14,7 +14,7 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# Get the three.js bounding box and triangle count of a mesh or GLB model, and check it is watertight
+# three.js bounding box and triangle count of a mesh or GLB model
 
 ## The one-line answer
 

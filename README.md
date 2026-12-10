@@ -46,6 +46,8 @@ Needs Google Chrome and Node 20.11 or later; the Claude Code plugin needs Claude
 
 Then, in Claude Code, type `/paprika3d:paprika-make <request>` to make a game or 3D page from one request. In any agent, ask it to **use paprika3d to playtest** a page you already have.
 
+Try the [Three.js MCP server walkthrough](https://paprika3d.com/docs/guides/threejs-mcp-server?ref=readme) to open a page, diagnose a missing coin and verify the fix.
+
 In Codex, open a new session after installing the plugin and invoke `$paprika-make` or `$paprika-loop`. The loop uses the signed-in Codex CLI for its builder and judge sessions.
 
 ### How do I add the three.js MCP server to Codex, Cursor or opencode?
@@ -165,11 +167,11 @@ Yes. `npx -y paprika3d serve` is a three.js MCP server for Claude Code, Codex, C
 
 Every tool, with its arguments and when to reach for it: [what the plugin adds](https://paprika3d.com/docs/plugin?ref=readme).
 
-## three.js skills for Claude Code, Codex and Cursor
+## Three.js agent skills for Claude Code, Codex and Cursor
 
 ### Which three.js skills does paprika3d add?
 
-Each skill is a `SKILL.md` your agent loads when the task matches. The `threejs-` skills and the seven style skills work in any agent that reads skills; the `paprika-` ones are written for Claude Code (and Codex via `$paprika-make` and `$paprika-loop`).
+Each skill is a `SKILL.md` your agent loads when the task matches. The `threejs-` skills, the fourteen art-style skills, the six procedural 3D asset-building skills and the UI/canvas skills work in any agent that reads skills; the `paprika-` ones are written for Claude Code (and Codex via `$paprika-make` and `$paprika-loop`).
 
 | Skill | Use it to |
 |---|---|
@@ -189,6 +191,33 @@ Each skill is a `SKILL.md` your agent loads when the task matches. The `threejs-
 | `painterly` | A painted or watercolour look for three.js: a Kuwahara brush-stroke pass with paper, wet edges and granulation, and a template scene ([pmndrs/react-postprocessing](https://github.com/pmndrs/react-postprocessing), [cloveric/claude-drawing-skill](https://github.com/cloveric/claude-drawing-skill), MIT) |
 | `ghibli-anime` | Hand-painted Ghibli / anime worlds: painted sky and cumulus, soft toon bands with warm shadows, puffy foliage, wind in grass, brushed scenery, cel characters with ink outlines on twos ([nicksonthc/ghibli-threejs](https://github.com/nicksonthc/ghibli-threejs), [Jasbenben/cel-toon-3d](https://github.com/Jasbenben/cel-toon-3d), [xymeow/three-anime-style](https://github.com/xymeow/three-anime-style), MIT) |
 | `pixelcore` | Layered, deferred-lit 2D pixel-art games, scenes, seamless loops, characters and UI on a zero-dependency WebGL2 engine, procedural with no sprite sheets ([xikhar/pixelcore](https://github.com/xikhar/pixelcore), MIT) |
+| `living-ascii` | Directional living ASCII art for three.js: bring still images to life as ~160k swaying strands with turning 5x7 stroke glyphs and seamless MP4 loops, or render any 3D three.js scene through its true-colour directional ASCII pass ([yusen-dev/living-ascii](https://github.com/yusen-dev/living-ascii), MIT) |
+| `dither-1bit` | 1-bit *Obra Dinn* and retro ordered Bayer dithering post-pass for three.js with classic palettes (Obra Dinn, Mac 1-bit, Game Boy, Amber CRT, 4-colour) ([niccolofanton/dithering-shader](https://github.com/niccolofanton/dithering-shader), MIT) |
+| `crosshatch-sketch` | Pen-and-ink cross-hatching, engraving and graphite sketch post-pass for three.js with Sobel contours, 4-level tonal hatching and sketchbook paper grain ([spite/sketch](https://github.com/spite/sketch), MIT) |
+| `comic-halftone` | Comic-book / Spider-Verse halftone look for three.js: cel posterization, rotated CMYK / Ben-Day shadow dots, bold ink outlines, print misregistration and stepped 12 fps motion ([VelkinaStudio/inkwell](https://github.com/VelkinaStudio/inkwell), MIT) |
+| `voxel-art` | MagicaVoxel-style 3D voxel art and mesh voxelizer for three.js with contact-culled geometry, baked 26-neighbor warm ambient occlusion, palette snapping and `.glb` export ([pinion05/voxelize-3d-model](https://github.com/pinion05/voxelize-3d-model), MIT) |
+| `moebius-sable` | Moebius / *Sable* graphic-novel 3D look: hand-inked depth+normal Sobel outlines, flat sun-bleached desert cel bands, shadow-only hatching and horizon haze (MIT) |
+| `claymation` | Stop-motion plasticine / clay look for three.js: procedural thumbprint normal maps, soft subsurface wrap lighting, stepped 12 fps sculpt-jitter and miniature tilt-shift (MIT) |
+| `ez-tree` | Procedural multi-species 3D trees and foliage in three.js (oak, pine, aspen, willow, bush) with procedural bark/leaf textures, wind sway, LODs and `.glb` export ([dgreenheck/ez-tree](https://github.com/dgreenheck/ez-tree), MIT) |
+| `procedural-buildings` | Modular procedural multi-story 3D buildings in three.js with instanced facades, windows, balconies, awnings, AC units, storefronts, rooftop props and `.glb` export ([achrefelouafi/BuildingGeneratorThreeJS](https://github.com/achrefelouafi/BuildingGeneratorThreeJS), MIT) |
+| `procedural-worlds` | Procedural 3D dungeon generator (Delaunay/MST room graphs + semantics + themes) and 2D/3D Wave Function Collapse village/tile world solver ([majidmanzarpour/threejs-procedural-dungeon](https://github.com/majidmanzarpour/threejs-procedural-dungeon), [Fennec-hub/three-wfc](https://github.com/Fennec-hub/three-wfc), [LingDong-/ndwfc](https://github.com/LingDong-/ndwfc), MIT) |
+| `procedural-ik` | Zero-rig procedural articulated 3D creatures in three.js: analytic 2-bone/3-bone IK legs, wave/tripod gait controller, terrain raycast stepping and spring body suspension ([majidmanzarpour/threejs-procedural-spider](https://github.com/majidmanzarpour/threejs-procedural-spider), MIT) |
+| `procedural-rocks` | Erosion-sculpted procedural rocks, basalt cliffs and `MarchingCubes` SDF stone arches/caves in three.js with strata/moss vertex colours and `.glb` export ([reed-soul/SeedRock](https://github.com/reed-soul/SeedRock), MIT) |
+| `prop-craft` | Parametric hard-surface 3D prop building and kitbashing for three.js and `model_run` (lanterns, crates, bridges, barrels, furniture, signposts) with procedural PBR canvas maps and `.glb` export (MIT) |
+| `extract-taste` | Turn a site, image, video or app into a live HTML canvas of its taste: palette, fonts, type scale, signature moment and key elements ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
+| `session-reels` | Turn past coding-agent sessions into a swipeable feed of short MP4 reels ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
+| `filming-software` | Make product films of software on a real screen through a real lens with moving shots, hard cuts and frame-by-frame MP4 rendering ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
+| `photographing-software` | Make photographic images of software on realistic 3D device screens with depth of field, room light and film finish ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
+| `device-frames` | Frame screenshots, videos and live mockups inside phone, tablet, watch, laptop, monitor or browser hardware ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
+| `create-canvas` | Build a freeform interactive canvas to explore, compare and iterate on ideas ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
+| `component-canvas` | Explore existing UI components and their variants in a full-screen pan-and-zoom canvas ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
+| `create-design-md` | Document an existing product's design tokens and visual conventions in `DESIGN.md` ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
+| `improve-ui` | Audit a product surface against its design system and write self-contained implementation plans for verified UI issues ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
+| `ui-skills-root` | Route UI work to the smallest useful set of UI skills ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
+| `baseline-ui` | Clean up spacing, hierarchy, typography and layout issues in UI code ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
+| `fixing-accessibility` | Audit and fix HTML accessibility issues (ARIA, keyboard navigation, focus, contrast, forms) ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
+| `fixing-metadata` | Audit and fix HTML metadata, canonical URLs, Open Graph, Twitter cards, favicons and JSON-LD ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
+| `fixing-motion-performance` | Diagnose and fix CSS/JS animation jank, layout thrashing and scroll-linked motion ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
 
 ### How do I install a three.js skill in Claude Code, Codex or Cursor?
 
@@ -198,6 +227,10 @@ Each skill is a `SKILL.md` your agent loads when the task matches. The `threejs-
 ### Is a three.js skill enough on its own?
 
 No. A skill is text: it tells the agent how to build and check a scene, but it cannot open the page. paprika3d's skills point to tools (`open`, `look`, `interact`, `perf`) that run the page in headless Chrome and report what is actually drawn. [three.js skills for Claude Code](https://paprika3d.com/docs/guides/threejs-skills-for-claude-code?ref=readme) walks through one on a real page.
+
+### Can I use paprika3d with other three.js agent skills packs?
+
+Yes. Skills load side by side, each when its description matches the task, so a graphics or reference pack (lighting, materials, shaders, post-processing) and paprika3d's skills work together: the pack shapes the code the agent writes, and paprika3d's skills and tools open the page and check what that code drew.
 
 ## How it works
 

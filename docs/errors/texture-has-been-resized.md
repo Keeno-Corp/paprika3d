@@ -1,8 +1,8 @@
 ---
-title: three.js Texture has been resized from: the image is over the GPU's maxTextureSize
+title: three.js "Texture has been resized from": cause and fix
 phrase: texture has been resized from
 description: What three.js means by "THREE.WebGLRenderer: Texture has been resized from (WxH) to (WxH).", the resize in WebGLTextures.js that runs when an image is larger than the GPU's maxTextureSize, why it shows up on phones and with large GLB textures, and how to see it through the paprika3d plugin's eval reply.
-meta: three.js "THREE.WebGLRenderer: Texture has been resized from (12000x750) to (8192x512)": what triggers it and how to fix it.
+meta: three.js shrinks any texture larger than the GPU's maxTextureSize, common on phones and with big GLB textures. What triggers the warning and how to fix it.
 intent: error-texture-resized
 message: THREE.WebGLRenderer: Texture has been resized from (12000x750) to (8192x512).
 queries:

@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Classical Temple Rotunda - Crosshatch Sketch</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #f6efe0; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #hud {
+    position: fixed; left: 16px; bottom: 14px;
+    font: 13px/1.35 Georgia, serif;
+    color: #2c241d; background: rgba(246, 239, 224, 0.84);
+    padding: 6px 11px; border: 1px solid rgba(44, 36, 29, 0.28);
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<div id="hud">Drag to orbit, scroll to zoom. M mode (<span id="mode-label">pen-ink</span>), P sketch on/off, Space pause.</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+<script type="module">
+// Classical temple rotunda architectural still-life drawn through CrosshatchPass
+// (procedural tonal crosshatching, engraving and graphite sketch after spite/sketch, MIT).
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CrosshatchPass } from './crosshatch-pass.js';
+
+const modeLabel = document.getElementById('mode-label');
+
+const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1); // Keep 1x so ink hatch spacing stays crisp and consistent
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.5, 280);
+const DEFAULT_CAM = new THREE.Vector3(14.8, 7.6, 17.8);
+const DEFAULT_TARGET = new THREE.Vector3(0.0, 4.4, 0.0);
+camera.position.copy(DEFAULT_CAM);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.copy(DEFAULT_TARGET);
+controls.enableDamping = true;
+controls.minDistance = 8;
+controls.maxDistance = 58;
+controls.maxPolarAngle = 1.46;
+controls.update();
+
+// Deterministic PRNG for procedural travertine textures and cypress scatter
+let seed = 1756;
+const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+function canvasTex(w, h, draw, srgb = true) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+// Bright sunlit parchment sky gradient (sky pixels stay clean paper in CrosshatchPass)
+scene.background = canvasTex(16, 256, (g, w, h) => {
+  const gr = g.createLinearGradient(0, 0, 0, h);
+  gr.addColorStop(0.0, '#cfe0ee');
+  gr.addColorStop(0.55, '#eae4d4');
+  gr.addColorStop(1.0, '#f7eed9');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, w, h);
+});
+scene.fog = new THREE.Fog('#ede4cf', 45, 165);
+
+// Travertine stone block texture
+const stoneTex = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#ddd3bf';
+  g.fillRect(0, 0, w, h);
+  for (let r = 0; r < 6; r++) {
+    const y = r * (h / 6);
+    const ox = (r % 2) * 32;
+    for (let c = -1; c < 5; c++) {
+      const v = 205 + Math.floor(rand() * 34);
+      g.fillStyle = `rgb(${v},${v - 9},${v - 24})`;
+      g.fillRect(c * 64 + ox + 1, y + 1, 62, h / 6 - 2);
+    }
+    g.fillStyle = 'rgba(95, 82, 65, 0.25)';
+    g.fillRect(0, y, w, 2);
+  }
+});
+stoneTex.repeat.set(3, 3);
+
+// Courtyard flagstone paving texture
+const paveTex = canvasTex(512, 512, (g, w, h) => {
+  g.fillStyle = '#cfc3ad';
+  g.fillRect(0, 0, w, h);
+  const step = 64;
+  for (let y = 0; y < h; y += step) {
+    for (let x = 0; x < w; x += step) {
+      const v = 190 + Math.floor(rand() * 38);
+      g.fillStyle = `rgb(${v},${v - 11},${v - 26})`;
+      g.fillRect(x + 2, y + 2, step - 4, step - 4);
+    }
+  }
+});
+paveTex.repeat.set(14, 14);
+
+// --- Crisp Mediterranean raking sunlight for strong 4-level hatching contrast ---
+const hemi = new THREE.HemisphereLight('#f2ebd8', '#6b5e4c', 0.56);
+scene.add(hemi);
+
+const sun = new THREE.DirectionalLight('#fff5de', 2.45);
+sun.position.set(18, 22, 13);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -22;
+sun.shadow.camera.right = 22;
+sun.shadow.camera.top = 22;
+sun.shadow.camera.bottom = -18;
+sun.shadow.camera.near = 2;
+sun.shadow.camera.far = 85;
+sun.shadow.bias = -0.0004;
+scene.add(sun);
+
+const coolBounce = new THREE.DirectionalLight('#b9cde0', 0.42);
+coolBounce.position.set(-16, 8, -14);
+scene.add(coolBounce);
+
+// --- Materials ---
+const marbleMat = new THREE.MeshStandardMaterial({
+  color: '#ede4d2',
+  map: stoneTex,
+  roughness: 0.78,
+  metalness: 0.04,
+});
+const travertineMat = new THREE.MeshStandardMaterial({
+  color: '#d8cbb4',
+  map: stoneTex,
+  roughness: 0.88,
+  metalness: 0.03,
+});
+const terracottaMat = new THREE.MeshStandardMaterial({
+  color: '#b86843',
+  roughness: 0.62,
+  metalness: 0.08,
+});
+const bronzeMat = new THREE.MeshStandardMaterial({
+  color: '#5a503f',
+  roughness: 0.45,
+  metalness: 0.52,
+});
+const foliageMat = new THREE.MeshStandardMaterial({
+  color: '#3f573d',
+  roughness: 0.92,
+  metalness: 0.0,
+  flatShading: true,
+});
+const hillsideMat = new THREE.MeshStandardMaterial({
+  color: '#c2b698',
+  roughness: 0.95,
+  metalness: 0.0,
+});
+
+// --- Courtyard terrace & gentle surrounding hills ---
+const groundGeo = new THREE.PlaneGeometry(180, 180, 72, 72);
+groundGeo.rotateX(-Math.PI / 2);
+const gPos = groundGeo.attributes.position;
+for (let i = 0; i < gPos.count; i++) {
+  const x = gPos.getX(i);
+  const z = gPos.getZ(i);
+  const d = Math.hypot(x, z);
+  let y = 0;
+  if (d > 14) {
+    const t = Math.min(1, (d - 14) / 28);
+    y = (Math.sin(x * 0.075) * Math.cos(z * 0.065) * 4.2 + 2.8) * t * t - 0.8 * t;
+  }
+  gPos.setY(i, y);
+}
+groundGeo.computeVertexNormals();
+const ground = new THREE.Mesh(groundGeo, hillsideMat);
+ground.name = 'hills';
+ground.receiveShadow = true;
+scene.add(ground);
+
+const courtyard = new THREE.Mesh(
+  new THREE.CylinderGeometry(13.5, 14.0, 0.36, 48),
+  new THREE.MeshStandardMaterial({ color: '#ddd2be', map: paveTex, roughness: 0.88 })
+);
+courtyard.name = 'courtyard';
+courtyard.position.y = 0.08;
+courtyard.receiveShadow = true;
+scene.add(courtyard);
+
+// Low semicircular stone retaining balustrade behind the rotunda
+const wallGroup = new THREE.Group();
+wallGroup.name = 'balustrade';
+for (let i = 0; i < 16; i++) {
+  const a = Math.PI * 0.82 + (i / 15) * Math.PI * 1.12;
+  const r = 11.4;
+  const post = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.35, 0.65), travertineMat);
+  post.position.set(Math.cos(a) * r, 0.85, Math.sin(a) * r);
+  post.rotation.y = -a;
+  post.castShadow = post.receiveShadow = true;
+  wallGroup.add(post);
+}
+const wallArc = new THREE.Mesh(
+  new THREE.TorusGeometry(11.4, 0.28, 8, 40, Math.PI * 1.12),
+  marbleMat
+);
+wallArc.rotation.x = Math.PI / 2;
+wallArc.rotation.z = Math.PI * 0.82;
+wallArc.position.y = 1.52;
+wallArc.castShadow = wallArc.receiveShadow = true;
+wallGroup.add(wallArc);
+scene.add(wallGroup);
+
+// --- Classical Temple Rotunda ---
+const temple = new THREE.Group();
+temple.name = 'temple_rotunda';
+scene.add(temple);
+
+// 3-step circular crepidoma plinth
+const stepSpecs = [
+  [6.3, 6.5, 0.42, 0.42],
+  [5.75, 5.95, 0.42, 0.84],
+  [5.2, 5.4, 0.44, 1.26],
+];
+for (const [rt, rb, h, y] of stepSpecs) {
+  const step = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 40), marbleMat);
+  step.position.y = y;
+  step.castShadow = step.receiveShadow = true;
+  temple.add(step);
+}
+
+// Helper: fluted classical Doric column geometry so view-space normals catch crisp ink flutes
+function makeFlutedColumnGeo(radiusTop, radiusBottom, height, flutes = 16) {
+  const segs = flutes * 3;
+  const geo = new THREE.CylinderGeometry(radiusTop, radiusBottom, height, segs, 6, false);
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i);
+    const y = p.getY(i);
+    const z = p.getZ(i);
+    const r = Math.hypot(x, z);
+    if (r > 0.01) {
+      const ang = Math.atan2(z, x);
+      const endFade = THREE.MathUtils.smoothstep(Math.abs(y), height * 0.49, height * 0.42);
+      const groove = (Math.cos(ang * flutes) * 0.5 + 0.5) * 0.055 * endFade;
+      const scale = (r - groove) / r;
+      p.setX(i, x * scale);
+      p.setZ(i, z * scale);
+    }
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+const colShaftGeo = makeFlutedColumnGeo(0.36, 0.44, 4.9, 14);
+const colBaseGeo = new THREE.CylinderGeometry(0.54, 0.62, 0.34, 20);
+const colTorusGeo = new THREE.TorusGeometry(0.47, 0.085, 8, 20);
+const colEchinusGeo = new THREE.CylinderGeometry(0.62, 0.38, 0.34, 20);
+const colAbacusGeo = new THREE.BoxGeometry(1.16, 0.22, 1.16);
+
+const COL_COUNT = 8;
+const COL_RADIUS = 4.35;
+for (let i = 0; i < COL_COUNT; i++) {
+  const a = (i / COL_COUNT) * Math.PI * 2 + Math.PI / 8;
+  const col = new THREE.Group();
+  col.position.set(Math.cos(a) * COL_RADIUS, 1.48, Math.sin(a) * COL_RADIUS);
+  col.rotation.y = -a;
+
+  const base = new THREE.Mesh(colBaseGeo, travertineMat);
+  base.position.y = 0.17;
+  base.castShadow = base.receiveShadow = true;
+  col.add(base);
+
+  const torus = new THREE.Mesh(colTorusGeo, marbleMat);
+  torus.rotation.x = Math.PI / 2;
+  torus.position.y = 0.38;
+  col.add(torus);
+
+  const shaft = new THREE.Mesh(colShaftGeo, marbleMat);
+  shaft.position.y = 2.82;
+  shaft.castShadow = shaft.receiveShadow = true;
+  col.add(shaft);
+
+  const ech = new THREE.Mesh(colEchinusGeo, marbleMat);
+  ech.position.y = 5.42;
+  ech.castShadow = ech.receiveShadow = true;
+  col.add(ech);
+
+  const abacus = new THREE.Mesh(colAbacusGeo, travertineMat);
+  abacus.position.y = 5.68;
+  abacus.castShadow = abacus.receiveShadow = true;
+  col.add(abacus);
+
+  temple.add(col);
+}
+
+// Circular entablature architrave, frieze & dentil cornice
+const architrave = new THREE.Mesh(
+  new THREE.CylinderGeometry(4.92, 4.86, 0.72, 40, 1, false),
+  marbleMat
+);
+architrave.position.y = 7.62;
+architrave.castShadow = architrave.receiveShadow = true;
+temple.add(architrave);
+
+const friezeRing = new THREE.Mesh(
+  new THREE.TorusGeometry(4.82, 0.16, 8, 40),
+  travertineMat
+);
+friezeRing.rotation.x = Math.PI / 2;
+friezeRing.position.y = 8.05;
+temple.add(friezeRing);
+
+// Carved dentil blocks beneath the overhanging cornice
+const dentilGeo = new THREE.BoxGeometry(0.32, 0.24, 0.36);
+for (let i = 0; i < 32; i++) {
+  const a = (i / 32) * Math.PI * 2;
+  const d = new THREE.Mesh(dentilGeo, marbleMat);
+  d.position.set(Math.cos(a) * 4.95, 8.24, Math.sin(a) * 4.95);
+  d.rotation.y = -a;
+  d.castShadow = true;
+  temple.add(d);
+}
+
+const cornice = new THREE.Mesh(
+  new THREE.CylinderGeometry(5.38, 5.05, 0.38, 40),
+  travertineMat
+);
+cornice.position.y = 8.52;
+cornice.castShadow = cornice.receiveShadow = true;
+temple.add(cornice);
+
+// Coffered classical dome with radial stone ribs & finial
+const dome = new THREE.Mesh(
+  new THREE.SphereGeometry(4.45, 32, 18, 0, Math.PI * 2, 0, Math.PI * 0.46),
+  marbleMat
+);
+dome.position.y = 8.65;
+dome.scale.set(1, 0.68, 1);
+dome.castShadow = dome.receiveShadow = true;
+temple.add(dome);
+
+for (let i = 0; i < 12; i++) {
+  const a = (i / 12) * Math.PI * 2;
+  const rib = new THREE.Mesh(
+    new THREE.TorusGeometry(4.48, 0.08, 6, 20, Math.PI * 0.45),
+    travertineMat
+  );
+  rib.position.y = 8.65;
+  rib.rotation.y = a;
+  rib.scale.set(1, 0.68, 1);
+  temple.add(rib);
+}
+
+const cupolaBase = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.85, 0.55, 16), travertineMat);
+cupolaBase.position.y = 11.75;
+cupolaBase.castShadow = true;
+temple.add(cupolaBase);
+
+const finialOrb = new THREE.Mesh(new THREE.SphereGeometry(0.34, 14, 12), bronzeMat);
+finialOrb.position.y = 12.25;
+finialOrb.castShadow = true;
+temple.add(finialOrb);
+
+// --- Central focal still-life: carved pedestal, classical Greek amphora & bronze armillary ---
+const centerpiece = new THREE.Group();
+centerpiece.name = 'amphora_monument';
+centerpiece.position.set(0, 1.48, 0);
+temple.add(centerpiece);
+
+const pedBase = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.42, 2.15), travertineMat);
+pedBase.position.y = 0.21;
+pedBase.castShadow = pedBase.receiveShadow = true;
+centerpiece.add(pedBase);
+
+const pedBody = new THREE.Mesh(new THREE.BoxGeometry(1.55, 1.55, 1.55), marbleMat);
+pedBody.position.y = 1.18;
+pedBody.castShadow = pedBody.receiveShadow = true;
+centerpiece.add(pedBody);
+
+const pedCap = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.26, 1.92), travertineMat);
+pedCap.position.y = 2.08;
+pedCap.castShadow = pedCap.receiveShadow = true;
+centerpiece.add(pedCap);
+
+// Classical Greek amphora urn via LatheGeometry
+const urnProfile = [
+  new THREE.Vector2(0.0, 0.0),
+  new THREE.Vector2(0.46, 0.0),
+  new THREE.Vector2(0.48, 0.14),
+  new THREE.Vector2(0.24, 0.34),
+  new THREE.Vector2(0.52, 0.75),
+  new THREE.Vector2(0.84, 1.35),
+  new THREE.Vector2(0.76, 1.78),
+  new THREE.Vector2(0.34, 2.05),
+  new THREE.Vector2(0.29, 2.48),
+  new THREE.Vector2(0.52, 2.74),
+  new THREE.Vector2(0.44, 2.78),
+  new THREE.Vector2(0.22, 2.46),
+];
+const amphora = new THREE.Mesh(new THREE.LatheGeometry(urnProfile, 28), terracottaMat);
+amphora.name = 'amphora';
+amphora.position.y = 2.21;
+amphora.castShadow = amphora.receiveShadow = true;
+centerpiece.add(amphora);
+
+// Twin sculpted amphora handles
+for (const side of [-1, 1]) {
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(side * 0.32, 2.45, 0),
+    new THREE.Vector3(side * 0.88, 2.52, 0),
+    new THREE.Vector3(side * 1.04, 1.92, 0),
+    new THREE.Vector3(side * 0.72, 1.52, 0),
+  ]);
+  const handle = new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.075, 8, false), terracottaMat);
+  handle.position.y = 2.21;
+  handle.castShadow = true;
+  centerpiece.add(handle);
+}
+
+// Rotating bronze celestial armillary rings hovering above the amphora
+const armillary = new THREE.Group();
+armillary.name = 'armillary';
+armillary.position.y = 5.45;
+const ringA = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.045, 8, 32), bronzeMat);
+const ringB = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.04, 8, 28), bronzeMat);
+ringB.rotation.x = Math.PI / 2.4;
+const ringC = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.035, 8, 24), bronzeMat);
+ringC.rotation.y = Math.PI / 3;
+armillary.add(ringA, ringB, ringC);
+centerpiece.add(armillary);
+
+// --- Foreground Piranesi ruin accent: fallen fluted column drum & carved stone urn ---
+const fallenDrum = new THREE.Mesh(makeFlutedColumnGeo(0.46, 0.48, 2.4, 14), travertineMat);
+fallenDrum.name = 'fallen_column';
+fallenDrum.position.set(-5.6, 0.68, 5.2);
+fallenDrum.rotation.set(0.18, 0.62, Math.PI / 2 - 0.14);
+fallenDrum.castShadow = fallenDrum.receiveShadow = true;
+scene.add(fallenDrum);
+
+const carvedCapital = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.32, 1.25), marbleMat);
+carvedCapital.position.set(-3.9, 0.42, 6.4);
+carvedCapital.rotation.set(0.12, 0.45, -0.15);
+carvedCapital.castShadow = carvedCapital.receiveShadow = true;
+scene.add(carvedCapital);
+
+// --- Mediterranean Cypress Trees flanking the rotunda ---
+const cypresses = [];
+function makeCypress(x, z, height, radius) {
+  const g = new THREE.Group();
+  g.position.set(x, 0.15, z);
+  const trunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius * 0.22, radius * 0.32, height * 0.28, 8),
+    bronzeMat
+  );
+  trunk.position.y = height * 0.14;
+  trunk.castShadow = true;
+  g.add(trunk);
+
+  // Stacked organic tapered foliage cones/lobes for classic Mediterranean silhouette
+  const tiers = 5;
+  for (let i = 0; i < tiers; i++) {
+    const f = i / (tiers - 1);
+    const tierR = radius * (1.0 - f * 0.62) * (0.85 + Math.sin(f * Math.PI) * 0.35);
+    const tierH = height * (0.34 - f * 0.04);
+    const lobe = new THREE.Mesh(new THREE.ConeGeometry(tierR, tierH, 9), foliageMat);
+    lobe.position.y = height * (0.28 + f * 0.56);
+    lobe.rotation.y = i * 0.7;
+    lobe.castShadow = lobe.receiveShadow = true;
+    g.add(lobe);
+  }
+  scene.add(g);
+  cypresses.push({ group: g, phase: rand() * Math.PI * 2 });
+}
+
+makeCypress(-9.2, -4.6, 10.6, 1.35);
+makeCypress(-10.8, -1.8, 8.8, 1.15);
+makeCypress(9.5, -5.8, 11.4, 1.42);
+makeCypress(11.2, -2.5, 9.2, 1.2);
+makeCypress(8.2, 5.2, 8.2, 1.08);
+makeCypress(-7.8, -8.4, 9.8, 1.28);
+
+// --- CrosshatchPass post-process ---
+const crosshatchPass = new CrosshatchPass(renderer, scene, camera, { mode: 'pen-ink' });
+crosshatchPass.setSize(innerWidth, innerHeight);
+
+let simTime = 0;
+let paused = false;
+let lastNow = performance.now();
+
+function updateScene(t) {
+  // Armillary rings rotate steadily above the central amphora
+  armillary.rotation.y = t * 0.48;
+  ringB.rotation.z = t * 0.35;
+  ringC.rotation.x = t * 0.55;
+  // Gentle breeze in cypress tops
+  for (const c of cypresses) {
+    c.group.rotation.z = Math.sin(t * 1.1 + c.phase) * 0.022;
+    c.group.rotation.x = Math.cos(t * 0.85 + c.phase) * 0.014;
+  }
+  // Very subtle afternoon sun drift so cast shadows breathe slowly
+  const sunAng = 0.62 + Math.sin(t * 0.12) * 0.14;
+  sun.position.set(Math.cos(sunAng) * 24, 21.5, Math.sin(sunAng) * 20);
+}
+
+function syncHud() {
+  modeLabel.textContent = crosshatchPass.settings.enabled ? crosshatchPass.settings.mode : 'off (raw 3D)';
+}
+
+function renderFrame() {
+  controls.update();
+  updateScene(simTime);
+  syncHud();
+  crosshatchPass.render();
+}
+
+function cameraSpherical() {
+  const offset = camera.position.clone().sub(controls.target);
+  const sph = new THREE.Spherical().setFromVector3(offset);
+  return {
+    azimuth: Number((sph.theta * 180 / Math.PI).toFixed(1)),
+    polar: Number((sph.phi * 180 / Math.PI).toFixed(1)),
+    distance: Number(sph.radius.toFixed(2)),
+  };
+}
+
+function setCameraSpherical({ azimuth, polar, distance }) {
+  const offset = camera.position.clone().sub(controls.target);
+  const sph = new THREE.Spherical().setFromVector3(offset);
+  if (typeof azimuth === 'number') sph.theta = azimuth * Math.PI / 180;
+  if (typeof polar === 'number') sph.phi = Math.max(0.18, Math.min(1.46, polar * Math.PI / 180));
+  if (typeof distance === 'number') sph.radius = Math.max(8, Math.min(58, distance));
+  camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(sph));
+  controls.update();
+}
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  crosshatchPass.setSize(innerWidth, innerHeight);
+  renderFrame();
+});
+
+addEventListener('keydown', (e) => {
+  if (e.code === 'KeyP') {
+    crosshatchPass.settings.enabled = !crosshatchPass.settings.enabled;
+    renderFrame();
+  } else if (e.code === 'KeyM') {
+    crosshatchPass.settings.enabled = true;
+    crosshatchPass.cycleMode();
+    renderFrame();
+  } else if (e.code === 'Space') {
+    e.preventDefault();
+    paused = !paused;
+    renderFrame();
+  }
+});
+
+window.__game = {
+  describe() {
+    return {
+      name: 'crosshatch-sketch-classical-rotunda',
+      controls: 'OrbitControls mouse drag/wheel, KeyM cycles modes (pen-ink, engraving, graphite), KeyP toggles pass, Space pauses',
+      units: 'metres',
+      intentional: 'Procedural 4-level directional tonal crosshatching, depth and normal Sobel ink contours, and warm sketchbook paper grain over a classical temple rotunda',
+    };
+  },
+  observe() {
+    const s = crosshatchPass.settings;
+    return {
+      t: Number(simTime.toFixed(3)),
+      paused,
+      camera: cameraSpherical(),
+      sketch: {
+        enabled: s.enabled,
+        mode: s.mode,
+        spacing: s.spacing,
+        lineWidth: s.lineWidth,
+        contourWidth: s.contourWidth,
+        contourStrength: s.contourStrength,
+        wobble: s.wobble,
+        grain: s.grain,
+        colorWash: s.colorWash,
+        contrast: s.contrast,
+      },
+    };
+  },
+  act(input = {}) {
+    const s = crosshatchPass.settings;
+    if (input.key === 'KeyP' || (input.action === 'toggle' && input.effect !== 'mode')) {
+      s.enabled = !s.enabled;
+    } else if (input.key === 'KeyM' || input.action === 'cycleMode') {
+      s.enabled = true;
+      crosshatchPass.cycleMode();
+    } else if (input.action === 'setMode' && typeof input.mode === 'string') {
+      s.enabled = true;
+      crosshatchPass.setMode(input.mode);
+    } else if (input.key === 'Space' || input.action === 'pause') {
+      paused = !paused;
+    } else if (input.action === 'reset') {
+      camera.position.copy(DEFAULT_CAM);
+      controls.target.copy(DEFAULT_TARGET);
+      controls.update();
+      s.enabled = true;
+      crosshatchPass.setMode('pen-ink');
+      simTime = 0;
+      paused = false;
+    }
+    renderFrame();
+    return this.observe();
+  },
+  setState(partial = {}) {
+    if (typeof partial.t === 'number') { simTime = partial.t; paused = partial.paused ?? true; }
+    else if (typeof partial.paused === 'boolean') { paused = partial.paused; }
+    if (partial.camera && typeof partial.camera === 'object') setCameraSpherical(partial.camera);
+    if (typeof partial.azimuth === 'number' || typeof partial.polar === 'number' || typeof partial.distance === 'number') {
+      setCameraSpherical(partial);
+    }
+    if (typeof partial.mode === 'string') {
+      crosshatchPass.setMode(partial.mode);
+    }
+    if (partial.sketch && typeof partial.sketch === 'object') {
+      if (typeof partial.sketch.mode === 'string') crosshatchPass.setMode(partial.sketch.mode);
+      Object.assign(crosshatchPass.settings, partial.sketch);
+    }
+    renderFrame();
+    return this.observe();
+  },
+};
+
+updateScene(0);
+
+function tick(now) {
+  const dt = Math.min(0.1, Math.max(0, (now - lastNow) / 1000));
+  lastNow = now;
+  if (!paused) simTime += dt;
+  renderFrame();
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

@@ -1,8 +1,8 @@
 ---
-title: three.js 3D text with TextGeometry, centred, on several lines, facing the camera, and the font that will not load
+title: three.js 3D text with TextGeometry: center, multiline, fonts
 phrase: three.js 3D text
 description: How to make 3D text in three.js with FontLoader and TextGeometry, centre it on its position, centre each line of a multiline sign, turn a label to face the camera, and find why a typeface font never loads, measured with the paprika3d plugin's eval stats, look target and open replies.
-meta: three.js 3D text: TextGeometry starts at the left of the baseline, '\n' lines stay left-aligned, and the npm package has no fonts.
+meta: "three.js 3D text with TextGeometry: center it (it starts at the baseline's left), align several lines, face the camera, and fix a font that will not load."
 intent: threejs-3d-text-center-multiline
 queries:
   - "How make 3d text in three js"
@@ -14,7 +14,7 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# three.js 3D text with TextGeometry, centred, on several lines, facing the camera, and the font that will not load
+# three.js 3D text with TextGeometry: center, multiline, fonts
 
 ## How TextGeometry lays out text
 

@@ -91,7 +91,7 @@
    "slug": "flowers",
    "noun": "flower",
    "plural": "flowers",
-   "title": "Free flower 3D models for three.js (GLB, CC BY)",
+   "title": "Free flower 3D models for three.js: GLB download (CC BY)",
    "query": "flower",
    "words": [
     "flower"
@@ -2339,7 +2339,7 @@
    "slug": "characters",
    "noun": "character",
    "plural": "characters",
-   "title": "Free character 3D models for three.js (GLB, CC BY and CC0)",
+   "title": "Free character 3D models for three.js: glTF/GLB download",
    "query": "character",
    "types": [
     "character-humanoid"
@@ -2784,7 +2784,7 @@
    "slug": "animated",
    "noun": "animated model",
    "plural": "animated models",
-   "title": "Free animated 3D models for three.js (GLB, CC BY and CC0)",
+   "title": "Free animated 3D models for three.js: rigged GLB download",
    "query": "animated",
    "animated": true,
    "demand": [

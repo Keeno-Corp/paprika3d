@@ -1,8 +1,8 @@
 ---
-title: three.js transparent objects render in the wrong order? Name what each pixel drew, then set alphaTest, renderOrder or depthWrite
+title: three.js transparent objects render in the wrong order: 3 fixes
 phrase: three.js transparent objects render in the wrong order
 description: Why a transparent object in three.js hides what is behind it or cuts a hole in its neighbour, and how a coding agent finds the material at fault with the paprika3d plugin's look (the objects at a pixel, nearest first, and a colour sample), lists every transparent material's flags and sort depth with eval, sees the fault flip from four cameras, and checks alphaTest, renderOrder and depthWrite on the open page before editing the source.
-meta: three.js transparent object hides what is behind it? Find the material at fault, then fix it with alphaTest, renderOrder or depthWrite.
+meta: "three.js transparent object hides what is behind it or cuts a hole? Fix the draw order with alphaTest, renderOrder or depthWrite, and pick the right one."
 intent: transparent-objects-wrong-draw-order
 queries:
   - "Transparent objects in Three.js"
@@ -15,7 +15,7 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# three.js transparent objects render in the wrong order? Name what each pixel drew, then set alphaTest, renderOrder or depthWrite
+# three.js transparent objects render in the wrong order: 3 fixes
 
 ## How three.js orders transparent objects
 

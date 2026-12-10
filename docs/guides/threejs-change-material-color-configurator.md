@@ -47,7 +47,7 @@ menu.addEventListener('click', (e) => {
 });
 ```
 
-Each of those four can go wrong without an error in the console: the wrong part changes too, the colour is paler than the button, or nothing changes while the menu says it did. paprika3d is a Claude Code plugin and MCP server that opens the page in its own headless Chrome. For a configurator, its replies give a coding agent the parts and materials of the model as the page holds them (`eval` with `find`), the result of clicking the page's own swatch buttons with a picture in the same reply (`interact` with `look: true`), the drawn colour at a point (`look` with `sample`), and every option side by side in one grid (`look` with `sheet`).
+Each of those four can go wrong without an error in the console: the wrong part changes too, the colour is paler than the button, or nothing changes while the menu says it did. paprika3d is a Claude Code plugin and MCP server that opens the page in its own headless Chrome. For a configurator, its replies give a coding agent the parts and materials of the model as the page holds them (`eval` with `find`), the result of clicking the page's own swatch buttons with a picture in the same reply (`interact` with `look: true`), the drawn colour at a point (`look` with `sample`), and every option side by side in one grid (`look` with `sheet`). The [configurator reference](/references/configurator) lists those steps as one checklist, with `model_audit` for each variant's file.
 
 ## Install
 

@@ -17,6 +17,8 @@ reviewed: 2026-11-09
 ---
 # Run three.js in headless Chrome without a GPU, and know what drew the frame
 
+Yes, three.js runs in headless Chrome with no GPU: Chrome draws WebGL 2 in software with SwiftShader, and the switch `--enable-unsafe-swiftshader` keeps that working as Chrome turns off its automatic fallback. The picture matches a GPU's, but frame times do not, so check which renderer drew the frame before trusting a timing. paprika3d does both for a coding agent: it starts headless Chrome with that switch and names the renderer on a `GPU` line in every reply that times a frame. In Cursor, Codex, opencode or any other MCP client, add the stdio server `npx -y paprika3d serve`; in Claude Code it is a plugin, one line under [Install](#install).
+
 ## Where headless WebGL goes wrong
 
 A three.js page needs a WebGL 2 context. On a laptop, Chrome gets one from the GPU. On a build server, a container or a cloud machine there is often no GPU at all, and headless Chrome then has two outcomes: it draws WebGL in software with SwiftShader, a CPU implementation of the GPU's work, or it refuses to create the context and three.js logs "Error creating WebGL context". Which one you get depends on the Chrome version and its flags. Chrome has been turning off its automatic fallback to SwiftShader for WebGL, and asks for the switch `--enable-unsafe-swiftshader` to keep it; on the machine that captured this guide, Chrome 156 headless still created a SwiftShader context with or without that switch.
@@ -29,9 +31,21 @@ paprika3d is a Claude Code plugin and MCP server that runs three.js pages in its
 
 paprika3d needs Google Chrome and Node 20.11 or later, and the Claude Code plugin needs Claude Code 2.1.118 or later. No GPU is needed.
 
+In Claude Code, the plugin:
+
 ```bash
-claude plugin marketplace add Keeno-Corp/paprika3d
-claude plugin install paprika3d@paprika3d
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+```
+
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=headless)):
+
+```bash
+npx -y paprika3d serve
+```
+
+Then, in the project:
+
+```bash
 npm install three
 ```
 

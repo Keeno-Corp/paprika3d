@@ -1,12 +1,6 @@
 ---
 name: pixel-diorama
-description: >-
-  Builds detailed, rotatable three.js dioramas (a tiny staged scene on a slab with a toy-scale animated cast, free
-  orbit and a frozen-at-any-second loop) in one of three looks: classic pixel art (64-colour palette snap, ordered
-  dither, ink contour), stroked toon / cel (four-step toon shading with fine charcoal outlines), or toon on a low-res
-  pixel grid. Use when the request or its pictures ask for pixel art, a pixel, 16-bit or retro 3D look, cel-shaded,
-  toon or outlined illustrated 3D, or a miniature, diorama or tiny staged scene with little people. Not for photoreal
-  scenes or product renders. Checked with paprika3d's open and look.
+description: "Rotatable 3D pixel-art and stroked-toon dioramas in three.js (64-colour palette snap, ordered dither, ink contour, miniature animated cast). Use for retro 3D pixel art or cel-shaded dioramas."
 license: MIT
 compatibility: >-
   Templates are plain ES modules for three.js r170 from a CDN import map, no build. With paprika3d, open, look,

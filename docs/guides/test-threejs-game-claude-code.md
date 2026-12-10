@@ -222,3 +222,5 @@ interact {"steps": [{"key": " "}, {"key": " ", "down": false}, {"wait": 40}]}
 ## Without paprika3d
 
 A browser test can drive the same game. With Playwright or Puppeteer, `page.keyboard.down('ArrowRight')` and `page.keyboard.up('ArrowRight')` send real key events, and `page.evaluate(() => window.__game.observe())` reads the state. To make the result repeatable, the test also needs control of time: Playwright's `page.clock` API can install a fake clock and advance it, or the game can expose a `step(dt)` function the test calls directly with a fixed 1/60 s. For logic alone, keeping the rules in a module with no three.js imports lets a unit test runner such as Vitest call `step` and `act` with no browser at all.
+
+For the same comparison on a real scene, with both tools run side by side, see [Playwright vs paprika3d for a three.js canvas: one worked example](/guides/playwright-vs-paprika3d).

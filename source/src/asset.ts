@@ -134,6 +134,21 @@ export function lookFilters(cwd: string): { style?: string; maxTris?: number } {
   return { ...style && (STYLES as readonly string[]).includes(style) ? { style } : {}, ...tris > 0 ? { maxTris: tris } : {} };
 }
 
+export function proceduralSkillHint(text: string): string {
+  const rules: [RegExp, string, string][] = [
+    [/\b(tree|trees|oak|pine|willow|aspen|forest|grove|foliage|bush)\b/i, "ez-tree", "procedural multi-species trees with .glb export"],
+    [/\b(building|buildings|apartment|tenement|facade|skyline|city|brownstone)\b/i, "procedural-buildings", "modular instanced multi-story buildings"],
+    [/\b(dungeon|wfc|village|town|roguelike)\b/i, "procedural-worlds", "Delaunay/MST dungeons and WFC tile villages"],
+    [/\b(spider|walker|creature|mech|ik\b|legs?)\b/i, "procedural-ik", "zero-rig analytic IK legs and procedural walkers"],
+    [/\b(rock|rocks|boulder|cliff|basalt|stone\s*arch|cave|outcrop)\b/i, "procedural-rocks", "erosion rocks, cliffs and SDF arches with .glb export"],
+    [/\b(lantern|crate|bridge|barrel|chair|table|signpost|furniture|prop|props)\b/i, "prop-craft", "parametric hard-surface props with canvas PBR maps"],
+  ];
+  for (const [re, skill, desc] of rules) {
+    if (re.test(text)) return `Procedural skill available: paprika3d://skills/${skill}/SKILL.md (${desc}).`;
+  }
+  return "";
+}
+
 export async function search(q: Query, agent: string, cwd?: string, chrome?: () => Promise<Browser>): Promise<{ text: string; sheet?: string }> {
   const kind = q.kind ?? "model", not = q.not ?? [], key = `${kind}:${q.query}:${q.image ? createHash("sha1").update(q.image).digest("hex") : ""}`;
   if (!q.query && !q.image) throw new Error("query is needed: what you want, e.g. \"wooden barrel\"; or an image of it");
@@ -160,7 +175,10 @@ export async function search(q: Query, agent: string, cwd?: string, chrome?: () 
   }
   hits = hits.filter(h => !skip.includes(idOf(h))).slice(0, 5);
   const lookLine = fromLook.length ? `Filtered by LOOK.md's Assets line: ${fromLook.join(", ")} (a call's own style or maxTris replaces it).` : "";
-  if (!hits.length) throw new Error(`No ${kind} matches ${q.query ? `"${q.query}"` : "the image"}${skip.length ? " beyond the ones shown" : ""}. Try other words or fewer filters.${lookLine ? ` ${lookLine}` : ""}`);
+  if (!hits.length) {
+    const procHint = kind === "model" && q.query ? proceduralSkillHint(q.query) : "";
+    throw new Error(`No ${kind} matches ${q.query ? `"${q.query}"` : "the image"}${skip.length ? " beyond the ones shown" : ""}. Try other words or fewer filters.${lookLine ? ` ${lookLine}` : ""}${procHint ? ` ${procHint}` : ""}`);
+  }
   for (const h of hits) seen.set(idOf(h), h);
   // a cache: a project folder it cannot be written to costs only a later session's short-id pick
   try { if (cwd) writeFileSync(join(harnessDir(cwd), HITS), JSON.stringify({ ...projectHits(cwd), ...Object.fromEntries(hits.map(h => [idOf(h), { kind: h.kind, sid: h.kind === "model" ? h.sid : undefined }])) })); } catch {}

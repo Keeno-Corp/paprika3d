@@ -1,6 +1,6 @@
 {
   "name": "paprika3d",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "description": "Three.js MCP server and game studio plugin: build three.js games and 3D pages end to end, from references and a design doc to playtesting, models and a published link. Its tools see what is on screen and what never appears, play inputs on exact frames and time each frame. Models come from a library of 57,732 (CC BY or CC0), from code, or from your own fal, Meshy or Tripo key; picture sheets use your own fal, OpenAI or Gemini key; publishing to paprika3d.app is a preview, invite-only.",
   "author": {
     "name": "paprika3d"

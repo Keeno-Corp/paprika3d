@@ -1,4 +1,4 @@
-// @paprika3d/game-fx 0.4.6, written by paprika3d's open tool: ship it with the page; each open rewrites it unless it is newer
+// @paprika3d/game-fx 0.4.7, written by paprika3d's open tool: ship it with the page; each open rewrites it unless it is newer
 // navmesh.js: navmesh(), a walkable mesh baked from a level's meshes and paths across it. import { navmesh } from "./navmesh.js";
 // docs: the threejs-game skill's references/fx.md, ## navmesh; navmesh() itself is readable at the end of this file.
 // navcat calls performance.now() only to time its bake steps for its own logs: no mesh or path depends on it.

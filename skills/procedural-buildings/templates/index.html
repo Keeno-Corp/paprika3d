@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Procedural Street Corner</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #9dc0dc; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #hud {
+    position: fixed; left: 14px; bottom: 12px;
+    font: 12px/1.45 ui-monospace, Menlo, monospace;
+    color: #f8f4ea; background: rgba(24, 28, 34, 0.64);
+    padding: 8px 12px; border-radius: 6px; pointer-events: none;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  }
+</style>
+</head>
+<body>
+<div id="hud">Drag to orbit, scroll to zoom. S cycle style, R reseed, E export GLB.</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+<script type="module">
+// Sunlit urban street corner built with building-gen.js (ported from achrefelouafi/BuildingGeneratorThreeJS, MIT).
+// Instanced modular facades, storefronts, awnings, balconies, AC units, signs and rooftop water towers.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import {
+  BAY_W,
+  BUILDING_STYLES,
+  STYLE_NAMES,
+  createBuilding,
+  exportBuildingGLB,
+} from './building-gen.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.3, 350);
+camera.position.set(27, 15.5, 31);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 7.8, 0);
+controls.enableDamping = true;
+controls.minDistance = 10;
+controls.maxDistance = 95;
+controls.maxPolarAngle = 1.49;
+controls.update();
+
+// Sunlit late-afternoon sky gradient
+function makeSkyTexture() {
+  const c = document.createElement('canvas');
+  c.width = 32;
+  c.height = 256;
+  const g = c.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0.0, '#4474ad');
+  grad.addColorStop(0.45, '#86b2d6');
+  grad.addColorStop(0.76, '#d9e0dc');
+  grad.addColorStop(1.0, '#f7dbb2');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 32, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+scene.background = makeSkyTexture();
+scene.fog = new THREE.Fog('#dce0dc', 58, 195);
+
+// Warm golden-hour lighting rig
+const hemi = new THREE.HemisphereLight(0xdbeeff, 0x6e6254, 0.88);
+scene.add(hemi);
+
+const sun = new THREE.DirectionalLight(0xffe9c7, 2.45);
+sun.position.set(34, 42, 26);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.near = 10;
+sun.shadow.camera.far = 130;
+const sBound = 42;
+sun.shadow.camera.left = -sBound;
+sun.shadow.camera.right = sBound;
+sun.shadow.camera.top = sBound;
+sun.shadow.camera.bottom = -sBound;
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.035;
+scene.add(sun);
+
+const fillLight = new THREE.DirectionalLight(0xa8c8ec, 0.48);
+fillLight.position.set(-28, 18, -24);
+scene.add(fillLight);
+
+// Procedural asphalt road and tiled sidewalk textures
+function makeAsphaltTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#3f4348';
+  g.fillRect(0, 0, 256, 256);
+  let s = 42;
+  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 2400; i++) {
+    const v = 52 + Math.floor(r() * 34);
+    g.fillStyle = `rgb(${v},${v + 1},${v + 3})`;
+    g.fillRect(r() * 256, r() * 256, 2, 2);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(14, 14);
+  return tex;
+}
+
+function makeSidewalkTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#b6b1a5';
+  g.fillRect(0, 0, 256, 256);
+  g.strokeStyle = '#7e7a70';
+  g.lineWidth = 3;
+  for (let i = 0; i <= 256; i += 64) {
+    g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 256); g.stroke();
+    g.beginPath(); g.moveTo(0, i); g.lineTo(256, i); g.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(5, 5);
+  return tex;
+}
+
+// Street base & intersection markings
+const streetGroup = new THREE.Group();
+streetGroup.name = 'StreetCorner';
+scene.add(streetGroup);
+
+const road = new THREE.Mesh(
+  new THREE.PlaneGeometry(160, 160),
+  new THREE.MeshStandardMaterial({ map: makeAsphaltTexture(), roughness: 0.92 }),
+);
+road.rotation.x = -Math.PI / 2;
+road.receiveShadow = true;
+streetGroup.add(road);
+
+// Painted crosswalk stripes and center dashes
+const stripeMat = new THREE.MeshStandardMaterial({ color: 0xe6e0cf, roughness: 0.85 });
+const yellowMat = new THREE.MeshStandardMaterial({ color: 0xdca73e, roughness: 0.82 });
+const stripeGeo = new THREE.PlaneGeometry(0.58, 2.8);
+stripeGeo.rotateX(-Math.PI / 2);
+
+const addCrosswalk = (cx, cz, vertical) => {
+  for (let i = -3; i <= 3; i++) {
+    const m = new THREE.Mesh(stripeGeo, stripeMat);
+    m.position.set(cx + (vertical ? i * 1.15 : 0), 0.015, cz + (vertical ? 0 : i * 1.15));
+    if (!vertical) m.rotation.y = Math.PI / 2;
+    m.receiveShadow = true;
+    streetGroup.add(m);
+  }
+};
+addCrosswalk(0, 8.2, true);
+addCrosswalk(0, -8.2, true);
+addCrosswalk(8.2, 0, false);
+addCrosswalk(-8.2, 0, false);
+
+// Center dashed road dividers
+const dashGeo = new THREE.PlaneGeometry(0.24, 2.4);
+dashGeo.rotateX(-Math.PI / 2);
+for (let d = 12; d <= 52; d += 5.2) {
+  for (const sign of [-1, 1]) {
+    const m1 = new THREE.Mesh(dashGeo, yellowMat);
+    m1.position.set(0, 0.015, sign * d);
+    streetGroup.add(m1);
+    const m2 = new THREE.Mesh(dashGeo, yellowMat);
+    m2.rotation.y = Math.PI / 2;
+    m2.position.set(sign * d, 0.015, 0);
+    streetGroup.add(m2);
+  }
+}
+
+// Four corner sidewalk pads (leaving a 10 m wide avenue along X=0 and Z=0)
+const sidewalkMat = new THREE.MeshStandardMaterial({ map: makeSidewalkTexture(), roughness: 0.88 });
+const curbMat = new THREE.MeshStandardMaterial({ color: 0x999488, roughness: 0.85 });
+const padCenters = [
+  [-17.5, -17.5],
+  [17.5, -17.5],
+  [-17.5, 17.5],
+  [17.5, 17.5],
+];
+for (const [px, pz] of padCenters) {
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(25, 0.24, 25), sidewalkMat);
+  pad.position.set(px, 0.12, pz);
+  pad.receiveShadow = true;
+  streetGroup.add(pad);
+}
+
+// Four classic cast-iron corner street lamps
+const poleMat = new THREE.MeshStandardMaterial({ color: 0x2a3136, roughness: 0.48, metalness: 0.72 });
+const globeMat = new THREE.MeshStandardMaterial({
+  color: 0xfff5dc,
+  emissive: 0xffd28a,
+  emissiveIntensity: 0.55,
+  roughness: 0.25,
+});
+const lampPositions = [
+  [-6.2, -6.2],
+  [6.2, -6.2],
+  [-6.2, 6.2],
+  [6.2, 6.2],
+];
+for (const [lx, lz] of lampPositions) {
+  const lamp = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.9, 10), poleMat);
+  base.position.y = 0.69;
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 4.6, 10), poleMat);
+  shaft.position.y = 3.2;
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.08, 0.08), poleMat);
+  arm.position.set(lx > 0 ? -0.4 : 0.4, 5.4, 0);
+  const globe = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), globeMat);
+  globe.position.set(lx > 0 ? -0.82 : 0.82, 5.2, 0);
+  base.castShadow = shaft.castShadow = true;
+  lamp.add(base, shaft, arm, globe);
+  lamp.position.set(lx, 0, lz);
+  streetGroup.add(lamp);
+}
+
+// Building block state & construction
+const blockGroup = new THREE.Group();
+blockGroup.name = 'BuildingBlock';
+scene.add(blockGroup);
+
+const state = {
+  style: 'hongkong',
+  seed: 101,
+  floors: 5,
+  width: 5,
+  depth: 3,
+};
+
+let builtBuildings = [];
+let heroBuilding = null;
+const hud = document.getElementById('hud');
+
+function updateHud() {
+  const tris = builtBuildings.reduce((acc, b) => acc + b.stats.triangles, 0);
+  const label = BUILDING_STYLES[state.style]?.label ?? state.style;
+  hud.textContent = `Style: ${label} | Seed ${state.seed} | Hero: ${state.floors}F ${state.width}x${state.depth} | ${tris.toLocaleString()} tris | S style, R reseed, E export GLB`;
+}
+
+function rebuildCorner() {
+  while (blockGroup.children.length > 0) {
+    blockGroup.remove(blockGroup.children[0]);
+  }
+  builtBuildings = [];
+
+  const nextStyle = (offset) =>
+    STYLE_NAMES[(STYLE_NAMES.indexOf(state.style) + offset) % STYLE_NAMES.length];
+
+  // Four corner lots around the intersection, front facades facing the sunlit avenues
+  const specs = [
+    {
+      name: 'HeroCornerBuilding',
+      style: state.style,
+      floor: state.floors,
+      length: state.width,
+      width: state.depth,
+      randomise: state.seed,
+      x: -14.2,
+      z: -12.6,
+      ry: 0,
+    },
+    {
+      name: 'EastCornerBuilding',
+      style: nextStyle(1),
+      floor: Math.max(3, state.floors - 1),
+      length: 4,
+      width: 3,
+      randomise: state.seed + 37,
+      x: 13.8,
+      z: -13.2,
+      ry: -Math.PI * 0.5,
+    },
+    {
+      name: 'SouthWestBuilding',
+      style: nextStyle(2),
+      floor: Math.min(7, state.floors + 1),
+      length: 4,
+      width: 3,
+      randomise: state.seed + 79,
+      x: -14.0,
+      z: 13.4,
+      ry: Math.PI * 0.5,
+    },
+    {
+      name: 'SouthEastBuilding',
+      style: nextStyle(3),
+      floor: Math.max(3, state.floors - 2),
+      length: 3,
+      width: 3,
+      randomise: state.seed + 113,
+      x: 13.4,
+      z: 13.4,
+      ry: Math.PI,
+    },
+  ];
+
+  specs.forEach((spec, idx) => {
+    const built = createBuilding({
+      style: spec.style,
+      floor: spec.floor,
+      length: spec.length,
+      width: spec.width,
+      randomise: spec.randomise,
+    });
+    built.group.name = spec.name;
+    built.group.position.set(spec.x, 0.24, spec.z);
+    built.group.rotation.y = spec.ry;
+    blockGroup.add(built.group);
+    builtBuildings.push(built);
+    if (idx === 0) heroBuilding = built.group;
+  });
+
+  updateHud();
+}
+
+rebuildCorner();
+
+function cameraSpherical() {
+  const offset = camera.position.clone().sub(controls.target);
+  const sph = new THREE.Spherical().setFromVector3(offset);
+  return {
+    azimuth: Number(sph.theta.toFixed(3)),
+    polar: Number(sph.phi.toFixed(3)),
+    distance: Number(sph.radius.toFixed(2)),
+  };
+}
+
+function setCameraSpherical(cam) {
+  const offset = camera.position.clone().sub(controls.target);
+  const sph = new THREE.Spherical().setFromVector3(offset);
+  if (typeof cam.azimuth === 'number') sph.theta = cam.azimuth;
+  if (typeof cam.polar === 'number') sph.phi = Math.max(0.15, Math.min(1.48, cam.polar));
+  if (typeof cam.distance === 'number') sph.radius = Math.max(10, Math.min(95, cam.distance));
+  camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(sph));
+  controls.update();
+}
+
+function cycleStyle() {
+  const idx = STYLE_NAMES.indexOf(state.style);
+  state.style = STYLE_NAMES[(idx + 1) % STYLE_NAMES.length];
+  rebuildCorner();
+}
+
+function reseed() {
+  state.seed = ((state.seed * 1664525 + 1013904223) >>> 0) % 9000 + 10;
+  rebuildCorner();
+}
+
+function renderFrame() {
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyS') {
+    cycleStyle();
+    renderFrame();
+  } else if (e.code === 'KeyR') {
+    reseed();
+    renderFrame();
+  } else if (e.code === 'KeyE') {
+    if (heroBuilding) exportBuildingGLB(heroBuilding, `building-${state.style}-${state.seed}.glb`);
+  }
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderFrame();
+});
+
+window.__game = {
+  describe() {
+    return {
+      name: 'procedural-buildings-street-corner',
+      controls: 'OrbitControls mouse drag/wheel, KeyS cycle architectural style, KeyR reseed, KeyE export GLB',
+      units: 'metres',
+      intentional: 'Sunlit four-building urban street corner assembled from instanced procedural modular facades, storefronts, awnings, balconies, AC units, signs and rooftop water towers',
+    };
+  },
+  observe() {
+    const totalTriangles = builtBuildings.reduce((acc, b) => acc + b.stats.triangles, 0);
+    return {
+      style: state.style,
+      styles: STYLE_NAMES,
+      seed: state.seed,
+      floors: state.floors,
+      width: state.width,
+      depth: state.depth,
+      buildings: builtBuildings.length,
+      triangles: totalTriangles,
+      bayMetres: BAY_W,
+      camera: cameraSpherical(),
+    };
+  },
+  act(input = {}) {
+    if (input.key === 'KeyS' || input.action === 'cycleStyle') {
+      cycleStyle();
+    } else if (input.key === 'KeyR' || input.action === 'reseed') {
+      reseed();
+    } else if (input.key === 'KeyE' || input.action === 'export') {
+      if (heroBuilding) exportBuildingGLB(heroBuilding, `building-${state.style}-${state.seed}.glb`);
+    } else if (input.action === 'reset') {
+      state.style = 'hongkong';
+      state.seed = 101;
+      state.floors = 5;
+      state.width = 5;
+      state.depth = 3;
+      camera.position.set(27, 15.5, 31);
+      controls.target.set(0, 7.8, 0);
+      controls.update();
+      rebuildCorner();
+    }
+    renderFrame();
+    return this.observe();
+  },
+  setState(partial = {}) {
+    let rebuild = false;
+    if (typeof partial.style === 'string' && BUILDING_STYLES[partial.style] && partial.style !== state.style) {
+      state.style = partial.style;
+      rebuild = true;
+    }
+    if (typeof partial.seed === 'number' && partial.seed !== state.seed) {
+      state.seed = Math.floor(partial.seed);
+      rebuild = true;
+    }
+    if (typeof partial.floors === 'number') {
+      const f = Math.max(2, Math.min(10, Math.round(partial.floors)));
+      if (f !== state.floors) { state.floors = f; rebuild = true; }
+    }
+    if (typeof partial.width === 'number') {
+      const w = Math.max(2, Math.min(8, Math.round(partial.width)));
+      if (w !== state.width) { state.width = w; rebuild = true; }
+    }
+    if (typeof partial.depth === 'number') {
+      const d = Math.max(2, Math.min(6, Math.round(partial.depth)));
+      if (d !== state.depth) { state.depth = d; rebuild = true; }
+    }
+    if (partial.camera && typeof partial.camera === 'object') setCameraSpherical(partial.camera);
+    if (typeof partial.azimuth === 'number' || typeof partial.polar === 'number' || typeof partial.distance === 'number') {
+      setCameraSpherical(partial);
+    }
+    if (rebuild) rebuildCorner();
+    renderFrame();
+    return this.observe();
+  },
+};
+
+function tick() {
+  renderFrame();
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

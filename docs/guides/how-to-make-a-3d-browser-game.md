@@ -1,8 +1,8 @@
 ---
-title: How to make a 3D browser game with three.js, from one HTML file
+title: How to make a 3D browser game: one HTML file with three.js
 phrase: how to make a 3d browser game
 description: How to make a 3D browser game from one HTML file with three.js, for someone who has not used it: the import map, the state, the renderer, scene, camera and light, the objects, the keys, one rule and a loop that steps by elapsed time, in a small barrel jumping game, with the request to give an AI agent and how paprika3d runs and reads the page.
-meta: How to make a 3D browser game in one HTML file with three.js: the import map, scene, camera, loop and keys, explained part by part in a small game.
+meta: "How to make a 3D browser game in one HTML file: three.js via an import map, a scene, camera, light, keys and a game loop, built step by step in a small game."
 intent: how-to-make-a-3d-browser-game
 queries:
   - "how to make a 3d browser game"
@@ -15,7 +15,7 @@ date: 2026-10-30
 review: weekly
 reviewed: 2026-11-09
 ---
-# How to make a 3D browser game with three.js, from one HTML file
+# How to make a 3D browser game: one HTML file with three.js
 
 A 3D browser game is a web page. It is an HTML file with a script in it that, many times a second, moves things according to the game's rules and draws the 3D scene again. The drawing uses WebGL, the browser's built-in way to talk to the graphics card, and three.js is a free JavaScript library that handles WebGL for you: you describe shapes, lights and a camera, and it draws them. One HTML file is enough for a complete, playable game, and this page builds one and explains each of its parts.
 
@@ -162,7 +162,7 @@ to "Jumped" at the top left, touching one ends the run. Name every mesh, and put
 on window.__game with observe() so I can read it in the console.
 ```
 
-The boxes keep this example short. For a game with characters, vehicles, buildings or props, add a line to the request: "Before building a model in code, search a library of free models for it, and keep the credit lines." With paprika3d that search is `asset_search`, and the skill already asks for it: [free CC0 3D models and textures for three.js](/guides/free-cc0-3d-models-textures-threejs).
+The boxes keep this example short. For a game with characters, vehicles, buildings or props, add a line to the request: "Before building a model in code, search a library of free models for it, and keep the credit lines." With paprika3d that search is `asset_search`, and the skill already asks for it: [free CC0 3D models and textures for three.js](/guides/free-cc0-3d-models-textures-threejs). To see what the library holds before asking, browse it by kind: [cars](/models/cars), [trees](/models/trees), [houses](/models/houses), [robots](/models/robots), [spaceships](/models/spaceships), [rocks](/models/rocks), or [every category](/models).
 
 ## Checking the page with paprika3d
 

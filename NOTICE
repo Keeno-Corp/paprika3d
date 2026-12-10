@@ -31,3 +31,47 @@ skills/ghibli-anime/LICENSE-three-anime-style.
 
 skills/pixelcore is pixelcore by Shikhar (https://github.com/xikhar/pixelcore), MIT licence, adapted for paprika3d;
 its licence is skills/pixelcore/LICENSE.
+
+skills/living-ascii is living-ascii by Yusen (https://github.com/yusen-dev/living-ascii), MIT licence, adapted for paprika3d;
+its licence is skills/living-ascii/LICENSE.
+
+skills/ez-tree is ez-tree by Daniel Greenheck (https://github.com/dgreenheck/ez-tree), MIT licence, adapted for paprika3d;
+its licence is skills/ez-tree/LICENSE.
+
+skills/procedural-buildings follows BuildingGeneratorThreeJS by mohamedachrefelouafi
+(https://github.com/achrefelouafi/BuildingGeneratorThreeJS), MIT licence, adapted for paprika3d;
+its licence is skills/procedural-buildings/LICENSE.
+
+skills/procedural-worlds combines threejs-procedural-dungeon by Majid Manzarpour
+(https://github.com/majidmanzarpour/threejs-procedural-dungeon), three-wfc by fennec
+(https://github.com/Fennec-hub/three-wfc) and ndwfc by Lingdong Huang (https://github.com/LingDong-/ndwfc),
+MIT licences, adapted for paprika3d; their licences are skills/procedural-worlds/LICENSE-dungeon,
+skills/procedural-worlds/LICENSE-three-wfc and skills/procedural-worlds/LICENSE-ndwfc.
+
+skills/procedural-ik follows threejs-procedural-spider by Majid Manzarpour
+(https://github.com/majidmanzarpour/threejs-procedural-spider), MIT licence, adapted for paprika3d;
+its licence is skills/procedural-ik/LICENSE.
+
+skills/procedural-rocks follows SeedRock by the SeedRock contributors (https://github.com/reed-soul/SeedRock),
+MIT licence, adapted for paprika3d; its licence is skills/procedural-rocks/LICENSE.
+
+skills/prop-craft, skills/moebius-sable and skills/claymation are by the paprika3d authors, MIT licence;
+each folder carries its LICENSE file.
+
+skills/dither-1bit follows dithering-shader by Niccolo Fanton (https://github.com/niccolofanton/dithering-shader),
+MIT licence, adapted for paprika3d; its licence is skills/dither-1bit/LICENSE.
+
+skills/crosshatch-sketch follows sketch by Jaume Sanchez / thespite (https://github.com/spite/sketch),
+MIT licence, adapted for paprika3d; its licence is skills/crosshatch-sketch/LICENSE.
+
+skills/comic-halftone follows inkwell by Velkina (https://github.com/VelkinaStudio/inkwell),
+MIT licence, adapted for paprika3d; its licence is skills/comic-halftone/LICENSE.
+
+skills/voxel-art follows voxelize-3d-model by pinion05 (https://github.com/pinion05/voxelize-3d-model),
+MIT licence, adapted for paprika3d; its licence is skills/voxel-art/LICENSE.
+
+skills/baseline-ui, skills/component-canvas, skills/create-canvas, skills/create-design-md, skills/device-frames,
+skills/extract-taste, skills/filming-software, skills/fixing-accessibility, skills/fixing-metadata,
+skills/fixing-motion-performance, skills/improve-ui, skills/photographing-software, skills/session-reels and
+skills/ui-skills-root are from skills by Julien Thibeaut (https://github.com/ibelick/skills), MIT licence, adapted for
+paprika3d; each folder carries its LICENSE file.

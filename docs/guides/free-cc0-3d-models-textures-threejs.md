@@ -1,8 +1,8 @@
 ---
-title: Free CC0 3D models and textures for three.js: find one, read its licence, place it at real size
+title: Free CC0 3D models and textures for three.js, with licence check
 phrase: free cc0 3d models and textures for three.js
 description: Where to get a free 3D model or tiling PBR texture that a three.js site may use, what CC0 and CC BY 4.0 ask of you, and how a coding agent finds one with the paprika3d plugin's asset_search tool (by words or by a crop of a photo), picks it into the project with its loading code and a credit line, and checks it on the page with look.
-meta: Free CC0 3D models and textures for three.js: find one with asset_search, read its licence and credit line, and place it at real size.
+meta: "Free CC0 3D models and textures for three.js: search them from your agent with asset_search, read each licence and credit, and place the GLB at real size."
 intent: free-cc0-3d-models-textures
 queries:
   - "Where can i find good seamless textures for free that can be used commercially?"
@@ -15,7 +15,7 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# Free CC0 3D models and textures for three.js: find one, read its licence, place it at real size
+# Free CC0 3D models and textures for three.js, with licence check
 
 ## What "free to use" means for a model or a texture
 
@@ -40,7 +40,7 @@ npm install three
 
 ## What the library is
 
-The library behind `asset_search` is hosted by paprika3d at `assets.keeno.dev`. As of 2026-11-11 it holds 84,249 models under CC BY 4.0 or CC0, from Objaverse (a dataset of models published on Sketchfab with the licence each author chose there), Hugging Face packs, SimReady, Kenney, the Smithsonian, KayKit, Poly Haven and Gobkit, with 574 AI-generated ones from Scenario's 3D Collection (CC BY 4.0, credited to Scenario). It also holds 3,747 CC0 PBR textures, from sources including Poly Haven, ambientCG, TextureCan and 3DTextures.me, and 1,434 CC0 HDRIs. Each model was rewritten for the web before it went in: meshopt-compressed geometry, WebP textures no larger than 2048 px, and its origin at the centre of its base. Branded and character assets are filtered out before publishing, and sources whose terms do not allow re-hosting are left out.
+The library behind `asset_search` is hosted by paprika3d at `assets.keeno.dev`. As of 2026-11-11 it holds 84,249 models under CC BY 4.0 or CC0, from Objaverse (a dataset of models published on Sketchfab with the licence each author chose there), Hugging Face packs, SimReady, Kenney, the Smithsonian, KayKit, Poly Haven and Gobkit, with 574 AI-generated ones from Scenario's 3D Collection (CC BY 4.0, credited to Scenario). It also holds 3,747 CC0 PBR textures, from sources including Poly Haven, ambientCG, TextureCan and 3DTextures.me, and 1,434 CC0 HDRIs. Each model was rewritten for the web before it went in: meshopt-compressed geometry, WebP textures no larger than 2048 px, and its origin at the centre of its base. Branded and character assets are filtered out before publishing, and sources whose terms do not allow re-hosting are left out. The [model pages](/models) list its models by kind, each with its licence and a preview: for example [furniture](/models/furniture), [castles](/models/castles), [animals](/models/animals), [sci-fi](/models/sci-fi), [low-poly](/models/low-poly) and [CC0 models](/models/cc0).
 
 An agent using paprika3d searches here before it builds a thing in code. The `threejs-game` skill, which a plain MCP session reads too, and the tool descriptions tell it to list the characters, creatures, vehicles, buildings, props, surfaces and sky a viewer will notice, search `asset_search` for each (by words, and by a crop of a reference picture where one shows it), `pick` a close hit, and build in code what no search finds or the design makes by rule, as the picking round of the `paprika-make` skill does. When `model_run` builds a model with no search on record, its reply says so once per project.
 

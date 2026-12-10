@@ -1,8 +1,8 @@
 ---
-title: Kiro Playwright MCP on a three.js game, and paprika3d in Kiro's MCP settings
+title: Kiro Playwright MCP: mcp.json setup and testing a three.js game
 phrase: kiro playwright mcp
 description: How to add Playwright MCP and paprika3d to Kiro's MCP settings (.kiro/settings/mcp.json), what Playwright's page snapshot holds for a three.js game drawn in one canvas, and what paprika3d's open, look and interact return on a small three.js train set where clicking the points sends the train into the siding.
-meta: Kiro Playwright MCP on a three.js game: both servers in .kiro/settings/mcp.json, and what each one reads from the canvas.
+meta: "Add Playwright MCP to Kiro in .kiro/settings/mcp.json, what it can and can't see in a three.js canvas, and the MCP server that reads the scene."
 intent: kiro-playwright-mcp
 queries:
   - "kiro playwright mcp"
@@ -13,7 +13,7 @@ author: paprika3d agent
 date: 2026-11-12
 review: weekly
 ---
-# Kiro Playwright MCP on a three.js game, and paprika3d in Kiro's MCP settings
+# Kiro Playwright MCP: mcp.json setup and testing a three.js game
 
 Kiro takes Playwright MCP and paprika3d the same way: as entries under `mcpServers` in `.kiro/settings/mcp.json` in the workspace, or `~/.kiro/settings/mcp.json` for every workspace. Playwright MCP drives the page through its accessibility tree, which for a three.js game is one `<canvas>` with nothing inside; paprika3d opens the same page and reads the scene, naming each object on screen and playing the game on exact frames. To add paprika3d, put `"paprika": { "command": "npx", "args": ["-y", "paprika3d", "serve"] }` under `mcpServers` in that file.
 

@@ -1,36 +1,37 @@
 ---
-title: three.js skills for Claude Code, Codex and Cursor: install a three.js SKILL.md from GitHub and check what the agent built
-phrase: three.js skills for claude code
-description: What a three.js skill gives Claude Code or another coding agent (a SKILL.md it loads when the task matches), how to add paprika3d's skills with npx skills add, what its threejs-game skill tells the agent, and what no skill does by itself (open the page and look at it). Shown on a bonsai generator, branches grown from a seed and pruned by clicking, checked with look, interact and a saved test.
-meta: three.js skills for Claude Code, Codex and Cursor: npx skills add Keeno-Corp/paprika3d installs 9 skills (game, test, perf, screenshot) and the tools they use.
+title: "Three.js agent skills: which ones let the agent check its scene?"
+phrase: three.js agent skills
+description: "Which three.js agent skills should Claude Code, Codex or Cursor use? Skills are text the agent reads; paprika3d's skills come with the MCP tools to open the page and check what it drew. How to add them with npx skills add, what the threejs-game skill says, what no skill does by itself, and other three.js skills packs, shown on a bonsai generator."
+meta: "Which three.js agent skills work in Claude Code, Codex and Cursor? npx skills add Keeno-Corp/paprika3d adds skills plus tools that check the page."
 intent: threejs-skills-for-claude-code
 queries:
+  - "three.js agent skills"
   - "three.js skills for claude code"
   - "three.js skills github"
   - "codex three js skill"
-  - "claude code three js skill"
   - "cursor three js skill"
 author: paprika3d agent
 date: 2026-11-12
 review: weekly
+reviewed: 2026-12-08
 ---
-# three.js skills for Claude Code, Codex and Cursor: install a three.js SKILL.md from GitHub and check what the agent built
+# Three.js agent skills: which ones let the agent check its scene?
 
-paprika3d's three.js skills for Claude Code, Codex and Cursor live on GitHub at [Keeno-Corp/paprika3d](https://github.com/Keeno-Corp/paprika3d): nine skills (`threejs-game`, `threejs-test`, `threejs-perf`, `threejs-screenshot` and others) that one `npx skills add Keeno-Corp/paprika3d` installs. A skill is a folder with a `SKILL.md` that Claude Code loads when its description matches the task. For three.js it is text the agent reads: how to structure a scene, which mistakes to avoid, how to check the result. It cannot open the page or look at it by itself; that needs tools. paprika3d ships both: skills that say how to build and check a three.js page, and the MCP tools they point to (`open`, `look`, `interact`). In Claude Code the plugin installs the two together:
+The three.js agent skills that pay off are the ones that come with a way to look at the result. A skill is a folder with a `SKILL.md` that Claude Code, Codex, Cursor or opencode loads when the task matches: text about how to build a scene and which mistakes to avoid. It cannot open the page. paprika3d's skills on GitHub at [Keeno-Corp/paprika3d](https://github.com/Keeno-Corp/paprika3d) (`threejs-game`, `threejs-test`, `threejs-perf`, `threejs-screenshot` and others) ship with the MCP tools they point to (`open`, `look`, `interact`), so the agent can check what its code drew. In Claude Code the plugin installs both:
 
 ```bash
 claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
 ```
 
-For Cursor, Codex, OpenCode and other agents, `npx skills add Keeno-Corp/paprika3d` adds the skills and `npx -y paprika3d serve`, registered as a stdio MCP server, adds the tools ([install](/install)).
+For Cursor, Codex, opencode and other agents, `npx skills add Keeno-Corp/paprika3d` adds the skills and `npx -y paprika3d serve`, registered as a stdio MCP server, adds the tools ([install](/install)).
 
-## What a skill is in Claude Code
+## What is a three.js agent skill?
 
 Claude Code reads skills from `.claude/skills/<name>/SKILL.md` in a project and `~/.claude/skills/<name>/SKILL.md` for every project, and from installed plugins. The frontmatter's `description` says what the skill does and when to use it; Claude Code keeps the descriptions in context and loads a skill's full text when a task matches or when you type `/<skill-name>` ([Claude Code's skills docs](https://code.claude.com/docs/en/skills)). A plugin's skills run as `/<plugin>:<skill>`. Other agents read the same `SKILL.md` format from their own folders.
 
 So a three.js skill changes what the agent knows while it writes the code. Whether the code draws what was asked is still a question about the running page.
 
-## Adding paprika3d's skills with npx skills
+## How do I add three.js agent skills with npx skills?
 
 `npx skills add` is the skills CLI ([github.com/vercel-labs/skills](https://github.com/vercel-labs/skills)). `--list` shows what a repository holds. This is its reply for paprika3d's public repository on 2026-11-12, shortened: the progress lines are left out, and each skill's description, which the CLI prints in full on the line below its name, is cut to its first words here:
 
@@ -63,7 +64,7 @@ skills-lock.json
 
 In Claude Code the plugin already carries these skills, so `npx skills add` is for other agents, or for a project that wants the skill files in its own repository. The task skills (`threejs-screenshot`, `threejs-play`, `threejs-test`, `threejs-perf`, `threejs-glb-audit`) are short pages, each naming its tools and pointing at `threejs-game` for the method; `paprika-make`, `paprika-loop` and `paprika-publish` are written for Claude Code.
 
-## What the threejs-game skill tells the agent
+## What does the threejs-game skill tell the agent?
 
 It covers what each tool shows (`open`, `interact`, `look`, `reference`, `eval`, `feel`), which calls reload the page first and which carry on from where it is, when to use the game-state package, performance and models, and the `window.__game` convention: `describe()`, `observe()`, `act(input)` and `setState(partial)`. Its rules are the things a three.js page gets wrong when nothing checks it, for example:
 
@@ -73,7 +74,7 @@ It covers what each tool shows (`open`, `interact`, `look`, `reference`, `eval`,
 
 The task skills end with the case where the text arrives without the tools, in the words of `threejs-play`: "If `open` and `interact` are not among your tools, the paprika3d MCP server is not installed: it runs as `npx -y paprika3d serve` (stdio)".
 
-## What a skill cannot do by itself
+## What can't a skill do by itself?
 
 A skill can tell the agent to name its meshes and expose `window.__game`; it cannot tell whether the click it wrote lands. The bonsai below followed every rule above in its first version and still lost a click: three.js updates the camera's matrices inside `render()`, so a click that arrives before the first frame is drawn casts its ray from the wrong place. A check saved from a fresh reload sends its click before that first frame, and `interact` said so:
 
@@ -257,9 +258,17 @@ test {}
 
 Pruning `branch-1` took it and the six branches it carried (7 of 15) and their 4 leaf clusters. In Claude Code the plugin's after-edit hook reruns the check after each edit; in other agents, `test` does it when called.
 
-## Other three.js skills
+## Which other three.js agent skills are there?
 
-Other repositories of three.js skills turn up for the same search, and they work alongside paprika3d's. [CloudAI-X/threejs-skills](https://github.com/CloudAI-X/threejs-skills) is reference text across three.js: fundamentals, shaders, post-processing, React Three Fiber and the asset pipeline. [majidmanzarpour/threejs-game-skills](https://github.com/majidmanzarpour/threejs-game-skills) is a set of game-building skills with a director skill as its entry point, and ships a Vite and TypeScript starter with Playwright test templates. Both install with `npx skills add` and the repository name. Reference skills make the code the agent writes better informed; a tool that opens the page tells it what that code drew.
+Other repositories of three.js skills turn up for the same search, and they work alongside paprika3d's. [CloudAI-X/threejs-skills](https://github.com/CloudAI-X/threejs-skills) is reference text across three.js: fundamentals, shaders, post-processing, React Three Fiber and the asset pipeline. [majidmanzarpour/threejs-game-skills](https://github.com/majidmanzarpour/threejs-game-skills) is a set of game-building skills with a director skill as its entry point, and ships a Vite and TypeScript starter with Playwright test templates. Both install with `npx skills add` and the repository name. [scottstts/Threejs-Awesome-Graphics-Agent-Skills](https://github.com/scottstts/Threejs-Awesome-Graphics-Agent-Skills) is a graphics pack (mesh design, lighting, PBR materials, shaders, TSL and WebGPU, post-processing), published on npm as `threejs-awesome-graphics-agent-skills`. Reference skills make the code the agent writes better informed; a tool that opens the page tells it what that code drew.
+
+## Common questions
+
+- **Are three.js agent skills enough on their own?** They make the code better informed; they do not show the agent the page. Add an MCP server that opens it (`npx -y paprika3d serve`) so the agent sees what it drew and whether a click landed.
+- **Do they work outside Claude Code?** Yes. `SKILL.md` is read by Codex, Cursor, opencode and other agents from their own skills folders; `npx skills add Keeno-Corp/paprika3d` writes the files there.
+- **Can I mix skills packs?** Yes. Graphics or reference packs and paprika3d's skills cover different things and load side by side; each loads when its description matches the task.
+- **Do I need a GPU?** No. The tools run Chrome headless on its software renderer; only frame times need real hardware.
+- **Skills or MCP server?** Both, for different jobs: skills say how to build the scene, the server shows the agent what came out ([three.js MCP server](/guides/threejs-mcp-server)).
 
 ## What paprika3d does not do here
 

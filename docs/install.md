@@ -1,7 +1,7 @@
 ---
-title: Install paprika3d: the three.js MCP server and Claude Code plugin for making games
+title: Install paprika3d: three.js MCP server + Claude Code plugin
 description: How to install paprika3d, the Claude Code plugin and MCP server that turns your coding agent into a game studio for three.js, and how to run its MCP server from Cursor, Codex or Gemini CLI.
-meta: Install paprika3d, the three.js MCP server and Claude Code plugin, or run its MCP server from Cursor, Codex or Gemini CLI.
+meta: Install paprika3d in Claude Code with two commands, or add its three.js MCP server to Cursor, Codex or Gemini CLI in one line. Needs Chrome and Node 20.11+.
 ---
 # Install paprika3d
 
@@ -58,7 +58,7 @@ Register that command as a stdio MCP server in the client's configuration (`"com
 npx skills add Keeno-Corp/paprika3d
 ```
 
-Among them are `threejs-game` (the method) and one skill per task: `threejs-screenshot`, `threejs-visual-regression`, `threejs-play`, `threejs-test`, `threejs-perf` and `threejs-glb-audit`. `--skill <name>` adds one alone.
+Among them are `threejs-game` (the method), one skill per task (`threejs-screenshot`, `threejs-visual-regression`, `threejs-play`, `threejs-test`, `threejs-perf`, `threejs-glb-audit`, `threejs-to-unity`, `threejs-to-unreal`), fourteen MIT art-style skills (`papercraft`, `pixel-diorama`, `inkworks`, `psx-lowpoly`, `painterly`, `ghibli-anime`, `pixelcore`, `living-ascii`, `dither-1bit`, `crosshatch-sketch`, `comic-halftone`, `voxel-art`, `moebius-sable`, `claymation`) and six procedural 3D asset-building skills (`ez-tree`, `procedural-buildings`, `procedural-worlds`, `procedural-ik`, `procedural-rocks`, `prop-craft`). `--skill <name>` adds one alone.
 
 Without the skill, the agent needs to be told to open and look at its page (the [tools page](/tools) and the [skill](/skill) say how).
 

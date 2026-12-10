@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rooftop Hero - Comic Halftone</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #160c2c; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #hud {
+    position: fixed; left: 16px; bottom: 14px;
+    font: 700 12px/1.4 system-ui, -apple-system, sans-serif;
+    letter-spacing: 0.03em; text-transform: uppercase;
+    color: #fff8e6; background: #120d1d;
+    padding: 7px 11px; border: 2px solid #ffd230;
+    box-shadow: 3px 3px 0 #ff2e63;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<div id="hud">Drag to orbit, scroll to zoom. M preset (<span id="preset-label">spiderverse</span>), P comic on/off, Space pause.</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+<script type="module">
+// Stylized rooftop hero scene rendered through ComicPass (cel posterization, rotated CMYK / Ben-Day
+// halftone dots, variable-weight Sobel ink outlines, radial print misregistration and stepped on-twos
+// animation after VelkinaStudio/inkwell, MIT).
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import {
+  ComicPass,
+  createGlossyInkMaterial,
+  steppedTime,
+  steppedJitter,
+} from './comic-pass.js';
+
+const presetLabel = document.getElementById('preset-label');
+
+const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1); // Keep 1x so halftone dot cells and ink line weights stay crisp
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(44, innerWidth / innerHeight, 0.4, 280);
+const DEFAULT_CAM = new THREE.Vector3(9.4, 5.4, 13.6);
+const DEFAULT_TARGET = new THREE.Vector3(0.0, 3.2, -0.4);
+camera.position.copy(DEFAULT_CAM);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.copy(DEFAULT_TARGET);
+controls.enableDamping = true;
+controls.minDistance = 6;
+controls.maxDistance = 48;
+controls.maxPolarAngle = 1.48;
+controls.update();
+
+// Deterministic PRNG for skyline buildings, windows and neon sparks
+let seed = 2099;
+const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+function canvasTex(w, h, draw, srgb = true) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+// Electric Spider-Verse twilight sky with subtle comic sunburst rays
+scene.background = canvasTex(512, 512, (g, w, h) => {
+  const gr = g.createLinearGradient(0, 0, 0, h);
+  gr.addColorStop(0.0, '#180d3a');
+  gr.addColorStop(0.35, '#591b6b');
+  gr.addColorStop(0.68, '#e83f6f');
+  gr.addColorStop(0.90, '#ff9f43');
+  gr.addColorStop(1.0, '#ffe066');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, w, h);
+
+  // Graphic sunburst rays from lower horizon
+  g.save();
+  g.translate(w * 0.52, h * 0.86);
+  const rays = 20;
+  for (let i = 0; i < rays; i++) {
+    const a0 = (i / rays) * Math.PI * 2;
+    const a1 = a0 + Math.PI / rays * 0.42;
+    g.fillStyle = 'rgba(255, 240, 175, 0.14)';
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.arc(0, 0, w * 1.4, a0, a1);
+    g.closePath();
+    g.fill();
+  }
+  g.restore();
+});
+scene.fog = new THREE.Fog('#5d266e', 38, 155);
+
+// Procedural rooftop concrete + hazard stripe + neon billboard + skyscraper window textures
+const roofTex = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#4c5268';
+  g.fillRect(0, 0, w, h);
+  g.strokeStyle = '#33384a';
+  g.lineWidth = 3;
+  for (let i = 0; i <= 4; i++) {
+    const p = i * (w / 4);
+    g.beginPath(); g.moveTo(p, 0); g.lineTo(p, h); g.stroke();
+    g.beginPath(); g.moveTo(0, p); g.lineTo(w, p); g.stroke();
+  }
+  for (let i = 0; i < 40; i++) {
+    const shade = 65 + Math.floor(rand() * 35);
+    g.fillStyle = `rgba(${shade},${shade + 5},${shade + 22},0.35)`;
+    g.fillRect(rand() * w, rand() * h, 14 + rand() * 24, 14 + rand() * 24);
+  }
+});
+roofTex.repeat.set(3, 3);
+
+const hazardTex = canvasTex(256, 64, (g, w, h) => {
+  g.fillStyle = '#ffd230';
+  g.fillRect(0, 0, w, h);
+  g.fillStyle = '#181622';
+  for (let x = -64; x < w + 64; x += 40) {
+    g.beginPath();
+    g.moveTo(x, 0);
+    g.lineTo(x + 20, 0);
+    g.lineTo(x - 10, h);
+    g.lineTo(x - 30, h);
+    g.closePath();
+    g.fill();
+  }
+});
+hazardTex.repeat.set(4, 1);
+
+const billboardTex = canvasTex(512, 256, (g, w, h) => {
+  const bg = g.createLinearGradient(0, 0, w, h);
+  bg.addColorStop(0, '#ff1e6e');
+  bg.addColorStop(0.5, '#7c1fff');
+  bg.addColorStop(1, '#00e5ff');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, w, h);
+
+  // Diagonal pop-art burst bands
+  g.fillStyle = '#ffd230';
+  g.beginPath();
+  g.moveTo(0, h * 0.72);
+  g.lineTo(w, h * 0.22);
+  g.lineTo(w, h * 0.50);
+  g.lineTo(0, h);
+  g.closePath();
+  g.fill();
+
+  // Bold comic lightning emblem
+  g.fillStyle = '#ffffff';
+  g.strokeStyle = '#120d1d';
+  g.lineWidth = 8;
+  g.beginPath();
+  g.moveTo(108, 36);
+  g.lineTo(170, 36);
+  g.lineTo(132, 118);
+  g.lineTo(186, 118);
+  g.lineTo(94, 224);
+  g.lineTo(122, 142);
+  g.lineTo(74, 142);
+  g.closePath();
+  g.fill();
+  g.stroke();
+
+  // Stylized graphic comic lettering
+  g.font = '900 84px Impact, system-ui, sans-serif';
+  g.lineWidth = 10;
+  g.strokeStyle = '#120d1d';
+  g.fillStyle = '#fff9e6';
+  g.strokeText('VOLT!', 210, 152);
+  g.fillText('VOLT!', 210, 152);
+
+  // Bold comic border frame
+  g.strokeStyle = '#120d1d';
+  g.lineWidth = 12;
+  g.strokeRect(6, 6, w - 12, h - 12);
+});
+billboardTex.wrapS = billboardTex.wrapT = THREE.ClampToEdgeWrapping;
+
+const windowTex = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#1d1b38';
+  g.fillRect(0, 0, w, h);
+  const cols = 6, rows = 8;
+  const cw = w / cols, rh = h / rows;
+  const palettes = ['#ffd230', '#00f0ff', '#ff4d8d', '#fff0b8'];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const lit = rand() > 0.34;
+      g.fillStyle = lit ? palettes[Math.floor(rand() * palettes.length)] : '#2a284d';
+      g.fillRect(c * cw + 5, r * rh + 5, cw - 10, rh - 10);
+    }
+  }
+});
+windowTex.repeat.set(2, 4);
+
+// --- Bold stylized comic lighting ---
+const hemi = new THREE.HemisphereLight('#ff9ee8', '#222b52', 0.82);
+scene.add(hemi);
+
+const sunKey = new THREE.DirectionalLight('#fff3c4', 2.4);
+sunKey.position.set(16, 22, 14);
+sunKey.castShadow = true;
+sunKey.shadow.mapSize.set(2048, 2048);
+sunKey.shadow.camera.left = -16;
+sunKey.shadow.camera.right = 16;
+sunKey.shadow.camera.top = 18;
+sunKey.shadow.camera.bottom = -14;
+sunKey.shadow.camera.near = 2;
+sunKey.shadow.camera.far = 75;
+sunKey.shadow.bias = -0.0005;
+scene.add(sunKey);
+
+// Vibrant cyan-magenta rooftop cross-lighting
+const cyanRim = new THREE.DirectionalLight('#00e5ff', 1.35);
+cyanRim.position.set(-14, 10, -10);
+scene.add(cyanRim);
+
+const neonGlow = new THREE.PointLight('#ff2e88', 26, 22, 1.4);
+neonGlow.position.set(4.5, 6.2, -3.5);
+scene.add(neonGlow);
+
+// --- Rooftop base & architectural props ---
+const rooftop = new THREE.Group();
+rooftop.name = 'rooftop';
+scene.add(rooftop);
+
+const concreteMat = new THREE.MeshStandardMaterial({
+  color: '#6b728e',
+  map: roofTex,
+  roughness: 0.82,
+  metalness: 0.08,
+});
+const parapetMat = new THREE.MeshStandardMaterial({
+  color: '#8e96b5',
+  roughness: 0.72,
+  metalness: 0.1,
+});
+const steelMat = new THREE.MeshStandardMaterial({
+  color: '#2c3148',
+  roughness: 0.45,
+  metalness: 0.55,
+});
+
+// Building tower body beneath the rooftop
+const towerBody = new THREE.Mesh(
+  new THREE.BoxGeometry(15.6, 26, 15.6),
+  new THREE.MeshStandardMaterial({ color: '#393e5c', map: windowTex, roughness: 0.75 })
+);
+towerBody.position.y = -13.0;
+towerBody.receiveShadow = true;
+rooftop.add(towerBody);
+
+const roofDeck = new THREE.Mesh(new THREE.BoxGeometry(15.4, 0.5, 15.4), concreteMat);
+roofDeck.position.y = 0.25;
+roofDeck.receiveShadow = true;
+rooftop.add(roofDeck);
+
+// Perimeter parapet walls
+const parapetSpecs = [
+  [16.0, 1.25, 0.75, 0, 0.9, 7.6],
+  [16.0, 1.25, 0.75, 0, 0.9, -7.6],
+  [0.75, 1.25, 14.5, -7.6, 0.9, 0],
+  [0.75, 1.25, 14.5, 7.6, 0.9, 0],
+];
+for (const [w, h, d, x, y, z] of parapetSpecs) {
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), parapetMat);
+  wall.position.set(x, y, z);
+  wall.castShadow = wall.receiveShadow = true;
+  rooftop.add(wall);
+}
+
+// Hazard caution strip along front parapet where hero perches
+const hazardStrip = new THREE.Mesh(
+  new THREE.BoxGeometry(8.4, 0.26, 0.82),
+  new THREE.MeshStandardMaterial({ map: hazardTex, roughness: 0.6 })
+);
+hazardStrip.position.set(0, 1.56, 7.6);
+hazardStrip.castShadow = hazardStrip.receiveShadow = true;
+rooftop.add(hazardStrip);
+
+// Rooftop stairwell access shed (mid-left)
+const shed = new THREE.Group();
+shed.name = 'stairwell_shed';
+shed.position.set(-4.6, 0.5, 2.2);
+const shedBody = new THREE.Mesh(
+  new THREE.BoxGeometry(3.4, 2.9, 4.0),
+  new THREE.MeshStandardMaterial({ color: '#ff7043', roughness: 0.65 })
+);
+shedBody.position.y = 1.45;
+shedBody.castShadow = shedBody.receiveShadow = true;
+shed.add(shedBody);
+const shedDoor = new THREE.Mesh(
+  new THREE.BoxGeometry(0.14, 2.1, 1.15),
+  new THREE.MeshStandardMaterial({ color: '#1ed6ff', roughness: 0.5 })
+);
+shedDoor.position.set(1.72, 1.05, 0.35);
+shed.add(shedDoor);
+const shedCap = new THREE.Mesh(new THREE.BoxGeometry(3.75, 0.24, 4.35), parapetMat);
+shedCap.position.y = 2.98;
+shedCap.castShadow = true;
+shed.add(shedCap);
+rooftop.add(shed);
+
+// Industrial HVAC unit with smooth 60fps spinning fan
+const hvac = new THREE.Group();
+hvac.name = 'hvac_unit';
+hvac.position.set(4.8, 0.5, 3.2);
+const hvacBox = new THREE.Mesh(
+  new THREE.BoxGeometry(2.6, 1.45, 2.1),
+  new THREE.MeshStandardMaterial({ color: '#3b82f6', roughness: 0.55 })
+);
+hvacBox.position.y = 0.725;
+hvacBox.castShadow = hvacBox.receiveShadow = true;
+hvac.add(hvacBox);
+
+const fanHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 0.22, 16), steelMat);
+fanHousing.position.set(0, 1.52, 0);
+hvac.add(fanHousing);
+
+const fanBlades = new THREE.Group();
+fanBlades.position.set(0, 1.56, 0);
+const bladeMat = new THREE.MeshStandardMaterial({ color: '#ffd230', roughness: 0.45 });
+for (let i = 0; i < 4; i++) {
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.06, 0.22), bladeMat);
+  blade.rotation.y = (i / 4) * Math.PI;
+  fanBlades.add(blade);
+}
+hvac.add(fanBlades);
+rooftop.add(hvac);
+
+// Iconic wooden rooftop water tower on steel stilts (back-left)
+const waterTower = new THREE.Group();
+waterTower.name = 'water_tower';
+waterTower.position.set(-4.3, 0.5, -4.4);
+for (const [lx, lz] of [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]]) {
+  const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 4.2, 8), steelMat);
+  leg.position.set(lx, 2.1, lz);
+  leg.castShadow = true;
+  waterTower.add(leg);
+}
+const tankDeck = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 2.05, 0.24, 18), steelMat);
+tankDeck.position.y = 4.2;
+tankDeck.castShadow = true;
+waterTower.add(tankDeck);
+
+const tankBody = new THREE.Mesh(
+  new THREE.CylinderGeometry(1.85, 1.92, 3.3, 18),
+  new THREE.MeshStandardMaterial({ color: '#d97736', roughness: 0.78 })
+);
+tankBody.position.y = 5.95;
+tankBody.castShadow = tankBody.receiveShadow = true;
+waterTower.add(tankBody);
+
+for (const hy of [4.85, 5.85, 6.9]) {
+  const hoop = new THREE.Mesh(new THREE.TorusGeometry(1.92, 0.06, 8, 24), steelMat);
+  hoop.rotation.x = Math.PI / 2;
+  hoop.position.y = hy;
+  waterTower.add(hoop);
+}
+const tankRoof = new THREE.Mesh(
+  new THREE.ConeGeometry(2.15, 1.55, 18),
+  new THREE.MeshStandardMaterial({ color: '#2b2d42', roughness: 0.7 })
+);
+tankRoof.position.y = 8.35;
+tankRoof.castShadow = true;
+waterTower.add(tankRoof);
+rooftop.add(waterTower);
+
+// Glowing comic neon rooftop billboard (back-right)
+const billboard = new THREE.Group();
+billboard.name = 'neon_billboard';
+billboard.position.set(3.4, 0.5, -4.6);
+billboard.rotation.y = -0.28;
+for (const bx of [-2.4, 0, 2.4]) {
+  const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 5.8, 0.24), steelMat);
+  post.position.set(bx, 2.9, -0.22);
+  post.castShadow = true;
+  billboard.add(post);
+}
+const signBack = new THREE.Mesh(new THREE.BoxGeometry(7.2, 3.8, 0.34), steelMat);
+signBack.position.set(0, 5.2, 0);
+signBack.castShadow = true;
+billboard.add(signBack);
+const signFace = new THREE.Mesh(
+  new THREE.PlaneGeometry(6.85, 3.45),
+  new THREE.MeshBasicMaterial({ map: billboardTex })
+);
+signFace.position.set(0, 5.2, 0.19);
+billboard.add(signFace);
+rooftop.add(billboard);
+
+// --- Stylized Comic Hero Robot / Vigilante posing dynamically near the rooftop edge ---
+const hero = new THREE.Group();
+hero.name = 'comic_hero';
+hero.position.set(0.15, 1.65, 3.85);
+hero.rotation.y = 0.25;
+scene.add(hero);
+
+const armorRed = createGlossyInkMaterial({ color: '#ff2e55', shade: '#7a0f2e', rim: '#7ff4ff', bands: 3, gloss: 0.72 });
+const armorBlue = createGlossyInkMaterial({ color: '#2452ff', shade: '#0f1f6b', rim: '#ff70c8', bands: 3, gloss: 0.6 });
+const armorGold = createGlossyInkMaterial({ color: '#ffd230', shade: '#8a5a08', rim: '#ffffff', bands: 3, gloss: 0.8 });
+const armorWhite = createGlossyInkMaterial({ color: '#f4f6ff', shade: '#6f7ca6', rim: '#00f0ff', bands: 3, gloss: 0.7 });
+const visorGlow = new THREE.MeshBasicMaterial({ color: '#00f6ff' });
+
+// Dynamic hero action body pivot (stepped on twos!)
+const heroRig = new THREE.Group();
+hero.add(heroRig);
+
+// Legs in wide dynamic superhero stance
+const leftLeg = new THREE.Group();
+leftLeg.position.set(-0.68, 1.55, 0.1);
+leftLeg.rotation.set(-0.28, 0.15, 0.18);
+const lThigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.72, 8, 12), armorBlue);
+lThigh.position.y = -0.45; lThigh.castShadow = true;
+const lShin = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.82, 8, 12), armorRed);
+lShin.position.set(-0.08, -1.15, -0.22); lShin.rotation.x = 0.45; lShin.castShadow = true;
+const lBoot = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.36, 0.92), armorWhite);
+lBoot.position.set(-0.1, -1.55, -0.05); lBoot.castShadow = true;
+leftLeg.add(lThigh, lShin, lBoot);
+heroRig.add(leftLeg);
+
+const rightLeg = new THREE.Group();
+rightLeg.position.set(0.68, 1.55, -0.15);
+rightLeg.rotation.set(0.32, -0.2, -0.2);
+const rThigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.72, 8, 12), armorBlue);
+rThigh.position.y = -0.45; rThigh.castShadow = true;
+const rShin = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.82, 8, 12), armorRed);
+rShin.position.set(0.08, -1.15, -0.1); rShin.rotation.x = 0.25; rShin.castShadow = true;
+const rBoot = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.36, 0.92), armorWhite);
+rBoot.position.set(0.1, -1.52, 0.08); rBoot.castShadow = true;
+rightLeg.add(rThigh, rShin, rBoot);
+heroRig.add(rightLeg);
+
+// Upper torso, waist belt & chest crest
+const torsoGroup = new THREE.Group();
+torsoGroup.position.set(0, 1.72, 0);
+heroRig.add(torsoGroup);
+
+const waist = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.52, 0.52, 12), armorGold);
+waist.position.y = 0.15; waist.castShadow = true;
+torsoGroup.add(waist);
+
+const chest = new THREE.Mesh(new THREE.BoxGeometry(1.56, 1.28, 0.96), armorRed);
+chest.position.y = 0.95; chest.castShadow = true;
+torsoGroup.add(chest);
+
+const chestCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.34, 0), visorGlow);
+chestCore.position.set(0, 1.02, 0.52);
+chestCore.scale.set(1.15, 0.85, 0.45);
+torsoGroup.add(chestCore);
+
+// Broad heroic shoulder pauldrons
+for (const sx of [-1.02, 1.02]) {
+  const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.46, 14, 12), armorWhite);
+  pauldron.position.set(sx, 1.44, 0.04);
+  pauldron.scale.set(1.15, 0.88, 1.0);
+  pauldron.castShadow = true;
+  torsoGroup.add(pauldron);
+}
+
+// Expressive stylized helmet head with glowing visor eyes & antennae
+const headGroup = new THREE.Group();
+headGroup.position.set(0, 2.02, 0.08);
+torsoGroup.add(headGroup);
+
+const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.62, 18, 16), armorWhite);
+helmet.scale.set(0.95, 1.04, 1.02);
+helmet.castShadow = true;
+headGroup.add(helmet);
+
+const visor = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.30, 0.32), visorGlow);
+visor.position.set(0, 0.05, 0.46);
+headGroup.add(visor);
+
+const crestFin = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.55, 0.88), armorRed);
+crestFin.position.set(0, 0.54, -0.05);
+crestFin.rotation.x = -0.22;
+crestFin.castShadow = true;
+headGroup.add(crestFin);
+
+for (const ex of [-0.62, 0.62]) {
+  const ear = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.14, 0.58, 8), armorGold);
+  ear.position.set(ex, 0.34, -0.06);
+  ear.rotation.z = ex > 0 ? -0.35 : 0.35;
+  headGroup.add(ear);
+}
+
+// Dynamic raised right gauntlet arm + counter-balanced left arm
+const rightArm = new THREE.Group();
+rightArm.position.set(1.06, 1.32, 0.05);
+rightArm.rotation.set(-0.95, -0.2, -0.45);
+const rUpper = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.65, 8, 10), armorBlue);
+rUpper.position.y = -0.4; rUpper.castShadow = true;
+const rGauntlet = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.72, 0.54), armorGold);
+rGauntlet.position.set(0, -1.05, 0.25); rGauntlet.rotation.x = -0.4; rGauntlet.castShadow = true;
+const energyRing = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.065, 8, 24), visorGlow);
+energyRing.position.set(0, -1.25, 0.36);
+energyRing.rotation.x = Math.PI / 2 - 0.3;
+rightArm.add(rUpper, rGauntlet, energyRing);
+torsoGroup.add(rightArm);
+
+const leftArm = new THREE.Group();
+leftArm.position.set(-1.06, 1.32, 0.0);
+leftArm.rotation.set(0.45, 0.2, 0.55);
+const lUpper = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.65, 8, 10), armorBlue);
+lUpper.position.y = -0.4; lUpper.castShadow = true;
+const lGauntlet = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.68, 0.50), armorGold);
+lGauntlet.position.set(0, -1.02, 0.12); lGauntlet.castShadow = true;
+leftArm.add(lUpper, lGauntlet);
+torsoGroup.add(leftArm);
+
+// Flowing multi-segment comic scarf fluttering behind hero (stepped on twos!)
+const scarfSegments = [];
+const scarfPivot = new THREE.Group();
+scarfPivot.position.set(0, 1.62, -0.48);
+torsoGroup.add(scarfPivot);
+let parentSeg = scarfPivot;
+for (let i = 0; i < 5; i++) {
+  const segPivot = new THREE.Group();
+  if (i > 0) segPivot.position.set(0, 0, -0.68);
+  const segMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(0.95 - i * 0.11, 0.14, 0.74),
+    i % 2 === 0 ? armorGold : armorRed
+  );
+  segMesh.position.z = -0.35;
+  segMesh.castShadow = true;
+  segPivot.add(segMesh);
+  parentSeg.add(segPivot);
+  scarfSegments.push(segPivot);
+  parentSeg = segPivot;
+}
+
+// --- Colorful Geometric Cityscape Skyline surrounding the rooftop ---
+const skyline = new THREE.Group();
+skyline.name = 'skyline';
+scene.add(skyline);
+
+const buildingColors = ['#2d2a66', '#462870', '#1d4d6b', '#6d255e', '#303b73', '#8c2f5c'];
+for (let i = 0; i < 28; i++) {
+  const ang = (i / 28) * Math.PI * 2 + (rand() - 0.5) * 0.14;
+  // Keep a clear foreground camera window on the +z/+x side
+  if (ang > 0.45 && ang < 1.35) continue;
+  const dist = 24 + rand() * 34;
+  const bw = 4.5 + rand() * 6.5;
+  const bd = 4.5 + rand() * 6.5;
+  const bh = 18 + rand() * 34;
+  const col = buildingColors[Math.floor(rand() * buildingColors.length)];
+  const bMat = new THREE.MeshStandardMaterial({
+    color: col,
+    map: windowTex,
+    roughness: 0.72,
+    metalness: 0.12,
+  });
+  const b = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), bMat);
+  b.position.set(Math.cos(ang) * dist, bh * 0.5 - 24, Math.sin(ang) * dist);
+  b.rotation.y = (rand() - 0.5) * 0.25;
+  skyline.add(b);
+
+  // Rooftop antenna spire on taller towers
+  if (bh > 32) {
+    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.18, 6.5, 6), steelMat);
+    spire.position.set(b.position.x, b.position.y + bh * 0.5 + 3.25, b.position.z);
+    skyline.add(spire);
+    const beacon = new THREE.Mesh(
+      new THREE.SphereGeometry(0.32, 8, 8),
+      new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? '#ff2e63' : '#00f6ff' })
+    );
+    beacon.position.set(b.position.x, b.position.y + bh * 0.5 + 6.6, b.position.z);
+    skyline.add(beacon);
+  }
+}
+
+// Floating neon city sparks gliding smoothly at 60 fps
+const sparkCount = 48;
+const sparkGeo = new THREE.OctahedronGeometry(0.14, 0);
+const sparkMat = new THREE.MeshBasicMaterial({ color: '#ffe066' });
+const sparks = new THREE.InstancedMesh(sparkGeo, sparkMat, sparkCount);
+sparks.name = 'city_sparks';
+const sparkData = [];
+for (let i = 0; i < sparkCount; i++) {
+  sparkData.push({
+    x: (rand() - 0.5) * 26,
+    y: 1.0 + rand() * 11,
+    z: (rand() - 0.5) * 22,
+    speed: 0.4 + rand() * 0.9,
+    phase: rand() * Math.PI * 2,
+  });
+}
+scene.add(sparks);
+const dummy = new THREE.Object3D();
+
+// --- ComicPass post-process ---
+const comicPass = new ComicPass(renderer, scene, camera, { preset: 'spiderverse' });
+comicPass.setSize(innerWidth, innerHeight);
+
+let simTime = 0;
+let paused = false;
+let lastNow = performance.now();
+
+function updateScene(t) {
+  // Hero animates "on twos" (12 fps stepped holds) while world props glide smoothly at 60 fps
+  const useTwos = comicPass.settings.onTwos;
+  const heroT = useTwos ? steppedTime(t, 12) : t;
+  const jit = useTwos ? steppedJitter(t, 12, 7).wobble * 0.015 : 0;
+
+  // Dynamic stepped hero breathing, visor tilt & gauntlet charge
+  heroRig.position.y = Math.sin(heroT * 3.1) * 0.14 + jit;
+  torsoGroup.rotation.y = Math.sin(heroT * 1.6) * 0.16;
+  torsoGroup.rotation.z = Math.cos(heroT * 1.6) * 0.05;
+  headGroup.rotation.y = -torsoGroup.rotation.y * 0.65 + Math.sin(heroT * 2.2) * 0.08;
+  rightArm.rotation.x = -0.95 + Math.sin(heroT * 3.1) * 0.16;
+  energyRing.rotation.z = heroT * 4.2;
+  const ringScale = 1.0 + Math.sin(heroT * 6.2) * 0.12;
+  energyRing.scale.setScalar(ringScale);
+
+  // Flowing stepped comic scarf flutter
+  for (let i = 0; i < scarfSegments.length; i++) {
+    const seg = scarfSegments[i];
+    seg.rotation.x = 0.14 + Math.sin(heroT * 7.5 - i * 0.95) * (0.18 + i * 0.05);
+    seg.rotation.y = Math.cos(heroT * 5.2 - i * 0.7) * (0.14 + i * 0.04);
+  }
+
+  // Smooth 60fps world motion (contrasts with stepped 12fps hero!)
+  fanBlades.rotation.y = t * 4.2;
+  neonGlow.intensity = 24 + Math.sin(t * 5.5) * 4.5;
+
+  for (let i = 0; i < sparkCount; i++) {
+    const d = sparkData[i];
+    const y = ((d.y + t * d.speed) % 12) + 0.8;
+    dummy.position.set(
+      d.x + Math.sin(t * 0.8 + d.phase) * 0.6,
+      y,
+      d.z + Math.cos(t * 0.7 + d.phase) * 0.6
+    );
+    dummy.rotation.set(t + d.phase, t * 1.4, 0);
+    const sc = 0.75 + 0.45 * Math.sin(t * 3.0 + d.phase);
+    dummy.scale.setScalar(sc);
+    dummy.updateMatrix();
+    sparks.setMatrixAt(i, dummy.matrix);
+  }
+  sparks.instanceMatrix.needsUpdate = true;
+}
+
+function syncHud() {
+  presetLabel.textContent = comicPass.settings.enabled ? comicPass.settings.preset : 'off (raw 3D)';
+}
+
+function renderFrame() {
+  controls.update();
+  updateScene(simTime);
+  syncHud();
+  comicPass.render();
+}
+
+function cameraSpherical() {
+  const offset = camera.position.clone().sub(controls.target);
+  const sph = new THREE.Spherical().setFromVector3(offset);
+  return {
+    azimuth: Number((sph.theta * 180 / Math.PI).toFixed(1)),
+    polar: Number((sph.phi * 180 / Math.PI).toFixed(1)),
+    distance: Number(sph.radius.toFixed(2)),
+  };
+}
+
+function setCameraSpherical({ azimuth, polar, distance }) {
+  const offset = camera.position.clone().sub(controls.target);
+  const sph = new THREE.Spherical().setFromVector3(offset);
+  if (typeof azimuth === 'number') sph.theta = azimuth * Math.PI / 180;
+  if (typeof polar === 'number') sph.phi = Math.max(0.18, Math.min(1.48, polar * Math.PI / 180));
+  if (typeof distance === 'number') sph.radius = Math.max(6, Math.min(48, distance));
+  camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(sph));
+  controls.update();
+}
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  comicPass.setSize(innerWidth, innerHeight);
+  renderFrame();
+});
+
+addEventListener('keydown', (e) => {
+  if (e.code === 'KeyP') {
+    comicPass.settings.enabled = !comicPass.settings.enabled;
+    renderFrame();
+  } else if (e.code === 'KeyM') {
+    comicPass.settings.enabled = true;
+    comicPass.cyclePreset();
+    renderFrame();
+  } else if (e.code === 'Space') {
+    e.preventDefault();
+    paused = !paused;
+    renderFrame();
+  }
+});
+
+window.__game = {
+  describe() {
+    return {
+      name: 'comic-halftone-rooftop-hero',
+      controls: 'OrbitControls mouse drag/wheel, KeyM cycles presets (spiderverse, manga-bw, pop-art), KeyP toggles pass, Space pauses',
+      units: 'metres',
+      intentional: 'Spider-Verse comic book cel posterization, rotated CMYK and Ben-Day halftone dots, variable-weight Sobel ink outlines, radial print misregistration and stepped 12fps hero animation',
+    };
+  },
+  observe() {
+    const s = comicPass.settings;
+    return {
+      t: Number(simTime.toFixed(3)),
+      paused,
+      camera: cameraSpherical(),
+      comic: {
+        enabled: s.enabled,
+        preset: s.preset,
+        levels: s.levels,
+        saturation: s.saturation,
+        dotScale: s.dotScale,
+        dotStrength: s.dotStrength,
+        outlineWidth: s.outlineWidth,
+        outlineThreshold: s.outlineThreshold,
+        jitter: s.jitter,
+        rimStrength: s.rimStrength,
+        misregister: s.misregister,
+        onTwos: s.onTwos,
+      },
+    };
+  },
+  act(input = {}) {
+    const s = comicPass.settings;
+    if (input.key === 'KeyP' || (input.action === 'toggle' && input.effect !== 'preset')) {
+      s.enabled = !s.enabled;
+    } else if (input.key === 'KeyM' || input.action === 'cyclePreset') {
+      s.enabled = true;
+      comicPass.cyclePreset();
+    } else if (input.action === 'setPreset' && typeof input.preset === 'string') {
+      s.enabled = true;
+      comicPass.setPreset(input.preset);
+    } else if (input.key === 'Space' || input.action === 'pause') {
+      paused = !paused;
+    } else if (input.action === 'reset') {
+      camera.position.copy(DEFAULT_CAM);
+      controls.target.copy(DEFAULT_TARGET);
+      controls.update();
+      s.enabled = true;
+      comicPass.setPreset('spiderverse');
+      simTime = 0;
+      paused = false;
+    }
+    renderFrame();
+    return this.observe();
+  },
+  setState(partial = {}) {
+    if (typeof partial.t === 'number') { simTime = partial.t; paused = partial.paused ?? true; }
+    else if (typeof partial.paused === 'boolean') { paused = partial.paused; }
+    if (partial.camera && typeof partial.camera === 'object') setCameraSpherical(partial.camera);
+    if (typeof partial.azimuth === 'number' || typeof partial.polar === 'number' || typeof partial.distance === 'number') {
+      setCameraSpherical(partial);
+    }
+    if (typeof partial.preset === 'string') {
+      comicPass.setPreset(partial.preset);
+    }
+    if (partial.comic && typeof partial.comic === 'object') {
+      if (typeof partial.comic.preset === 'string') comicPass.setPreset(partial.comic.preset);
+      Object.assign(comicPass.settings, partial.comic);
+    }
+    renderFrame();
+    return this.observe();
+  },
+};
+
+updateScene(0);
+
+function tick(now) {
+  const dt = Math.min(0.1, Math.max(0, (now - lastNow) / 1000));
+  lastNow = now;
+  if (!paused) simTime += dt;
+  renderFrame();
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

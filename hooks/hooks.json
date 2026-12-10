@@ -1,6 +1,21 @@
 {
-  "description": "After file edits, in the background, rerun the project's saved checks (game-tests.json) and recheck the opened page's fault lines, and wake the agent when the failing checks change or a fault line closes or opens; on the first stop after a game was opened, state once what was never played or looked at and the open fault lines; once per session, say a three.js page written has not been opened.",
+  "description": "Before coding on a three.js/3D prompt, route to the matching paprika3d skills; after file edits, in the background, rerun the project's saved checks (game-tests.json) and recheck the opened page's fault lines, and wake the agent when the failing checks change or a fault line closes or opens; on the first stop after a game was opened, state once what was never played or looked at and the open fault lines; once per session, say a three.js page written has not been opened.",
   "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/start.js",
+              "${CLAUDE_PLUGIN_ROOT}/hooks/route-skills.js"
+            ],
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "PostToolBatch": [
       {
         "hooks": [

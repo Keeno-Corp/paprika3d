@@ -23,6 +23,8 @@ Yes, Claude Code can use Playwright. `claude mcp add playwright npx @playwright/
 claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
 ```
 
+Outside Claude Code it is the same MCP server: in Codex, `codex mcp add paprika -- npx -y paprika3d serve`; in Cursor, VS Code, opencode, Windsurf or any other MCP client, add the server command `npx -y paprika3d serve` ([the config for each client](/install)).
+
 The two work side by side in one Claude Code session. This page adds Playwright MCP, runs it on a small three.js game, then runs the same drop through paprika3d, with the replies each one gave.
 
 ## Add Playwright MCP to Claude Code

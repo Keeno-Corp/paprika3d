@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Procedural Rocks and SDF Coastal Outcrop</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #8bbad6; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #hud {
+    position: fixed; left: 14px; bottom: 12px;
+    font: 12px/1.45 Menlo, Consolas, monospace;
+    color: #f3f6f4; background: rgba(18, 28, 34, 0.64);
+    padding: 7px 11px; border-radius: 6px;
+    pointer-events: none; backdrop-filter: blur(4px);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+  }
+</style>
+</head>
+<body>
+<div id="hud">Building procedural rocks...</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+<script type="module">
+// Sunlit rocky coastal outcrop showcasing SeedRock erosion-sculpted boulders,
+// stratified cliff columns, and MarchingCubes SDF stone arches (MIT).
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import {
+  Rng,
+  createBoulderGeometry,
+  createCliffColumnGeometry,
+  createStratifiedCliffGeometry,
+  createSdfFormationGeometry,
+  createRockMaterial,
+  exportRockGlb,
+  downloadRockGlb,
+} from './rock-gen.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.06;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.2, 260);
+camera.position.set(11.8, 6.2, 13.6);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 2.3, 0);
+controls.enableDamping = true;
+controls.minDistance = 4.5;
+controls.maxDistance = 42;
+controls.maxPolarAngle = 1.48;
+controls.update();
+
+// Coastal sunlit sky gradient
+function makeSkyTex() {
+  const c = document.createElement('canvas');
+  c.width = 32;
+  c.height = 256;
+  const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0.0, '#3e77b3');
+  gr.addColorStop(0.45, '#7fb4d8');
+  gr.addColorStop(0.76, '#cfe0df');
+  gr.addColorStop(1.0, '#f0dfc0');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 32, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+scene.background = makeSkyTex();
+scene.fog = new THREE.Fog('#c8dcde', 34, 115);
+
+// Warm afternoon sun + coastal sky hemisphere fill + cool ocean bounce
+const hemi = new THREE.HemisphereLight('#b5daf2', '#4c5b48', 0.92);
+scene.add(hemi);
+
+const sun = new THREE.DirectionalLight('#fff0cf', 2.6);
+sun.position.set(18, 22, 14);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -16;
+sun.shadow.camera.right = 16;
+sun.shadow.camera.top = 16;
+sun.shadow.camera.bottom = -16;
+sun.shadow.camera.near = 2;
+sun.shadow.camera.far = 75;
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.02;
+scene.add(sun);
+
+const rim = new THREE.DirectionalLight('#8ecae8', 0.55);
+rim.position.set(-14, 9, -12);
+scene.add(rim);
+
+// Coastal seabed and rocky tidal shelf
+const shelfGeo = new THREE.CylinderGeometry(7.8, 12.2, 2.2, 48, 6);
+const sPos = shelfGeo.attributes.position;
+const sCol = new Float32Array(sPos.count * 3);
+const cWetSand = new THREE.Color('#8e7f68');
+const cDrySand = new THREE.Color('#c2b192');
+const cShoalRock = new THREE.Color('#696b64');
+const cShoreMoss = new THREE.Color('#5a7545');
+const tmpC = new THREE.Color();
+
+for (let i = 0; i < sPos.count; i++) {
+  let x = sPos.getX(i);
+  let y = sPos.getY(i);
+  let z = sPos.getZ(i);
+  const ang = Math.atan2(z, x);
+  const rad = Math.hypot(x, z);
+  const rimWarp = 1 + 0.14 * Math.sin(ang * 3 + 0.5) + 0.08 * Math.cos(ang * 5 - 0.9);
+  x *= rimWarp;
+  z *= rimWarp;
+  if (y > 0.5) {
+    y += 0.24 * Math.sin(x * 0.45) * Math.cos(z * 0.42) - Math.max(0, rad - 5.8) * 0.14;
+  }
+  sPos.setXYZ(i, x, y - 0.98, z);
+
+  const wet = Math.max(0, Math.min(1, (y - 0.35) * 1.4));
+  tmpC.copy(cWetSand).lerp(cDrySand, wet);
+  if (rad < 6.4 && y > 0.85) {
+    tmpC.lerp(cShoalRock, 0.35);
+    const m = Math.max(0, Math.sin(x * 0.55 + 1.0) * Math.cos(z * 0.5 - 0.4));
+    tmpC.lerp(cShoreMoss, m * 0.42);
+  }
+  sCol[i * 3] = tmpC.r;
+  sCol[i * 3 + 1] = tmpC.g;
+  sCol[i * 3 + 2] = tmpC.b;
+}
+shelfGeo.setAttribute('color', new THREE.BufferAttribute(sCol, 3));
+shelfGeo.computeVertexNormals();
+const shelf = new THREE.Mesh(
+  shelfGeo,
+  new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0.03 })
+);
+shelf.name = 'coastal_shelf';
+shelf.receiveShadow = true;
+scene.add(shelf);
+
+// Shimmering turquoise coastal sea with shoreline foam
+const waterUniforms = { uTime: { value: 0 } };
+const waterMat = new THREE.ShaderMaterial({
+  uniforms: waterUniforms,
+  transparent: true,
+  vertexShader: /* glsl */`
+    uniform float uTime;
+    varying vec3 vWorld;
+    varying float vWave;
+    void main() {
+      vec3 p = position;
+      float w = sin(p.x * 0.55 + uTime * 1.35) * 0.06
+              + cos(p.z * 0.68 - uTime * 1.1) * 0.05;
+      p.y += w;
+      vWave = w;
+      vec4 wp = modelMatrix * vec4(p, 1.0);
+      vWorld = wp.xyz;
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }`,
+  fragmentShader: /* glsl */`
+    uniform float uTime;
+    varying vec3 vWorld;
+    varying float vWave;
+    void main() {
+      float r = length(vWorld.xz);
+      float shore = 1.0 - smoothstep(6.2, 13.5, r);
+      float ripple = sin(r * 2.4 - uTime * 2.2 + sin(vWorld.x * 0.6) * 1.4);
+      float foam = smoothstep(0.62, 0.98, ripple) * smoothstep(11.8, 7.2, r);
+      vec3 deep = vec3(0.08, 0.29, 0.42);
+      vec3 shallow = vec3(0.18, 0.52, 0.56);
+      vec3 col = mix(deep, shallow, clamp(shore + vWave * 3.0, 0.0, 1.0));
+      col += vec3(0.76, 0.85, 0.86) * foam * 0.55;
+      float fresnel = smoothstep(18.0, 75.0, r) * 0.25;
+      col = mix(col, vec3(0.72, 0.84, 0.87), fresnel);
+      gl_FragColor = vec4(col, mix(0.95, 0.78, shore));
+    }`,
+});
+const water = new THREE.Mesh(new THREE.PlaneGeometry(160, 160, 72, 72).rotateX(-Math.PI / 2), waterMat);
+water.name = 'coastal_water';
+water.position.y = -0.14;
+scene.add(water);
+
+// Shared geological PBR material
+const rockMat = createRockMaterial({ seed: 77, roughness: 0.9, bumpScale: 0.045 });
+
+// Active procedural rock showcase container
+const rockGroup = new THREE.Group();
+rockGroup.name = 'rock_formation';
+scene.add(rockGroup);
+
+const PRESETS = ['outcrop', 'boulder', 'arch', 'cliff'];
+const PRESET_VIEWS = {
+  outcrop: { target: [0.0, 2.2, 0.0], pos: [11.8, 6.2, 13.6] },
+  boulder: { target: [0.0, 1.35, 0.0], pos: [5.4, 3.2, 6.2] },
+  arch: { target: [0.0, 2.5, 0.0], pos: [7.8, 4.2, 9.8] },
+  cliff: { target: [0.0, 2.6, 0.0], pos: [9.2, 4.8, 10.6] },
+};
+
+const state = {
+  preset: 'outcrop',
+  seed: 42,
+  angularity: 0.56,
+  strata: 0.64,
+  erosion: 0.48,
+  moss: 0.62,
+  paused: false,
+  triangles: 0,
+  lastExportBytes: 0,
+};
+
+function clearRockGroup() {
+  while (rockGroup.children.length) {
+    const child = rockGroup.children[0];
+    rockGroup.remove(child);
+    child.traverse((o) => {
+      if (o.isMesh && o.geometry) o.geometry.dispose();
+    });
+  }
+}
+
+function addRockMesh(name, geo, x = 0, y = 0, z = 0, ry = 0, sc = 1) {
+  const m = new THREE.Mesh(geo, rockMat);
+  m.name = name;
+  m.position.set(x, y, z);
+  m.rotation.y = ry;
+  m.scale.setScalar(sc);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  rockGroup.add(m);
+  return m;
+}
+
+function countTriangles(root) {
+  let tris = 0;
+  root.traverse((o) => {
+    if (!o.isMesh || !o.geometry) return;
+    const g = o.geometry;
+    tris += g.index ? g.index.count / 3 : g.attributes.position.count / 3;
+  });
+  return Math.round(tris);
+}
+
+function rebuildFormation(frameCamera = false) {
+  clearRockGroup();
+  const rng = new Rng(`scene:${state.preset}:${state.seed}`);
+  const { seed, angularity, strata, erosion, moss } = state;
+
+  if (state.preset === 'boulder') {
+    const heroGeo = createBoulderGeometry({
+      seed,
+      radius: 1.95,
+      detail: 4,
+      angularity,
+      strata,
+      erosion,
+      moss,
+      palette: 'granite',
+      stretch: [1.24, 0.88, 1.06],
+    });
+    addRockMesh('hero_boulder', heroGeo, 0, -0.04, 0, rng.range(0, Math.PI * 2), 1.0);
+
+    const sat1 = createBoulderGeometry({
+      seed: seed + 17,
+      radius: 0.92,
+      detail: 3,
+      angularity: Math.min(1, angularity + 0.12),
+      strata,
+      erosion,
+      moss,
+      palette: 'coastal',
+      stretch: [1.15, 0.78, 0.95],
+    });
+    addRockMesh('satellite_boulder_a', sat1, -2.15, -0.05, 1.15, rng.range(0, 6.28), 1.0);
+
+    const sat2 = createBoulderGeometry({
+      seed: seed + 33,
+      radius: 0.74,
+      detail: 3,
+      angularity,
+      strata,
+      erosion,
+      moss: moss * 0.85,
+      palette: 'sandstone',
+      stretch: [1.22, 0.72, 1.08],
+    });
+    addRockMesh('satellite_boulder_b', sat2, 2.05, -0.04, -0.95, rng.range(0, 6.28), 1.0);
+  } else if (state.preset === 'arch') {
+    const archGeo = createSdfFormationGeometry({
+      type: 'arch',
+      seed,
+      scale: 4.9,
+      resolution: 40,
+      strata,
+      angularity,
+      moss,
+      palette: 'coastal',
+    });
+    addRockMesh('sdf_stone_arch', archGeo, 0, -0.15, 0, 0.18, 1.0);
+
+    for (let i = 0; i < 4; i++) {
+      const ang = i * 1.55 + 0.5;
+      const r = 3.6 + rng.range(0, 1.2);
+      const bGeo = createBoulderGeometry({
+        seed: seed + 70 + i * 11,
+        radius: rng.range(0.55, 0.95),
+        detail: 3,
+        angularity,
+        strata,
+        erosion: erosion * 0.8,
+        moss,
+        palette: 'coastal',
+      });
+      addRockMesh(`arch_shore_boulder_${i}`, bGeo, Math.cos(ang) * r, -0.06, Math.sin(ang) * r, rng.range(0, 6.28));
+    }
+  } else if (state.preset === 'cliff') {
+    const cliffGeo = createStratifiedCliffGeometry({
+      seed,
+      width: 6.4,
+      height: 5.5,
+      depth: 3.6,
+      strata: Math.max(0.5, strata),
+      erosion,
+      moss,
+      palette: 'sandstone',
+    });
+    addRockMesh('stratified_cliff', cliffGeo, 0.8, -0.08, -0.6, -0.15);
+
+    const colGeo = createCliffColumnGeometry({
+      seed: seed + 51,
+      radius: 2.15,
+      height: 4.9,
+      columns: 10,
+      strata,
+      moss,
+      palette: 'basalt',
+    });
+    addRockMesh('basalt_columns', colGeo, -2.95, -0.08, 0.85, 0.4);
+
+    const talusGeo = createBoulderGeometry({
+      seed: seed + 91,
+      radius: 1.05,
+      detail: 3,
+      angularity: 0.72,
+      strata,
+      erosion,
+      moss: moss * 0.75,
+      palette: 'sandstone',
+    });
+    addRockMesh('cliff_talus_boulder', talusGeo, 2.8, -0.05, 1.95, 1.1);
+  } else {
+    // Full sunlit coastal outcrop: SDF stone arch + basalt columns + cliff buttress + mossy boulders
+    const archGeo = createSdfFormationGeometry({
+      type: 'arch',
+      seed,
+      scale: 4.5,
+      resolution: 38,
+      strata,
+      angularity,
+      moss,
+      palette: 'coastal',
+    });
+    addRockMesh('coastal_stone_arch', archGeo, -0.35, -0.14, -0.4, 0.24);
+
+    const colGeo = createCliffColumnGeometry({
+      seed: seed + 19,
+      radius: 1.95,
+      height: 4.6,
+      columns: 9,
+      strata,
+      moss,
+      palette: 'basalt',
+    });
+    addRockMesh('basalt_pillar_cluster', colGeo, -4.35, -0.12, -1.65, 0.55);
+
+    const cliffGeo = createStratifiedCliffGeometry({
+      seed: seed + 37,
+      width: 4.4,
+      height: 4.2,
+      depth: 2.8,
+      strata,
+      erosion,
+      moss,
+      palette: 'sandstone',
+    });
+    addRockMesh('stratified_headland', cliffGeo, 4.1, -0.12, -2.15, -0.48);
+
+    const boulderSpecs = [
+      { x: 2.45, z: 2.55, r: 1.18, pal: 'coastal', stretch: [1.25, 0.78, 1.05] },
+      { x: -2.9, z: 2.4, r: 0.98, pal: 'granite', stretch: [1.15, 0.82, 0.96] },
+      { x: 0.45, z: 3.55, r: 0.68, pal: 'sandstone', stretch: [1.3, 0.65, 1.1] },
+      { x: -4.45, z: 1.35, r: 0.72, pal: 'basalt', stretch: [1.1, 0.75, 1.0] },
+      { x: 4.35, z: 1.1, r: 0.82, pal: 'coastal', stretch: [1.2, 0.72, 1.08] },
+    ];
+    boulderSpecs.forEach((b, idx) => {
+      const bGeo = createBoulderGeometry({
+        seed: seed + 100 + idx * 17,
+        radius: b.r,
+        detail: 3,
+        angularity,
+        strata,
+        erosion,
+        moss,
+        palette: b.pal,
+        stretch: b.stretch,
+      });
+      addRockMesh(`coastal_boulder_${idx}`, bGeo, b.x, -0.06, b.z, rng.range(0, Math.PI * 2));
+    });
+  }
+
+  state.triangles = countTriangles(rockGroup);
+
+  if (frameCamera) {
+    const view = PRESET_VIEWS[state.preset] || PRESET_VIEWS.outcrop;
+    controls.target.set(...view.target);
+    camera.position.set(...view.pos);
+    controls.update();
+  }
+  updateHud();
+}
+
+const hud = document.getElementById('hud');
+function updateHud() {
+  hud.textContent =
+    `Preset: ${state.preset} [M] | Seed: ${state.seed} [R] | ` +
+    `Tris: ${state.triangles.toLocaleString()} | [E] Export GLB | Drag orbit`;
+}
+
+rebuildFormation(true);
+
+let simTime = 0;
+let lastNow = performance.now();
+
+function renderFrame() {
+  controls.update();
+  waterUniforms.uTime.value = simTime;
+  renderer.render(scene, camera);
+}
+
+async function handleExport(triggerDownload = true) {
+  const filename = `rock-${state.preset}-seed${state.seed}.glb`;
+  if (triggerDownload) {
+    state.lastExportBytes = await downloadRockGlb(rockGroup, filename);
+  } else {
+    const buf = await exportRockGlb(rockGroup);
+    state.lastExportBytes = buf.byteLength;
+  }
+  hud.textContent = `Exported ${filename} (${(state.lastExportBytes / 1024).toFixed(1)} KB) | [M] Preset | [R] Reseed`;
+  return state.lastExportBytes;
+}
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  renderFrame();
+});
+
+addEventListener('keydown', (e) => {
+  if (e.code === 'KeyM') {
+    const idx = PRESETS.indexOf(state.preset);
+    state.preset = PRESETS[(idx + 1) % PRESETS.length];
+    rebuildFormation(true);
+    renderFrame();
+  } else if (e.code === 'KeyR') {
+    state.seed += 1;
+    rebuildFormation(false);
+    renderFrame();
+  } else if (e.code === 'KeyE') {
+    handleExport(true);
+  } else if (e.code === 'Space') {
+    e.preventDefault();
+    state.paused = !state.paused;
+    renderFrame();
+  }
+});
+
+function cameraSpherical() {
+  const offset = camera.position.clone().sub(controls.target);
+  const sph = new THREE.Spherical().setFromVector3(offset);
+  return {
+    azimuth: Number(((sph.theta * 180) / Math.PI).toFixed(1)),
+    polar: Number(((sph.phi * 180) / Math.PI).toFixed(1)),
+    distance: Number(sph.radius.toFixed(2)),
+  };
+}
+
+function setCameraSpherical({ azimuth, polar, distance }) {
+  const offset = camera.position.clone().sub(controls.target);
+  const sph = new THREE.Spherical().setFromVector3(offset);
+  if (typeof azimuth === 'number') sph.theta = (azimuth * Math.PI) / 180;
+  if (typeof polar === 'number') sph.phi = Math.max(0.18, Math.min(1.48, (polar * Math.PI) / 180));
+  if (typeof distance === 'number') sph.radius = Math.max(4.5, Math.min(42, distance));
+  camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(sph));
+  controls.update();
+}
+
+window.__game = {
+  describe() {
+    return {
+      name: 'procedural-rocks-coastal-outcrop',
+      controls: 'OrbitControls drag/zoom, KeyM cycle preset (outcrop/boulder/arch/cliff), KeyR reseed, KeyE export GLB, Space pause water',
+      units: 'metres',
+      intentional: 'Sunlit coastal outcrop showcasing SeedRock erosion-sculpted boulders, stratified cliff pillars and MarchingCubes SDF stone arch with mossy tops',
+    };
+  },
+  observe() {
+    return {
+      preset: state.preset,
+      seed: state.seed,
+      triangles: state.triangles,
+      angularity: state.angularity,
+      strata: state.strata,
+      erosion: state.erosion,
+      moss: state.moss,
+      paused: state.paused,
+      lastExportBytes: state.lastExportBytes,
+      camera: cameraSpherical(),
+    };
+  },
+  act(input = {}) {
+    if (input.key === 'KeyM' || input.action === 'nextPreset') {
+      const idx = PRESETS.indexOf(state.preset);
+      state.preset = PRESETS[(idx + 1) % PRESETS.length];
+      rebuildFormation(true);
+    } else if (input.key === 'KeyR' || input.action === 'reseed') {
+      state.seed += 1;
+      rebuildFormation(false);
+    } else if (input.key === 'KeyE' || input.action === 'export') {
+      handleExport(false);
+    } else if (input.key === 'Space' || input.action === 'pause') {
+      state.paused = !state.paused;
+    } else if (input.action === 'reset') {
+      state.preset = 'outcrop';
+      state.seed = 42;
+      state.paused = false;
+      rebuildFormation(true);
+    }
+    renderFrame();
+    return this.observe();
+  },
+  setState(partial = {}) {
+    let dirty = false;
+    let reframe = false;
+    if (typeof partial.preset === 'string' && PRESETS.includes(partial.preset)) {
+      state.preset = partial.preset;
+      dirty = true;
+      reframe = true;
+    }
+    if (typeof partial.seed === 'number') { state.seed = Math.round(partial.seed); dirty = true; }
+    if (typeof partial.angularity === 'number') { state.angularity = partial.angularity; dirty = true; }
+    if (typeof partial.strata === 'number') { state.strata = partial.strata; dirty = true; }
+    if (typeof partial.erosion === 'number') { state.erosion = partial.erosion; dirty = true; }
+    if (typeof partial.moss === 'number') { state.moss = partial.moss; dirty = true; }
+    if (typeof partial.paused === 'boolean') state.paused = partial.paused;
+    if (dirty) rebuildFormation(reframe);
+    if (partial.camera && typeof partial.camera === 'object') setCameraSpherical(partial.camera);
+    if (typeof partial.azimuth === 'number' || typeof partial.polar === 'number' || typeof partial.distance === 'number') {
+      setCameraSpherical(partial);
+    }
+    renderFrame();
+    return this.observe();
+  },
+};
+
+function tick(now) {
+  const dt = Math.min(0.1, Math.max(0, (now - lastNow) / 1000));
+  lastNow = now;
+  if (!state.paused) simTime += dt;
+  renderFrame();
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

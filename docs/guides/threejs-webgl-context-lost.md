@@ -1,8 +1,8 @@
 ---
-title: three.js WebGL context lost? Count what each level and each renderer leaves on the GPU
+title: three.js WebGL context lost: why the canvas goes blank, the fix
 phrase: three.js webgl context lost
 description: Why a three.js page goes blank with "context lost" or warns "Too many active WebGL contexts", and how a coding agent watches textures, geometries and renderers pile up with the paprika3d plugin's observe, eval and perf tools, frees them with dispose(), and checks that the page survives a lost context.
-meta: three.js WebGL context lost? Count what each level and renderer leaves on the GPU, dispose it, and handle the loss and restore.
+meta: "three.js WebGL context lost or \"Too many active WebGL contexts\"? Dispose geometries, textures and renderers, and handle the loss and restore."
 intent: webgl-context-lost-texture-memory
 queries:
   - "WebGL scene does't render because of lost context"
@@ -20,7 +20,7 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# three.js WebGL context lost? Count what each level and each renderer leaves on the GPU
+# three.js WebGL context lost: why the canvas goes blank, the fix
 
 ## What a lost context is, and what leads to one
 

@@ -1,14 +1,6 @@
 ---
 name: ghibli-anime
-description: >-
-  Builds three.js worlds in a hand-painted, Ghibli-style anime look: a painted sky dome with soft cumulus, a halo
-  and horizon haze; toon light in soft 2-3 band ramps with warm (never grey) shadow fill; puffy foliage that glows
-  when backlit; wind in grass and leaves with shadows that move; broad brush strokes in the light on painted
-  scenery; cel-shaded characters and props with ink outlines and limbs posed on twos; bloom and a gold-and-teal
-  split-tone grade. Unlike pixel-diorama's stroked toon (small staged dioramas, hard four-step bands, charcoal lines
-  on everything), it paints open landscapes and keeps land and foliage free of outlines. Use when the request or its
-  pictures say Ghibli, Miyazaki-like, anime landscape or countryside, hand-painted or painterly 3D, painted sky and
-  clouds, toon trees and meadows, or cel-shaded anime characters in a world. Checked with paprika3d's open and look.
+description: "Hand-painted Ghibli / anime 3D worlds in three.js: painted sky and clouds, soft toon bands, warm shadows, wind grass, puffy foliage and cel characters with ink outlines. Use for Ghibli or anime 3D."
 license: MIT
 compatibility: >-
   The template and the kit run in any browser with WebGL2: three.js r187 from jsDelivr through an import map, its
