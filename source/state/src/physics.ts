@@ -89,9 +89,10 @@ export type Physics = {
   /** Sends this frame's step now and resolves once its reply is back, so the next step() returns true. A step that
    *  rewind replays (rewind's `back()`) must end with it, since nothing else waits for the worker during a replay. */
   settle(): Promise<void>;
-  /** Stops the worker; pending replies resolve to nothing and step() returns false from then on. */
+  /** Stops the worker; pending replies resolve to nothing, the step this frame scheduled is not sent, and step() returns
+   *  false from then on. Safe inside a tick and more than once. */
   close(): void;
-  /** Waits for any step in flight. */
+  /** Waits for any step in flight. Rejects when the client is closed, or is closed before the snapshot is back. */
   snapshot(): Promise<PhysicsSnapshot>;
   /** Drops steps in flight and queued inputs, and puts the world back. Pair it with the state's own restore. */
   restore(s: PhysicsSnapshot): Promise<void>;
@@ -155,7 +156,7 @@ export async function physics<S extends Shape>(state: State<S>, bodies: Bodies<S
   // Replies come back in the order messages went out, so each one settles the oldest waiting promise.
   const waiting: { resolve(r: any): void; reject(e: Error): void }[] = [];
   const receive = (r: Reply) => { const w = waiting.shift(); if (r.type === "error") w?.reject(new Error(r.message)); else w?.resolve(r); };
-  let send: (m: Msg, transfer: Transferable[]) => void, stop = () => {};
+  let send: (m: Msg, transfer: Transferable[]) => void, stop = () => {}, closed = false;
   if (inPage) {
     const handle = (await import(url.href)).createHandler() as (m: Msg) => Promise<[Reply, Transferable[]]>;
     let chain = Promise.resolve();
@@ -168,6 +169,7 @@ export async function physics<S extends Shape>(state: State<S>, bodies: Bodies<S
     stop = () => w.terminate();
   }
   const post = <R>(m: Msg, transfer: Transferable[] = []) => {
+    if (closed) return Promise.resolve(null as unknown as R); // nothing answers a closed client: nothing, as close() gave its pending replies
     const p = new Promise<R>((resolve, reject) => waiting.push({ resolve, reject }));
     send(m, transfer);
     clock()?.hold?.(p);
@@ -182,7 +184,7 @@ export async function physics<S extends Shape>(state: State<S>, bodies: Bodies<S
   let list = specs.map(b => b.row), buf: Float32Array = new Float32Array(list.length * STRIDE);
   let inputs: Input[] = [], rays: RowRay[] = [], handles: RayHandle[] = [], sent: RayHandle[] = [];
   let walks: MoveHandle[] = [], walked: MoveHandle[] = [], moves: (Move | null)[] = [];
-  let inflight: Promise<Taken | null> | null = null, pending: Taken | null = null, scheduled = false, closed = false;
+  let inflight: Promise<Taken | null> | null = null, pending: Taken | null = null, scheduled = false;
   let events: Contact[] = [], hits: (BodyView | null)[] = [];
 
   // Adds and removes since the last step, applied to `list` once per step (copying it per hook call made clearing
@@ -290,12 +292,14 @@ export async function physics<S extends Shape>(state: State<S>, bodies: Bodies<S
     },
     unjoint(a, b) { inputs.push({ op: "unjoint", a: idOf(a), b: idOf(b) }); },
     async settle() { await flush(); },
-    close() { closed = true; stop(); for (const w of waiting.splice(0)) w.resolve(null); },
+    // the step this frame scheduled is dropped with the rest: sent to a stopped worker, its reply never came and the frame waited on it for good
+    close() { closed = true; scheduled = false; stop(); for (const w of waiting.splice(0)) w.resolve(null); },
     async snapshot() {
       // Copied as it arrives: the state takes it at the next step() and hands its buffer back to the worker.
       const reply = flush()?.then(r => r && copy(r)) ?? null;
-      const { world, meta } = await post<{ world: Uint8Array; meta: Entry[] }>({ type: "snapshot" });
-      return { world, meta, reply: await reply };
+      const s = await post<{ world: Uint8Array; meta: Entry[] } | null>({ type: "snapshot" });
+      if (!s) throw new Error("physics: closed before its snapshot came back");
+      return { world: s.world, meta: s.meta, reply: await reply };
     },
     // The body list comes from the snapshot and views are looked up from the state when needed, so this pairs with
     // state.restore() (which runs no hooks) in either order.

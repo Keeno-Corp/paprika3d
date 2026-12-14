@@ -12,8 +12,14 @@
 // `loads` records the fetches three's FileLoader makes: models, textures and sounds by extension, and every failure, so
 // a model that silently fails to load (no onError) is still reported by `open`.
 // `gl` holds every canvas given a WebGL context, so a page drawing with raw WebGL (no three.js) can boot and be pictured.
+// Each `frame` entry also keeps its virtual time (`t`) and whether its render returned (`ok`). Only while a visual check
+// is armed (window.__harnessEvidence, which look.ts's withVisualEvidence sets and removes) and only for a WebGLRenderer, a
+// draw to the screen also keeps `ev` (evidence(): its viewport, scissor and sizes, and what the camera drew with all that
+// places and shapes it), a clear of the screen whether it cleared all of it (`full`), and `skipped` holds the same for the
+// latest frame run without drawing. measureVisual (look.ts) reads them to tell whether the frame the game ran last is
+// one plain draw of its scene, and whether the scene is still the one drawn; unarmed, none of it is read or kept.
 (() => {
-  const h = window.__harness = { revision: null, scenes: [], renderers: [], views: new Map(), raw: new Map(), frame: [], depth: 0, audio: 0, sounds: [], loads: [], gl: new Set() };
+  const h = window.__harness = { revision: null, scenes: [], renderers: [], views: new Map(), raw: new Map(), frame: [], skipped: [], depth: 0, audio: 0, sounds: [], loads: [], gl: new Set() };
   // `perf` sizes the assets from Resource Timing, which keeps 250 entries by default: a Vite dev page's modules fill that first (#131)
   performance.setResourceTimingBufferSize?.(100_000);
   for (const C of [window.HTMLCanvasElement, window.OffscreenCanvas]) {
@@ -64,13 +70,69 @@
   let open = false, at;
   const record = (e) => {
     const t = performance.now();
-    if (!open || t !== at) { open = true; at = t; h.frame = []; h.frameInfo = { calls: 0, triangles: 0 }; h.frameNo = (h.frameNo ?? 0) + 1; queueMicrotask(() => { open = false; }); }
+    if (!open || t !== at) { open = true; at = t; h.frame = []; if (h.skipped.length) h.skipped = []; h.frameInfo = { calls: 0, triangles: 0 }; h.frameNo = (h.frameNo ?? 0) + 1; queueMicrotask(() => { open = false; }); }
+    e.t = t;
     h.frame.push(e);
     // `open` / `perf` `network`: real ms after navigation of the first render to the screen (not to a target)
     if (h.firstFrameAt === undefined && e.target === null) h.firstFrameAt = realNow();
     // a scene or quad drawn to the screen, not just a clear: until then the game is still loading (look's FIRST)
     if (e.target === null && !e.clear) h.shown = true;
   };
+  // The top-level calls of the latest frame a step ran without drawing (`skip`), as record() would have kept them, kept
+  // only for an armed visual check: a later frame replaces them and a drawn frame empties them, while `frame` stays the
+  // last frame drawn, for look's redraw.
+  let skipAt;
+  const skipped = (e) => { const t = performance.now(); if (t !== skipAt || !h.skipped.length) { skipAt = t; h.skipped = []; } e.t = t; e.skipped = true; h.skipped.push(e); };
+  // A visual check is on and this renderer is one it can read: nothing below runs for any other call.
+  const armed = (r) => window.__harnessEvidence === true && r.isWebGLRenderer === true;
+  // Whether a clear now clears the whole buffer, colour and depth: a scissor test or a write mask left off cuts it short.
+  const whole = (r) => { try { const gl = r.getContext(); return !gl.isEnabled(gl.SCISSOR_TEST) && gl.getParameter(gl.DEPTH_WRITEMASK) === true && gl.getParameter(gl.COLOR_WRITEMASK).every(Boolean); } catch { return false; } };
+  // What the id image can stand for: a plain mesh in a built-in opaque material, with no code of the game's run in its draw.
+  const idle = (f) => f === undefined || /^[^{]*\{\s*\}$/.test(String(f)); // three's own hook, which does nothing
+  const MATS = ["isMeshBasicMaterial", "isMeshLambertMaterial", "isMeshPhongMaterial", "isMeshStandardMaterial", "isMeshToonMaterial", "isMeshMatcapMaterial", "isMeshNormalMaterial"];
+  const paint = (m) => !!m && MATS.some(k => m[k] === true) && idle(m.onBeforeCompile) && idle(m.onBeforeRender) && m.allowOverride !== false && m.visible === true && !m.transparent && m.opacity === 1 && !m.alphaTest && !m.alphaHash && !m.alphaToCoverage
+    && m.blending === 1 && m.depthTest === true && m.depthWrite === true && m.depthFunc === 3 && m.colorWrite === true && !m.polygonOffset && !m.wireframe && !m.displacementMap && !m.transmission && !m.clippingPlanes?.length && !m.stencilWrite;
+  // A buffer's upload hook (onUpload; an interleaved attribute's is on its `data`) is the game's code too: three runs it in
+  // whichever draw sends the buffer, and the count's would be that draw for one new or changed since the game's.
+  const sends = (g) => [g.index, ...Object.values(g.attributes ?? {})].every(a => !a || idle((a.data ?? a).onUploadCallback));
+  h.plain = (o) => o.isMesh === true && !o.isSkinnedMesh && !o.isInstancedMesh && !o.isBatchedMesh && idle(o.onBeforeRender) && idle(o.onAfterRender) && idle(o.onBeforeShadow) && idle(o.onAfterShadow)
+    && !!o.geometry?.isBufferGeometry && !o.geometry.isInstancedBufferGeometry && !Object.keys(o.geometry.morphAttributes ?? {}).length && sends(o.geometry) && [o.material].flat().every(paint);
+  // A draw of `scene` by `camera` to the screen as a visual check needs it, taken at the draw and again at the check: the
+  // two must be equal for the scene to be the one in the picture. `view`: the viewport and scissor in the renderer's own
+  // (CSS) pixels, its size, pixel ratio and scissor test, the canvas's buffer and the context's (three hands them out only
+  // into a vector of its own class, so `box` stands in for one). `refs` and `nums`: the camera with its parents and every
+  // shown object as three walks them (a hidden object hides its subtree, layers are each object's own), each with its
+  // name and what its world matrix is made from, and each mesh drawn with its geometry's and materials' identity, versions,
+  // ranges (its groups' too) and side; positions interleaved in a buffer keep their version on that buffer (`data`).
+  // `drawn`: those meshes in order. `bad`: the draw has something the id image cannot stand for, and the walk stops
+  // there; so has any draw of a renderer with effects set (`fx`: three r186's setEffects draws the screen from them in
+  // renders nested in the one recorded, whatever the scene holds; an array setEffects refused counts too).
+  // null when anything of it cannot be read (never a throw into the game's frame).
+  // shortcut: any see-through, shader-placed, skinned, instanced (the runtime's instancing groups too), LOD, line, point or
+  // sprite object the camera draws makes the frame unsupported, wherever it is; count where it cannot reach when real scenes need it.
+  const box = { copy: (v) => [v.x, v.y, v.z, v.w], set: (x, y) => [x, y] }, fx = new WeakSet();
+  h.evidence = (r, scene, camera) => { try {
+    const gl = r.getContext(), refs = [], nums = [], drawn = [];
+    const view = { size: r.getSize(box), ratio: r.getPixelRatio(), viewport: r.getViewport(box), scissor: r.getScissor(box), test: r.getScissorTest(),
+      buffer: [r.domElement.width, r.domElement.height], gl: [gl.drawingBufferWidth, gl.drawingBufferHeight] };
+    let bad = fx.has(r) || !!scene.overrideMaterial || !!r.clippingPlanes?.length || !idle(scene.onBeforeRender) || !idle(scene.onAfterRender);
+    const place = (o) => { refs.push(o, o.name, o.matrixAutoUpdate, o.matrixWorldAutoUpdate); nums.push(...o.position.toArray(), ...o.quaternion.toArray(), ...o.scale.toArray(), ...o.matrix.elements, ...o.matrixWorld.elements); };
+    for (let o = camera; o; o = o.parent) place(o); // three places the camera whether or not it or a parent is shown
+    nums.push(camera.layers.mask, ...camera.projectionMatrix.elements, ...camera.matrixWorldInverse.elements);
+    (function walk(o) {
+      if (bad || !o.visible) return;
+      place(o);
+      if (o.isLOD) bad = true;
+      if ((o.isMesh || o.isLine || o.isPoints || o.isSprite) && o.layers.test(camera.layers)) {
+        if (!h.plain(o)) { bad = true; return; }
+        const g = o.geometry, p = g.attributes?.position, mats = [o.material].flat();
+        drawn.push(o); refs.push(g, p, p?.data, g.index, ...mats);
+        nums.push((p?.data ?? p)?.version ?? -1, g.index?.version ?? -1, g.drawRange.start, g.drawRange.count, g.groups.length, ...g.groups.flatMap(x => [x.start, x.count, x.materialIndex]), ...mats.map(m => m.side));
+      }
+      for (const c of o.children) walk(c);
+    })(scene);
+    return { view, bad, refs, nums, drawn };
+  } catch { return null; } };
   // Real time (performance.now is the harness's clock) and a GPU sync: a 1-pixel clear and read of a framebuffer of the
   // harness's own waits for all the work queued before it. A read of the bound framebuffer did not: after a multisampled
   // target's resolve three binds none, and the canvas, unwritten yet, read at once, so the next pass took the scene's GPU
@@ -141,10 +203,45 @@
     drawing.add(scene);
     try { return f(); } finally { drawing.delete(scene); }
   };
+  // Track which renderers drew each scene, and wrap each renderer's instance-level dispose() idempotently so
+  // disposed renderers (and views, scenes, frame entries and canvases belonging only to them) are pruned while
+  // live detached or offscreen canvases stay tracked until actually disposed.
+  const sceneRenderers = new WeakMap(), rawRenders = new WeakMap(), disposeWrappers = new WeakSet();
+  const prune = (r) => {
+    for (let i = h.renderers.length - 1; i >= 0; i--) if (h.renderers[i] === r) h.renderers.splice(i, 1);
+    h.raw.delete(r);
+    tracked.delete(r);
+    const touched = new Set();
+    for (const [scene, view] of h.views) if (view.renderer === r) { h.views.delete(scene); touched.add(scene); }
+    for (const e of h.frame) if (e.r === r && e.scene) touched.add(e.scene);
+    for (const s of h.scenes) {
+      const used = sceneRenderers.get(s);
+      if (used?.delete(r)) touched.add(s);
+    }
+    const live = new Set(h.renderers), pruned = new Set();
+    for (let i = h.scenes.length - 1; i >= 0; i--) {
+      const s = h.scenes[i];
+      if (!touched.has(s) || h.views.has(s)) continue;
+      const used = sceneRenderers.get(s);
+      let alive = false;
+      if (used) for (const other of used) { if (live.has(other)) { alive = true; break; } else used.delete(other); }
+      if (!alive) { h.scenes.splice(i, 1); pruned.add(s); }
+    }
+    h.frame = h.frame.filter(e => e.r !== r && !pruned.has(e.scene));
+    h.skipped = h.skipped.filter(e => e.r !== r && !pruned.has(e.scene));
+    if (!h.frame.length) open = false;
+    if (r.domElement && !h.renderers.some(other => other.domElement === r.domElement)) h.gl.delete(r.domElement);
+  };
   const watch = (r) => {
-    const render = r.render, clear = r.clear;
-    h.raw.set(r, function (scene) { return within(scene, () => render.apply(this, arguments)); });
-    r.render = function (scene, camera) { const nested = drawing.has(scene); return within(scene, () => {
+    if (!rawRenders.has(r)) {
+      const render = r.render, clear = r.clear;
+      rawRenders.set(r, function (scene) { return within(scene, () => render.apply(this, arguments)); });
+      r.render = function (scene, camera) { const nested = drawing.has(scene); return within(scene, () => {
+        if (scene?.isScene && h.raw.has(r)) {
+          let used = sceneRenderers.get(scene);
+          if (!used) sceneRenderers.set(scene, used = new Set());
+          used.add(r);
+        }
       const target = r.getRenderTarget(), screen = target === null;
       // Off screen, a draw into a target smaller than the last view's (and than the canvas) is a side view of the scene,
       // not the game's: a planar reflection's mirrored camera drawn after a post-processed frame was eval's camera
@@ -152,6 +249,9 @@
         area = screen ? full : Math.min(target.width * target.height || full, full),
         side = !screen && last && last.camera !== camera && area < Math.min(last.area, full);
       if (scene?.isScene && !nested && (screen || !last?.screen) && !side) h.views.set(scene, { renderer: r, camera, screen, area });
+      const entry = () => ({ r, target, scene, camera, auto: [r.autoClear, r.autoClearColor, r.autoClearDepth, r.autoClearStencil], out: [r.toneMapping, r.outputColorSpace] });
+      const kept = h.skip && !h.depth && armed(r) ? entry() : null; // a skipped frame's call, kept only for a visual check
+      if (kept) skipped(kept);
       if (h.skip && !h.depth && r.domElement && !r.domElement.isConnected) { // a renderer whose canvas is not in the document
         // (a hidden thumbnail renderer the page reads back with toDataURL or readPixels, or an OffscreenCanvas) still draws
         // in a skipped frame, or its read-back is the previous picture; unrecorded, so look's redraw keeps the last drawn frame
@@ -163,21 +263,30 @@
         if (scene?.matrixWorldAutoUpdate) scene.updateMatrixWorld();
         if (camera?.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
         if (r.info?.render.frame !== undefined) r.info.render.frame++;
+        if (kept && screen) kept.ev = h.evidence(r, scene, camera); // after the updates, as a draw would have had them
         return;
       }
       // A RenderPipeline's scene pass keeps the game camera and renders inside its output quad's redraw.
       if (h.depth) return render.call(this, scene, camera && h.lookCam?.from === camera ? h.lookCam.to : camera);
       // `out`: a RenderPipeline draws its output quad with tone mapping off and the working colour space, and puts the
       // renderer's back after, so look's redraw of that quad encoded it to sRGB a second time
-      record({ r, target, scene, camera, auto: [r.autoClear, r.autoClearColor, r.autoClearDepth, r.autoClearStencil], out: [r.toneMapping, r.outputColorSpace] });
+      const e = entry();
+      record(e);
       const t = h.timing ? realNow() : null;
       // three's WebGL info counts one render call at a time (autoReset), so a frame drawn in passes (bloom into render
       // targets, then a full-screen quad) would read as its last pass alone: frameInfo adds up the frame's top-level calls.
       // WebGPU's info is a running total over the animation frame, and its `calls` counts render calls since start.
       const i = r.info?.render, key = r.isWebGPURenderer ? "drawCalls" : "calls", c0 = i?.[key] ?? 0, t0 = i?.triangles ?? 0;
       const q = t !== null ? pool(r) : null, q0 = q?.queryOffsets.size ?? 0;
+      // read before the draw too, for its `bad` alone: a hook of the game's can hide its own object as it runs (an
+      // occluder's onAfterRender), and no walk after the draw meets that object or its hook
+      const pre = screen && armed(r) ? h.evidence(r, scene, camera) : undefined;
       h.depth++; window.__clock?.drawing(1); // what three makes while drawing takes no number from the game's Math.random
-      try { return render.apply(this, arguments); } finally {
+      try { // `ok` stays unset when the render threw; `ev` is the scene as this draw left it
+        const out = render.apply(this, arguments); e.ok = true;
+        if (pre !== undefined && (e.ev = h.evidence(r, scene, camera)) && pre?.bad !== false) e.ev.bad = true;
+        return out;
+      } finally {
         h.depth--; window.__clock?.drawing(-1);
         const reset = r.isWebGLRenderer && r.info?.autoReset !== false; // info holds this call alone; otherwise a running total
         const calls = i ? (reset ? i[key] : i[key] - c0) : 0, triangles = i ? (reset ? i.triangles : i.triangles - t0) : 0;
@@ -190,10 +299,30 @@
         }
       }
     }); };
-    r.clear = function (color = true, depth = true, stencil = true) {
-      if (!h.depth && !h.skip) record({ r, target: r.getRenderTarget(), clear: [color, depth, stencil] }); // a skipped frame records nothing
-      return clear.apply(this, arguments);
-    };
+      r.clear = function (color = true, depth = true, stencil = true) {
+        const keep = armed(r);
+        if (!h.depth && (!h.skip || keep)) { // a skipped frame records nothing in `frame`, and in `skipped` only for a visual check
+          const e = { r, target: r.getRenderTarget(), clear: [color, depth, stencil] };
+          if (keep && !e.target) e.full = whole(r);
+          (h.skip ? skipped : record)(e);
+        }
+        return clear.apply(this, arguments);
+      };
+      if (typeof r.setEffects === "function") { // kept whether or not a check is armed: effects are set once, long before one
+        const set = r.setEffects;
+        r.setEffects = function (effects) { if (effects?.length) fx.add(r); else fx.delete(r); return set.apply(this, arguments); };
+      }
+    }
+    h.raw.set(r, rawRenders.get(r));
+    if (typeof r.dispose === "function" && !disposeWrappers.has(r.dispose)) {
+      const dispose = r.dispose;
+      const wrapped = function () {
+        try { return dispose.apply(this, arguments); }
+        finally { prune(r); }
+      };
+      disposeWrappers.add(wrapped);
+      r.dispose = wrapped;
+    }
   };
   // The game's main scene and the view that last drew it: a scene drawn to the screen beats one drawn only into a render
   // target (a RoomEnvironment baked by PMREMGenerator), then the scene with the most objects in its whole tree (a game
@@ -282,6 +411,55 @@
           background: alpha(s.backgroundColor) > 0.05 ? s.backgroundColor : s.backgroundImage !== "none" ? "an image" : s.backdropFilter !== "none" ? `backdrop-filter ${s.backdropFilter}` : null };
       });
   };
+  // Whether a page element may show over the canvas inside `b` (page pixels: left, top, right, bottom), for measureVisual:
+  // every element whose own box meets it and that is painted above the canvas at the middle of where they meet, whether or
+  // not it takes clicks. covers() reads 8 × 8 points of the whole canvas, and a small cover falls between them. true
+  // whenever it cannot be told: the canvas dimmed or hidden, a pseudo-element of one of its ancestors, a modal's backdrop,
+  // a box that reaches past the window, a canvas CSS turns, scales, filters, blends, masks, rounds or cuts with an
+  // ancestor's overflow, a canvas under CSS `zoom` (its own or an ancestor's, any value but the default: the boxes read
+  // here are not known to be in the page's pixels under one), and paint an element's box does not bound.
+  // shortcut: a pseudo-element that is placed, moved or on an empty box makes every count unavailable, wherever it is (and
+  // one of a display: contents element is not seen); work its box out from its used left, top, width and height when real pages need it.
+  h.over = (b) => {
+    const c = h.canvas(), top = document.querySelector(":modal, :fullscreen");
+    if (!c?.isConnected || opacity(c) < 1 || getComputedStyle(c).visibility !== "visible" || (top && !top.contains(c))
+      || b[0] < -0.01 || b[1] < -0.01 || b[2] > innerWidth + 0.01 || b[3] > innerHeight + 0.01) return true;
+    for (let a = c; a instanceof Element; a = a.parentElement) {
+      const s = getComputedStyle(a), q = a.getBoundingClientRect();
+      if ([s.transform, s.rotate, s.scale, s.filter, s.clipPath, s.maskImage ?? s.webkitMaskImage].some(v => v && v !== "none") || s.mixBlendMode !== "normal"
+        || ![undefined, "1", "normal"].includes(s.zoom)) return true; // undefined: a browser with no CSS zoom
+      if (a === c ? ["TopLeft", "TopRight", "BottomLeft", "BottomRight"].some(k => parseFloat(s[`border${k}Radius`]))
+        // the root's and the body's overflow is the window's, which the box is inside
+        : a !== document.body && a !== document.documentElement && (s.overflowX !== "visible" || s.overflowY !== "visible") && (b[0] < q.left || b[1] < q.top || b[2] > q.right || b[3] > q.bottom)) return true;
+    }
+    const pseudo = (e) => ["::before", "::after"].some(p => !["none", "normal"].includes(getComputedStyle(e, p).content));
+    const loose = (e, q) => ["::before", "::after"].some(p => { const s = getComputedStyle(e, p);
+      return !["none", "normal"].includes(s.content) && s.display !== "none" && s.visibility === "visible" && +s.opacity > 0 && (s.position !== "static" || s.transform !== "none" || !(q.width && q.height)); });
+    // a shadow, an outline or a blur reaches no further past the box than its lengths added up
+    const px = (v) => (String(v).match(/-?[\d.]+px/g) ?? []).reduce((n, x) => n + Math.abs(parseFloat(x)), 0);
+    // anything it could draw: a missed kind of paint would let a covered object count as seen
+    const paints = (e, s) => shows(e) || !/^rgba\(.*, 0\)$/.test(s.backgroundColor) || pseudo(e) || !!e.shadowRoot || e.tagName.includes("-") || ["IFRAME", "OBJECT", "EMBED"].includes(e.tagName)
+      || ["Top", "Right", "Bottom", "Left"].some(k => parseFloat(s[`border${k}Width`])) || s.boxShadow !== "none" || s.outlineStyle !== "none" || [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim());
+    return forced(() => {
+      // an element the canvas is inside paints behind it, unless the canvas sits under it (a negative z-index)
+      const mid = document.elementsFromPoint((b[0] + b[2]) / 2, (b[1] + b[3]) / 2), at = mid.indexOf(c);
+      if (at < 0 || mid.slice(0, at).some(e => e.contains(c))) return true;
+      for (let a = c.parentElement; a; a = a.parentElement) if (pseudo(a)) return true;
+      for (const e of document.querySelectorAll("body *")) {
+        if (e === c || e.contains(c) || c.contains(e) || ["SCRIPT", "STYLE"].includes(e.tagName) || !e.getClientRects().length) continue;
+        const q = e.getBoundingClientRect(), s = getComputedStyle(e);
+        if ((loose(e, q) || s.filter.includes("url(")) && opacity(e)) return true; // it may paint anywhere
+        const pad = s.boxShadow === "none" && s.textShadow === "none" && s.filter === "none" && s.outlineStyle === "none" ? 0
+          : px(s.boxShadow) + px(s.textShadow) + 3 * px(s.filter) + px(s.outlineWidth) + px(s.outlineOffset);
+        const x0 = Math.max(q.left - pad, b[0]), y0 = Math.max(q.top - pad, b[1]), x1 = Math.min(q.right + pad, b[2]), y1 = Math.min(q.bottom + pad, b[3]);
+        if (x1 <= x0 || y1 <= y0) continue;
+        if (s.visibility !== "visible" || !opacity(e) || !paints(e, s)) continue;
+        const stack = document.elementsFromPoint((x0 + x1) / 2, (y0 + y1) / 2), i = stack.indexOf(e), k = stack.indexOf(c);
+        if (i < 0 || k < 0 || i < k) return true;
+      }
+      return false;
+    });
+  };
   // `look`'s seam, the page-canvas boundary both ways (`free(x, y)`: the look's ID image has no object at page point x, y).
   // Behind: only when the page shows through the canvas: a context with alpha, a clear alpha under 1, no scene background
   // (nor a WebGPU backgroundNode) and no CSS background on the canvas. Then, of an 8 × 8 grid over the canvas, the share where the scene draws nothing,
@@ -364,9 +542,9 @@
   hook.addEventListener("register", (e) => { h.revision = e.detail.revision; });
   hook.addEventListener("observe", (e) => {
     const o = e.detail;
-    if (o.isScene) h.scenes.push(o);
-    else if (o.isWebGLRenderer || o.isWebGPURenderer) {
-      h.renderers.push(o);
+    if (o?.isScene) { if (!h.scenes.includes(o)) h.scenes.push(o); }
+    else if (o?.isWebGLRenderer || o?.isWebGPURenderer) {
+      if (!h.renderers.includes(o)) h.renderers.push(o);
       watch(o);
     }
   });

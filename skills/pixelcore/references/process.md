@@ -1,5 +1,7 @@
 # Process: brief to finished work
 
+> **Packaging note:** The upstream command examples in this reference are historical. This package does not ship the upstream browser capture, round, look, rigid, record, refkit, harness or server scripts, or upstream `source/`, `generated/`, upscaled and loop gallery assets. Use the paprika3d tools and two engine stills listed in [SKILL.md](../SKILL.md#0-in-paprika3d).
+
 **Read this when:** you plan the time of a build, are inside the look rounds, need the lever list `round.mjs` names,
 want a critic pass, or a round keeps naming the same difference.
 

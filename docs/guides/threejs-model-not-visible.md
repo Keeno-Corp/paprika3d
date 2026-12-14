@@ -115,7 +115,6 @@ Run folder: <project>/paprika3d/runs/2026-10-14T07-50-50-163Z
 look {}
 
 Picture: <project>/paprika3d/runs/2026-10-14T07-50-50-163Z/look-1.png
-ID image: <project>/paprika3d/runs/2026-10-14T07-50-50-163Z/look-1-ids.png
 On screen (2):
 ground 68.0% [0, 241, 1279, 799]
 car 0.0% [638, 346, 641, 347]
@@ -151,7 +150,6 @@ tried
 look {}
 
 Picture: <project>/paprika3d/runs/2026-10-14T07-50-50-163Z/look-2.png
-ID image: <project>/paprika3d/runs/2026-10-14T07-50-50-163Z/look-2-ids.png
 On screen (3):
 ground 62.4% [0, 241, 1279, 799]
 car 5.5% [456, 272, 823, 431]

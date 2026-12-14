@@ -277,7 +277,7 @@ blue.angle: 0 → 1.29 at frame 31; first changed at frame 1
 red.x: 8 → 6.49 at frame 31; first changed at frame 1
 red.angle: 3.14 → 1.85 at frame 31; first changed at frame 1
 Expect: blue.angle 1.29 ✓ · red.angle 1.85 ✓
-Saved check "four-keys-at-once" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "four-keys-at-once" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 ```
 
 All four numbers first changed at frame 1, so both tanks drove and turned together, and they mirror each other: the same distance, Blue turning left, Red turning right. (`expect` with two numbers checks a range.)

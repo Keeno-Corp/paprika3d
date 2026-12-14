@@ -89,7 +89,7 @@ Motion, only if you need it: `rig` gives named pivots (a door, a boom), `clips` 
 
 ### Honesty
 
-Commercial use and modification must be permitted by the actual asset terms, not inferred from “free” or this guide. A runtime CDN scene is online-dependent, not offline/standalone. Before local bundling, conversion or embedding, verify redistribution/embedding rights for every asset and dependency. If terms allow only hosting/hotlinking or prohibit redistribution, use another asset for offline delivery; do not bypass restrictions by converting it. The educational default acceptance gate is documented in `educational-models.md`.
+Commercial use and modification must be permitted by the actual asset terms, not inferred from “free” or this guide. A runtime CDN scene is online-dependent, not offline/standalone. Before local bundling, conversion or embedding, verify redistribution/embedding rights for every asset and dependency. If terms allow only hosting/hotlinking or prohibit redistribution, use another asset for offline delivery; do not bypass restrictions by converting it. For this package's educational acceptance gate, use `../templates/educational-asset-gate.mjs` and the checks above.
 
 - Record in `sources/`: asset id, URL, "Polyfork free tier - commercial use, no attribution required".
 - Anonymous remix baking is rationed per IP (about 40/hour). Bake nothing you can do at runtime with knobs.

@@ -15,38 +15,40 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { cpus, loadavg, totalmem } from "node:os";
 import { createHash, randomBytes } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { matchSkills } from "../hooks/route-skills-lib.ts";
 import { MODELS } from "./library.ts";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { json } from "node:stream/consumers";
 import { drewOn, gpuLine, gpuSettled, launchChrome, NAV_LOST, openGame, printedLines, reapChromes, uniq, type Game } from "./browser.ts";
 import { clipText, REC_NAVIGATED, RECORD_MAX_S, VIDEO_MAX_S, videoText } from "./record.ts";
-import { BROWSERS, EngineUnsupported, engineSaid, inSharedChrome, notes, refuse, type BrowserWord } from "./engines.ts";
+import { BROWSERS, EngineUnsupported, engineSaid, inSharedChrome, notes, refuse, visualReplay, type BrowserWord } from "./engines.ts";
 import type { Browser } from "puppeteer-core";
-import { contractInstructions, drawnOn, elsewhereLine, leadState, loadContract, onPage, pageOf, predicates, saveContract, saveTest, VIEWPORT, VIEWPORTS } from "./contract.ts";
-import { check, realize, type CheckResult, type Paused } from "./check.ts";
+import { checksIfPresent, contractInstructions, drawnOn, elsewhereLine, expectVisualErrors, loadChecks, onPage, pageOf, predicates, repeatedVisualKey, saveContract, savedCheck, savedPlay, saveTest, validateContract, visualVerdict, VIEWPORT, VIEWPORTS, type Contract, type ExpectVisual } from "./contract.ts";
+import { check, drawsSoftware, pageView, realize, type CheckResult, type Paused } from "./check.ts";
 import { invariants } from "./invariants.ts";
 import { capAct, observe } from "./scene.ts";
-import { AFTER_STOP, evaluate } from "./eval.ts";
+import { AFTER_STOP, evaluate, sceneEdit } from "./eval.ts";
 import { act, gameUp, hover, type Step } from "./input.ts";
-import { FRAME, look, lookFrom, lookText, faultLines, faultDiff, faultsNow, coversText, views, cameras, namedCam, sheet, viewports, viewportsText, sheetText, shortText, scrollSweep, zoom, zoomOutside, probe, opening, saveBaseline, compareBaseline, colours, type Cover, type Look, type SheetItem } from "./look.ts";
+import { withVisualEvidence, FRAME, look, lookFrom, lookText, faultLines, faultDiff, faultsNow, coversText, views, cameras, namedCam, sheet, viewports, viewportsText, sheetText, shortText, scrollSweep, zoom, zoomOutside, probe, opening, saveBaseline, compareBaseline, colours, type Cover, type Look, type SheetItem } from "./look.ts";
 import { feel } from "./feel.ts";
 import { COLOUR_SPACES } from "./lighting.ts";
 import { pageAssets, pageRan, perf, compare, RUN_S, RUN_WARM_MS, RUNS_FLOOR, RUNS_CAP, CALL_CAP_S, passesText, costsText, fillText, overlayText, variantSetup, variantUrl, firstFrame, NETWORKS, LIGHTS, manyLights, lightsText, type Lights, type Variant, type PerfResult, type Network } from "./perf.ts";
 import { BUDGETS, SOFTWARE_NOTE, budgetText, type Budget } from "./budgets.ts";
-import { optimize } from "./optimize.ts";
+import { blindChecks, optimize } from "./optimize.ts";
 import { assetsText, CONVERT, shrink, shrinkFix, shrinkText } from "./glb.ts";
 import { USD } from "./usd.ts";
 import { pictureFile, reference, viewpoint } from "./reference.ts";
 import { modelLook, modelRun, script } from "./model.ts";
 import { unityExport } from "./unity.ts";
 import { assetsOver } from "./assets.ts";
-import { contentHashes, fingerprint, fingerprints } from "./fingerprint.ts";
+import { checksDigest, contentHashes, fingerprint, fingerprints } from "./fingerprint.ts";
 import { staleThree } from "./lint.ts";
+import { enterpriseHiddenTools } from "./enterprise.ts";
 import { pacing } from "./pacing.ts";
 import { response } from "./response.ts";
 import { bundleVersion, newerBundle, openText } from "./open.ts";
-import { harnessDir, issueContract, noteRun, recordRun, updateState, type Run } from "./state.ts";
+import { drainWrites, forgetCheck, harnessDir, issueContract, noteRun, pendingWrite, readState, recordRun, updateState, type Run } from "./state.ts";
 import { ON as TELEMETRY, FEEDBACK, PUBLISHED, REPORT_ASK, REPORT_TOOL, event, installed, noteOpen, reportTool, told as disclosure } from "./telemetry.ts";
 import type { CheckReply, Edit } from "./control.ts";
 
@@ -124,14 +126,14 @@ const CWD = { type: "string", description: "The game project's folder." };
 const VIDEO = process.env.PAPRIKA3D_CHANNEL !== "stable";
 const RECORD = `true: plays the steps in real time (1/60 s a frame, ${RECORD_MAX_S} s at most) into a GIF in the run folder; the reply has four moments and the real frame intervals.`;
 // `open` and `perf` share the first-visit timing on an emulated network
-const NETWORK = { type: ["string", "object"], description: "Also time a first visit on this network, in real time with no cache: slow-4g, fast-4g or 3g (Chrome DevTools' presets), broadband (20 Mbps both ways, 40 ms), or { downKbps, upKbps, latencyMs } (upKbps defaults to downKbps). The reply names its numbers and whether a software renderer drew it, and says when the first scene frame came, which bytes came before it by kind (as sent: the harness's own server does not compress, a CDN does) and when an overlay over the canvas went." };
+const NETWORK = { type: ["string", "object"], description: "Also time a cold first visit on this network: slow-4g, fast-4g, 3g, broadband (20 Mbps, 40 ms), or { downKbps, upKbps, latencyMs } (upKbps defaults to downKbps). Reports first scene frame, bytes by kind (the local server does not compress), renderer type, and overlay dismissal." };
 const TOOLS = [
   { name: "contract", description: "For a game with exact rules (scoring, collisions, matching, turn order, stated numbers) or when the user asks for a locked spec or tests, call it before writing game code: it turns the user's prompt into a game contract (keypoints the game must pass). It writes a brief for a fresh subagent that has seen no game code and tells you how to start it; that subagent drafts and issues the contract and replies with the keypoints. Never edit game-contract.json by hand.",
     inputSchema: { type: "object", properties: { prompt: { type: "string", description: "The user's prompt, verbatim." }, cwd: CWD }, required: ["prompt", "cwd"] } },
-  { name: "open", description: "Opens a three.js, React Three Fiber or WebGL page (a game, viewer, configurator, simulation or shader demo) in headless Chrome (or the `browser` given) on a paused, seeded clock, closing any page already open under the same `game` name, and lists the asset files (models, textures, sounds) it fetched and any fetch that failed, what a dev-server `command` printed as an error or warning, a canvas with no height, and the page's text outside the canvas. Open once: after an edit, the next `interact`, `look`, `observe`, `eval` or `feel` reloads the page by itself. Use it once such a page has been written, or to check one that already exists. Give a file or folder to serve (`url`, relative to cwd), an http URL, or a dev-server `command` run in cwd. It writes geo.js and fx.js into a served folder, never over a newer copy. Up to 4 games can be open at once, each under its own `game` name: a subagent opens its own (`game: \"tester\"`) and passes that name to every call.",
+  { name: "open", description: "Opens a three.js, React Three Fiber or WebGL page in headless Chrome (or `browser`) on a paused, seeded clock, closing any prior page under the same `game` name. Lists fetched/failed assets, dev-server errors/warnings, zero-height canvas, and text outside the canvas. Open once: after edits, later tools reload automatically. Give a relative file/folder (`url`), http URL, or dev-server `command` in cwd. Copies geo.js and fx.js into a served folder (never over a newer copy). The default limit is 4–12 open games by system memory (`PAPRIKA3D_MAX_GAMES` overrides it). Subagents pass their own `game` name.",
     inputSchema: { type: "object", properties: { url: { type: "string", description: "A file or folder to serve (relative to cwd), an http URL, or, with `command`, the path and query to open on the server it starts (its origin is the one the command prints)." },
       command: { type: "string", description: "A dev-server command run in cwd, as `npx vite --port 0`; the first localhost URL it prints is the page. Closing or reopening this game stops it; an `open` with a url on its origin restarts it on that url." }, cwd: CWD, window: { type: "boolean", description: "Show the browser's window." },
-      browser: { type: "string", enum: Object.keys(BROWSERS), description: "The browser engine the page runs in, chrome by default. firefox is Firefox. Every tool works in each; network (here and in `perf`), `perf`'s throttle and its main-thread time are chrome only." },
+      browser: { type: "string", enum: Object.keys(BROWSERS), description: "Page browser: chrome (default) or firefox. Device emulation, network settings, perf throttle and main-thread time, and interact recording require Chrome." },
       size: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2, description: "The page's width and height in CSS pixels until the next open, 1280 × 800 by default, as [1920, 1080]." },
       dpr: { type: "number", description: "Device pixel ratio, 1 by default. `look` boxes stay in CSS pixels." },
       reducedMotion: { type: "boolean", description: "The page gets prefers-reduced-motion: reduce; `look` then says how much of the picture changed since the last look." },
@@ -141,20 +143,23 @@ const TOOLS = [
     _meta: { "anthropic/alwaysLoad": true } },
   { name: "observe", description: "Reads the open page's state as JSON (window.__game.observe(), or its named three.js objects), renderer counts, new console errors and what changed since the last observe.",
     inputSchema: { type: "object", properties: {} } },
-  { name: "eval", description: "Runs JavaScript in the open page and returns what it returns, as JSON, then up to 5 lines it logged (console.log, warn, info) and up to 5 console errors. In scope: scene, camera, renderer, find(name), stats(target) (vertices, triangles, bounds, closed, volume, genus per mesh), realNow(), window, and THREE, the page's own three. import() of a file, `three` or `three/addons/…` gets the copy the page runs (after a Vite hot update, the one with ?t=). performance.now, Date and timers run on the harness's paused clock (code that awaits a timer or frame steps it until done), so to time code here use realNow() (real milliseconds), and end GPU work before reading it (a 1-pixel gl.readPixels; on WebGPU, await renderer.backend.device.queue.onSubmittedWorkDone()). Use it to inspect the scene, try a change before writing it into the source, measure an imported model, or check procedural geometry with stats after each step; changes vanish on reload. A thrown error names where it threw: a line of this code or of the page's own files. Code that keeps the page busy for 30 s (longer on a busy host) is stopped and the page kept: split long work across calls, or await a 0 ms timer every few hundred iterations.",
-    inputSchema: { type: "object", properties: { code: { type: "string", description: "The body of an async function; return the value to see." },
-      save: { type: "string", description: "Write what the code returns (an ArrayBuffer, typed array, Blob, canvas or data URL; for .json, .txt, .md or .csv also text or any JSON value) to this path under cwd, e.g. assets/baked.glb or data/mask.png, and reply with its size instead of the bytes: baked geometry, a painted canvas, measured tables." } }, required: ["code"] } },
-  { name: "interact", description: "Plays `steps` on the open page frame by frame and returns what changed in the state (the whole state when nothing did), the console lines and errors the steps raised, a Motion line when the subject turned or stopped under a held key or would stutter on a 100 Hz screen, and a Sound line on a page that makes sound. Each mouse and touch step names the object under it and its distance. `expect` adds one ✓ or ✗ line per path; `save` keeps the play as a check `test` reruns, only when every entry holds. A malformed step fails the call before anything plays; a failing `expect` entry is reported, not raised. Use `feel` to measure how an event reacts on screen, `observe` to read the state without playing, and `eval` to set it with code. Options in full: the threejs-game skill's references/tools.md (paprika3d://skills/threejs-game/references/tools.md).",
-    inputSchema: { type: "object", properties: { steps: { type: "array", items: { type: "object" }, description: "Steps, in order: { key, frames? } (held, then released); { key, down: true|false } (held across steps); { mouse: click|dblclick|down|up|move, x, y, button?: \"left\"|\"right\"|\"middle\" } (left by default); { mouse: move, relative: [dx, dy] } (pointer lock); { wheel: deltaY, x?, y? }; { resize: [w, h] }; { scroll: px | { progress: 0..1 } | { to: \"#id\" } }; { touch: start|move|end|tap, x, y }; { wait: frames, draw? }; { action, ...args } (window.__game.act); { state: {...} } (window.__game.setState, then one frame); { until: {...}, max? } (until the state holds, values as `expect`'s; `max` 600 frames by default); { clock: { timescale?, paused? } } (paused: false plays in real time; the clock reads 60 s at frame 0 on purpose). Each step advances `frames` (default 1) and draws only its last (draw: true draws each); `frames: 0` sends it on the same frame as the next." }, look: { type: "boolean", description: "Also return `look`'s picture after the steps." }, file: { type: "string", description: "A .png path under cwd to copy `look`'s picture to as well (for a critic or a person), e.g. paprika3d/shots/menu.png; `save` names a baseline instead." },
+  { name: "eval", description: "Runs JS in the open page and returns the result as JSON, plus up to 5 console logs and 5 errors. Scope: scene, camera, renderer, find(name), stats(target) (verts, tris, bounds, closed, volume, genus), realNow(), window, and THREE (the page's copy). import() resolves the page's module (including Vite ?t=). Clocks/timers are paused (awaiting them steps frames); time with realNow() after GPU sync (1px gl.readPixels or WebGPU onSubmittedWorkDone()). Changes vanish on reload. Errors name the eval or page line. Code that never yields is stopped after 30 s by default; async code can wait up to 120 s.",
+    inputSchema: { type: "object", properties: { code: { type: "string", description: "Async function body; return the value to see." },
+      save: { type: "string", description: "Write the returned ArrayBuffer/typed array/Blob/canvas/data URL (or text/JSON for .json/.txt/.md/.csv) to this path under cwd and reply with its size." },
+      edit: { type: "object", description: 'Instead of code/save: { op: "set", target: "camera"|"light"|"material", name?, property, value } (omit name for camera; camera: position/fov/zoom; light: position/intensity/color; material: color/roughness/metalness; [x,y,z] or #rrggbb). { op: "list" } shows before/after + three.js code; { op: "undo" } reverts last edit. Clears on reload.' } } } },
+  { name: "interact", description: "Plays `steps` frame by frame and returns state changes (or full state), console logs/errors, Motion (turn/stop/100 Hz stutter) and Sound lines. Mouse/touch steps name the hit object and distance. `expect` checks paths with ✓/✗; `save` stores passing checks for `test`. Malformed steps error; failing `expect` is reported. Use `feel` for reaction timing, `observe` to read state, `eval` for code. Full options: paprika3d://skills/threejs-game/references/tools.md.",
+    inputSchema: { type: "object", properties: { steps: { type: "array", items: { type: "object" }, description: "Steps in order: { key, frames? }; { key, down: true|false }; { pad: { axes?, buttons? } | null, frames? } (gamepad, null restores native); { mouse: click|dblclick|down|up|move, x, y, button?: \"left\"|\"right\"|\"middle\" }; { mouse: move, relative: [dx, dy] }; { wheel: deltaY, x?, y? }; { resize: [w, h] }; { scroll: px | { progress: 0..1 } | { to: \"#id\" } }; { touch: start|move|end|tap, x, y }; { wait: frames, draw? }; { action, ...args } (__game.act); { state: {...} } (__game.setState + 1 frame); { until: {...}, max? } (default 600); { clock: { timescale?, paused? } }. Advances `frames` (default 1), drawing the last (`draw: true` draws each; `frames: 0` batches with next)." }, look: { type: "boolean", description: "Also return `look`'s picture after the steps." }, file: { type: "string", description: "A .png path under cwd to copy `look`'s picture to as well, e.g. paprika3d/shots/menu.png. `save` names a saved check, not a picture." },
       record: VIDEO ? { anyOf: [{ type: "boolean" }, { type: "string", enum: ["video"] }], description: `${RECORD} "video": a 60 fps MP4 for a person, on the paused clock, ${VIDEO_MAX_S} s of game time at most, no sound.` } : { type: "boolean", description: RECORD },
       ...VIDEO && { fps: { type: "number", enum: [30, 60], description: 'With record: "video": 60 (the default) films every frame, 30 every other one.' },
         size: { type: "number", description: 'With record: "video": the longest side at most, in px (the page\'s full size by default), as 1280 for a promo clip.' } },
       trace: { type: "array", maxItems: 6, items: { type: "string" }, description: "Up to 6 dotted paths into observe(), read each frame (the first 600): first and last value, peak or low, and first change, with frames." },
+      resources: { type: "boolean", description: "Report three.js geometry/texture counts before and after play (excluding leading state steps) to spot retained leaks." },
       expect: { type: "object", description: "Checked against the state after the steps, keyed by dotted paths into observe() (\"coins.0.x\"): a number, string or boolean (equal), [min, max] (a range; two numbers always are), a list of other values (one of them; [null] is null), [] (an empty list) or null (exists, whatever its value)." },
       save: { type: "string", description: "Save the steps and `expect` as a check of this name (letters, digits, - or _) in game-tests.json when every Expect entry holds; the call plays from a fresh reload, its leading state steps as setup." },
+      expectVisual: { type: "object", description: "With `save`, in Chrome: objects that must show on the last frame, { name: { visible: true, minCoverage?: share of the canvas, 0 to 1 } }. Plain opaque meshes drawn straight to the canvas only; anything else is not saved." },
       hover: { type: "array", items: { type: "string" }, description: "After the steps, the mouse moves to each named object's centre; one diff per name after `frames`." },
       frames: { type: "number", description: "Frames to wait at each hovered object (default 1)." } } } },
-  { name: "look", description: "Screenshot of the open page in the reply, an ID image beside it (one colour per object, the path with -ids before .png), and a list of what is on screen and the named objects no look has seen, with size and place. It sends no input; sheet, scroll, viewports and compare reload the page for their pictures. One mode a call: cameras, viewports, scroll, sheet, opening, zoom, at, target, save or compare. It ends with the lines the threejs-game skill's references/lighting.md (paprika3d://skills/threejs-game/references/lighting.md) explains, the `Lighting:` and `Surfaces:` setup faults among them. A post-processed page is pictured as of its last drawn frame, so state set since shows after a step. Use `observe` for the state as numbers, `reference` to read or match a picture the page should look like, and `interact` with `look: true` for the picture after input. Modes in full: the threejs-game skill's references/tools.md (paprika3d://skills/threejs-game/references/tools.md).",
+  { name: "look", description: "Screenshot of the open page in the reply, an ID image beside it (one colour per object, the path with -ids before .png), and a list of what is on screen and the named objects no look has seen, with size and place. It sends no input; sheet, scroll, viewports and opening reload for their pictures. Compare reloads when replaying saved steps or returning to the saved frame. One mode a call: cameras, viewports, scroll, sheet, opening, zoom, at, target, save or compare. It ends with the lines the threejs-game skill's references/lighting.md (paprika3d://skills/threejs-game/references/lighting.md) explains, the `Lighting:` and `Surfaces:` setup faults among them. A post-processed page is pictured as of its last drawn frame, so state set since shows after a step. Use `observe` for the state as numbers, `reference` to read or match a picture the page should look like, and `interact` with `look: true` for the picture after input. Modes in full: the threejs-game skill's references/tools.md (paprika3d://skills/threejs-game/references/tools.md).",
     inputSchema: { type: "object", properties: { camera: { anyOf: [{ type: "string" }, { type: "object", properties: { position: { type: "array", items: { type: "number" } }, lookAt: { type: "array", items: { type: "number" } } }, required: ["position"] }], description: "This look's camera, { position, lookAt }, or a name: a refs/cameras.json picture's file name or a `cameras` label; for the plain look, zoom, at, save and compare." },
       cameras: { type: "array", maxItems: 9, description: "Up to 9 cameras ({ position, lookAt, label } or a name) in one grid, no reload; a label is kept as a `camera` name.", items: { anyOf: [{ type: "string" }, { type: "object", properties: { position: { type: "array", items: { type: "number" } }, lookAt: { type: "array", items: { type: "number" } }, label: { type: "string" } }, required: ["position"] }] } },
       target: { type: "string", description: "An object in the main scene, alone from front, right, top and three-quarter views." },
@@ -178,6 +183,7 @@ const TOOLS = [
       costs: { type: "boolean", description: "Also list the main scene's visible content by named group (an object goes by its nearest named ancestor, as `look` names it): triangles, those casting shadows, draw calls and texture MB, the 12 groups with the most triangles and the rest in one line. Counted, not timed, with no frustum culling; `variants` with `hide` times a group." },
       throttle: { type: "number", minimum: 1, maximum: 20, description: "Slow the page's JavaScript this many times, as on a weak laptop (4 is a typical one); GPU work is not slowed." },
       network: { ...NETWORK, description: NETWORK.description + " CPU `throttle` is separate." },
+      ready: { type: "string", description: 'Chrome only. A synchronous page expression, e.g. "window.gameReady === true". Times the first cold-visit sample returning true after the first scene frame, at most 10 s after it. Defaults to broadband when no network or first-frame budget supplies one; with variants, measures the baseline only.' },
       optimize: { type: "boolean", description: "Try the runtime switches and keep those that help (above). Of the other fields it takes only `budget`." } } } },
   { name: "model_audit", description: "Inspects 3D model files (.glb, .gltf, and USD: .usd, .usda, .usdc, .usdz): megabytes, triangles, materials, each texture's size and format, and whether it uses Draco, meshopt and KTX2, for one file or every one under a folder (`path`, relative to cwd; the whole project when left out), read from the file itself with no decoder, so Draco and meshopt files report too. Then a one-line verdict on what a website or a Shopify listing judges a model on, against `target`: `site` (the site budget: 4 MB of assets, 200,000 triangles, 2048 px textures by area) or `shopify` (a GLB of about 4 MB with textures at most 2048 px on a side). `shrink` rewrites one .glb or .gltf smaller, without its textures or with each capped at a size (WebP), decimated to about a triangle count (welded or not), or without nodes named in `drop`, and replies with before and after (a USD file is not shrunk: convert it to GLB first); a failing file gets the shrink call that fixes it: save a look first (`look` `save`), shrink, point the page at the new file, then `look` `compare`.",
     inputSchema: { type: "object", properties: { cwd: CWD, path: { type: "string", description: "A .glb, .gltf or USD file, or a folder to report every one under, relative to cwd." },
@@ -207,9 +213,10 @@ const TOOLS = [
       compare: { type: "boolean", description: "Put the open page's look beside the picture with their differences; needs `open` first, and a canvas with the picture's aspect for the pixel comparison." },
       camera: { anyOf: [{ type: "string" }, { type: "object", properties: { position: { type: "array", items: { type: "number" } }, lookAt: { type: "array", items: { type: "number" } } }, required: ["position"] }], description: "For compare: the page's look from this position (looking at lookAt) or from a camera by name, as `look`'s camera; left out, the picture's entry in refs/cameras.json when there is one, else the page's own camera." } },
       required: ["cwd", "file"] } },
-  { name: "asset_search", description: "Searches the hosted paprika3d asset library over the network (assets.keeno.dev) for a ready-made model (" + MODELS + ", CC BY or CC0, as GLB and some as USD), PBR texture or HDRI sky, and puts the one you pick in the project with its loading code. A search answers one numbered line per hit (id, name, size, licence, preview image) and a contact sheet: the hits' thumbnails in one row, numbered as the lines are. `pick` an id from it (or its start, when no other hit shown in this project starts so) to download the file into assets/ (public/assets/ with vite) and get the code that loads it, a model at real size (or `height` units tall) and credited in CREDITS.md. `not` lists ids that missed, which the library learns from, and searches again without them; `more` searches the same query again for the next hits. `image` (a picture in the project, with `crop` to cut one thing out of it) ranks models by how alike they look, for the thing a reference picture shows that words miss. Search it before building any character, creature, vehicle, building, prop, surface texture or sky in code (paprika-make's picking round). Detailed models (scans, PBR packs) rank above blocky low-poly and voxel kits unless the query or `style` asks for low-poly, flat-shaded or voxel. The library logs model searches, picks and rejections with the agent's name.",
+  { name: "asset_search", description: "Searches the hosted paprika3d asset library over the network (assets.keeno.dev) for a ready-made model (" + MODELS + ", CC BY or CC0, as GLB and some as USD), PBR texture or HDRI sky, and puts the one you pick in the project with its loading code. A search answers one numbered line per hit (id, name, size, licence, preview image, and for CC BY models the author and source page when available) and a contact sheet: the hits' thumbnails in one row, numbered as the lines are. `pick` an id from it (or its start, when no other hit shown in this project starts so) to download the file into assets/ (public/assets/ with vite) and get the code that loads it, a model at real size (or `height` units tall) and credited in CREDITS.md. `not` lists ids that missed, which the library learns from, and searches again without them; `more` searches the same query again for the next hits. `image` (a picture in the project, with `crop` to cut one thing out of it) ranks models by how alike they look, for the thing a reference picture shows that words miss. Search it before building any character, creature, vehicle, building, prop, surface texture or sky in code (paprika-make's picking round). Detailed models (scans, PBR packs) rank above blocky low-poly and voxel kits unless the query or `style` asks for low-poly, flat-shaded or voxel. The library logs model searches, picks and rejections with the agent's name.",
     inputSchema: { type: "object", properties: { cwd: CWD, query: { type: "string", description: "What you need, e.g. \"wooden barrel\", \"mossy cobblestone\", \"sunset sky\"." },
-      kind: { type: "string", enum: ["model", "texture", "hdri"], description: "model by default." },
+      kind: { type: "string", enum: ["model", "texture", "hdri", "sprite"], description: "model by default. sprite searches 2D sprite sheets in a local asset pack manifest." },
+      slot: { type: "string", description: "Local asset pack logical slot ID or prefix/wildcard (e.g. \"hero.primary\", \"board.*\")." },
       style: { type: "string", enum: ["stylized", "realistic", "low-poly", "sci-fi", "scanned", "toon", "voxel"], description: "Models only. low-poly or voxel (or those words in the query) puts the blocky kits first; otherwise they rank last. Left out, the project's LOOK.md Assets line sets it, and maxTris, when it names them." },
       type: { type: "string", enum: ["character-humanoid", "creature-animal", "container", "decoration", "prop", "vehicle", "sci-fi-tech", "food", "weapon", "interior-furniture", "building", "architecture-part", "clothing-accessory", "foliage-plant", "tree", "rock-terrain", "environment-scene", "tool", "electronics", "sign-ui"], description: "Models only." },
       maxTris: { type: "integer" }, animated: { type: "boolean", description: "Models only: true for models with animation clips." }, rigged: { type: "boolean", description: "Models only: true for models with a skeleton, which a character that must sit, hold something or move its limbs needs. A hit's line says rigged or animated; one that says neither is a static mesh whose pose cannot change." },
@@ -221,27 +228,29 @@ const TOOLS = [
       save: { type: "string", description: "Also save the contact sheet to this .jpg under cwd." },
       pick: { type: "string", description: "An id to download, or the start of one that no other hit shown in this project (in any session) starts with." }, height: { type: "number", description: "With pick: scale a model to this many units tall." },
       textures: { type: "boolean", description: "With pick: false saves a model's geometry only, every texture dropped (for a model you colour or texture yourself)." },
+      snippet: { type: "string", enum: ["r3f"], description: 'With a GLB model pick: "r3f" returns a React Three Fiber JSX loader component instead of plain three.js.' },
       format: { type: "string", enum: ["glb", "usd"], description: "Models only. In a search, only models with a file of this format; with pick, the file to download: a model with both is saved as its GLB unless this is usd, and one with only a USD file (.usdz) as that, loaded with three's USDLoader (r183 or later)." },
       model: { type: "string", description: "Optional: your own model name, e.g. \"claude-opus-5-5\", sent with model searches and picks only, so the library can learn which agents its picks suit; nothing else about the session." } }, required: ["cwd"] } },
   // paprika-make's picture sheets and the image and 3D key check; paid only with a provider named
-  { name: "sheet", description: "Picture sheets for paprika-make's brief, and which image and 3D model keys this machine has. `check: true` names the keys found (never a value), the running jobs and, once the project has a BRIEF.md, what it and its sheets lack; `pictures` with no provider composes a free sheet in Chrome (refs/sheets/LOOK.png, or `out`); `provider` and `prompt` make a look board, or start a turnaround or GLB model job, billed to the person's key. Details: the paprika-make skill's sheets.md (paprika3d://skills/paprika-make/sheets.md).",
+  { name: "sheet", description: "Picture sheets and generated assets for paprika-make. `check: true` names configured providers (never key values), project jobs and brief gaps. Without a provider, compose a free sheet in Chrome. With a provider and prompt, make a look board or start a concept/reference art, turnaround, texture or image-to-GLB job, billed to the person's key. Scenario, fal, Gemini (Nano Banana 3) and OpenAI (GPT Image 2) can generate pictures without references. Gemini and OpenAI need API keys, not subscription sign-ins. Use only approved references, never refs/study/. Details: paprika3d://skills/paprika-make/sheets.md.",
     inputSchema: { type: "object", properties: { cwd: CWD, check: { type: "boolean", description: "Name the keys found, the recommendations, the jobs and, for a project with a brief, what the brief and its sheets lack (read from the project's files); nothing is made or sent." },
       remember: { type: "string", enum: ["yes", "ask"], description: "\"yes\" keeps the person's yes to picture sheets across projects; \"ask\" forgets it." },
-      pictures: { type: "array", maxItems: 12, items: { type: "object", properties: { file: { type: "string" }, crop: { type: "array", items: { type: "number" }, minItems: 4, maxItems: 4 }, label: { type: "string" } }, required: ["file"] }, description: "Files under cwd, each with an optional crop [left, top, right, bottom] and label." },
+      pictures: { type: "array", maxItems: 12, items: { type: "object", properties: { file: { type: "string" }, crop: { type: "array", items: { type: "number" }, minItems: 4, maxItems: 4 }, label: { type: "string" } }, required: ["file"] }, description: "Local pictures under cwd, each with an optional crop [left, top, right, bottom] and label (e.g. style or subject); 3D uses the first picture only." },
       palette: { type: "array", maxItems: 12, items: { anyOf: [{ type: "string" }, { type: "object", properties: { hex: { type: "string" }, label: { type: "string" } }, required: ["hex"] }] }, description: "#rrggbb swatches, each with an optional name." },
       notes: { type: "string", description: "One line under the free sheet." }, title: { type: "string" },
       out: { type: "string", description: "The free sheet's .png or .jpg under cwd." },
       provider: { type: "string", description: "A provider `check` found, or \"auto\"." },
-      kind: { type: "string", enum: ["look", "board", "turnaround", "model"], description: "look (free) without a provider; board, turnaround or model with one." },
+      kind: { type: "string", enum: ["look", "board", "turnaround", "concept", "texture", "model"], description: "look is free; board and turnaround save under refs/sheets, concept under refs/generated, texture and model under assets/generated." },
       prompt: { type: "string", description: "With a provider: what to make." },
       name: { type: "string", description: "With a provider: the file's name." },
       rig: { type: "boolean", description: "With kind model and a provider that rigs (meshy): once the model lands, bind a skeleton to it and add walk and run clips (<name>-rigged.glb, <name>-walk.glb, <name>-run.glb), for a humanoid character." },
       height: { type: "number", description: "With rig: the character's height in metres, 1.7 by default." },
-      model: { type: "string", description: "With a provider: a model other than the table's." } }, required: ["cwd"] } },
+      seed: { type: "integer", minimum: 0, maximum: 4294967295, description: "Optional repeatable seed for fal; not all models honor it." },
+      model: { type: "string", description: "With a provider: a model compatible with the default endpoint's input and output." } }, required: ["cwd"] } },
   // in both builds (2026-10-25)
-  { name: "publish", description: "Publishes the project at https://<slug>.paprika3d.app (public; preview, invite-only), only when the person asks; never for another host. Never read or print ~/.config/paprika3d/credentials.json: this tool reads the key.",
-    inputSchema: { type: "object", properties: { cwd: CWD, slug: { type: "string", description: "Subdomain (default: project name)." }, model: { type: "string", description: "Your model id." }, rotate: { type: "boolean", description: "Only replace this install's key." },
-      playtest: { type: "boolean", description: "Also a 7-day link to this build for friends, with a Feedback button." }, feedback: { type: "boolean", description: "Only read that feedback." } }, required: ["cwd"] } },
+  { name: "publish", description: "Publishes at https://<slug>.paprika3d.app (public; preview, invite-only), only when asked; never for another host. Never read or print ~/.config/paprika3d/credentials.json.",
+    inputSchema: { type: "object", properties: { cwd: CWD, slug: { type: "string", description: "Subdomain (default: project)." }, model: { type: "string", description: "Your model." }, rotate: { type: "boolean", description: "Rotate key only." },
+      playtest: { type: "boolean", description: "Also a 7-day link with Feedback button." }, feedback: { type: "boolean", description: "Read feedback only." }, email: { type: "string", description: "Request invite." } }, required: ["cwd"] } },
 ];
 // every page tool takes the name of the game it works on (named games, at Slot below)
 const GAME = { type: "string", description: "The name the game was opened under with the `open` tool, to act on (\"main\" by default; a subagent uses its own)." };
@@ -254,12 +263,12 @@ for (const t of TOOLS) if (!["contract", "asset_search", "model_audit", "model_r
 const READ_ONLY = ["observe", "model_look"];
 const CLOSED_WORLD = ["contract", "model_audit"];
 for (const t of TOOLS) (t as { annotations?: object }).annotations = { readOnlyHint: READ_ONLY.includes(t.name), openWorldHint: !CLOSED_WORLD.includes(t.name) };
-// the contract loop adds the contract and its check, the lean loop the spec-free invariants
-const HIDDEN = [...CONTRACT ? [] : ["contract", "check"], ...LEAN ? [] : ["invariants"]];
-const LOOP_NOTES: Record<string, string> = CONTRACT ? { open: " When cwd holds a game contract, the result ends with its first check.", perf: " With optimize, it ends with the final `check` of the whole contract." } : {};
+// the contract loop adds the contract and its check, the lean loop the spec-free invariants; enterprise mode hides outbound tools
+const HIDDEN = [...CONTRACT ? [] : ["contract", "check"], ...LEAN ? [] : ["invariants"], ...enterpriseHiddenTools()];
+const LOOP_NOTES: Record<string, string> = CONTRACT ? { open: " When cwd holds a game contract, the initial open includes a contract check; reopening the same project skips it.", perf: " With optimize, it ends with the final `check` of the whole contract." } : {};
 const LISTED = TOOLS.filter(t => !HIDDEN.includes(t.name)).map(t => LOOP_NOTES[t.name] ? { ...t, description: t.description + LOOP_NOTES[t.name] } : t) as object[];
-// `send_feedback` (src/telemetry.ts), in both builds
-if (PUBLISHED) LISTED.push(REPORT_TOOL); // with telemetry off it refuses in words
+// `send_feedback` (src/telemetry.ts), in both builds (hidden in enterprise mode)
+if (PUBLISHED && !HIDDEN.includes(REPORT_TOOL.name)) LISTED.push(REPORT_TOOL); // with telemetry off it refuses in words
 // The compact list (PAPRIKA3D_TOOLS=core): tools/list holds the tools every page needs and `more_tools`, which adds a
 // group of the others and tells the client the list changed. The full list is about 36,000 characters in every session
 // and the core one about 15,000; the full one stays the default until a benchmark run shows what the short one costs.
@@ -283,12 +292,15 @@ function moreTools(a: Record<string, any>): Result {
   const g = typeof a?.group === "string" && Object.hasOwn(GROUPS, a.group) ? GROUPS[a.group] : undefined; // ["models"] is not a group: it would index as one and never show
   if (!g) return fail(`more_tools: no group "${a?.group}"; one of ${Object.keys(GROUPS).join(", ")}`);
   if (!shown.has(a.group)) { shown.add(a.group); listChanged(); }
-  return text(`Added to the tool list: ${g.tools.join(", ")}. A client that does not show them still reaches each by name; PAPRIKA3D_TOOLS=full in the server's environment lists every tool from the start.`);
+  const visible = g.tools.filter(t => !HIDDEN.includes(t));
+  return text(`Added to the tool list: ${visible.join(", ")}. A client that does not show them still reaches each by name; PAPRIKA3D_TOOLS=full in the server's environment lists every tool from the start.`);
 }
 
 const described = new Map<string, string>(); // the last open's describe() per project and URL
 let client = "unknown"; // the MCP client's name/version from initialize, sent to the asset library
 let control: Server | null = null, shots = 0, chrome: Promise<Browser> | undefined;
+/** The server has begun to close (`serve`'s stop): an `open` still under way registers nothing and closes its page. */
+let stopped = false;
 /** Named games: every page tool takes `game`, a name ("main" when left out), and `open` under a new name opens a page of
     its own beside the others, so a subagent can play and look while the lead's page stays as it was (AA-3D: leads forbade
     their subagents the tools, a "single shared instance", and the subagents rebuilt them in Playwright, 151 Bash calls in
@@ -354,6 +366,19 @@ function ensureRuntime(dir: string) {
   if (!existsSync(join(dir, "game-runtime.json"))) writeFileSync(join(dir, "game-runtime.json"), "{}\n");
   return `The runtime layer is at ${to}: import { install } from "./three-runtime.js" (or "../three-runtime.js" from src/) and call install() before making the renderer. Never read or edit that file; the harness keeps it current.`;
 }
+/** `perf` with optimize on a page that does not import the runtime layer: the layer is put in the project and the reply
+    says how to import it. First, the saved visual checks of this page (`tests`, null with none to guard the run) must
+    each have their picture's verdict, as before any switch (optimize.ts blindChecks): put in before that, the layer
+    replaced three-runtime.js and made game-runtime.json for a run the guard then refused. Checks of the state alone
+    run nothing here. */
+export async function offerRuntime(g: Game, cwd: string, tests: Contract | null): Promise<Result> {
+  if (tests?.keypoints.some(k => k.expectVisual)) {
+    // the last check leaves the page where it ended, so the next call reloads it
+    const blind = blindChecks(tests, await check(g, tests, { cwd, tests: true }).finally(() => owed.add(g)));
+    if (blind) return fail(blind);
+  }
+  return text(`The runtime layer is not installed in this game, so no switch can be tried. ${ensureRuntime(cwd)} \`perf\` with optimize: true tries the switches once the reopened page imports it.`);
+}
 
 const BUNDLES = ["geo/dist/geo.js", "fx/dist/fx.js", "fx/dist/fx.d.ts", "fx/dist/navmesh.js"].map(f => resolve(import.meta.dirname, "..", f));
 /** game-state's built files, which the skill has the agent copy: `${CLAUDE_PLUGIN_ROOT}` exists only in Claude Code, so `open` names them. */
@@ -381,9 +406,10 @@ function projectSummary(dir: string): string {
   return `Project folder holds: ${files.join(", ") || "nothing yet"}. Installed: ${installed.join(", ") || "nothing (no node_modules)"}.`;
 }
 
-const contractOrNull = (dir: string, ci = false) => { if (!CONTRACT) return null; try { return loadContract(dir, { ci }); } catch { return null; } };
+/** The issued contract with the digest of the bytes it was read from (`loadChecks`), or null. */
+const issuedOrNull = (dir: string, ci = false) => { if (!CONTRACT) return null; try { return loadChecks(dir, { ci }); } catch { return null; } };
+const contractOrNull = (dir: string, ci = false) => issuedOrNull(dir, ci)?.contract ?? null;
 const TESTS = { ci: true, file: "game-tests.json" };
-const testsOrNull = (dir: string) => { try { return loadContract(dir, TESTS); } catch { return null; } };
 
 /** Runs the project's contract on the game, records the run in state.json and Paprika, and returns the runner text and
     whether the failing keypoints differ from the check recorded before this one. */
@@ -431,10 +457,16 @@ async function reloadAfter(g: Game, dir: string, print: string, opts: { hook?: b
   return { stale, faults: { closed: d?.closed ?? [], opened: d?.opened ?? [], open: now.lines } };
 }
 
+/** A paused check with the check it was (runCheck's `key`: its sources, the check file's bytes, the keypoints, the
+    page's config), so the turn that goes on resumes only that check: resumed on a threshold edited meanwhile, the
+    keypoints already run were recorded as passing predicates they never ran. */
+type Resume = Paused & { key?: string };
+
 /** With `yieldTo` (the hook's check), it pauses before a keypoint or the fault recheck when an agent's call waits, and
-    returns `paused`, which `resume` goes on from. */
-export function runCheck(g: Game, dir: string, opts: { edit?: Edit; ci?: boolean; result?: CheckResult | null; reload?: boolean; tests?: boolean; hook?: boolean; faults?: boolean; yieldTo?: () => boolean; resume?: Paused; restart?: boolean;
-  progress?: (done: number, total: number, line: string) => void; stop?: (meanMs: number) => string; /** saved checks to run alone */ only?: string[] } = {}): Promise<CheckResult & { changed: boolean; drew?: string; faults?: Faults; paused?: Paused }> {
+    returns `paused`, which `resume` goes on from. `result` is a check already run on the check file whose digest is
+    `ran`; it is run again when that file has changed since. */
+export function runCheck(g: Game, dir: string, opts: { edit?: Edit; ci?: boolean; result?: CheckResult | null; ran?: string; reload?: boolean; tests?: boolean; hook?: boolean; faults?: boolean; yieldTo?: () => boolean; resume?: Resume; restart?: boolean;
+  progress?: (done: number, total: number, line: string) => void; stop?: (meanMs: number) => string; /** saved checks to run alone */ only?: string[] } = {}): Promise<CheckResult & { changed: boolean; drew?: string; faults?: Faults; paused?: Resume }> {
   return g.queue(async () => {
     // the saved checks (game-tests.json) when asked for, or when the project has them and no contract (the CLI's check after an edit)
     const tests = opts.tests ?? (!existsSync(join(dir, "game-contract.json")) && existsSync(join(dir, TESTS.file)));
@@ -448,52 +480,87 @@ export function runCheck(g: Game, dir: string, opts: { edit?: Edit; ci?: boolean
       const ran = slotFor(g)?.loadedPrint === print;
       if (!ran && opts.yieldTo?.()) return { passed: 0, failed: 0, outcomes: [], durationMs: 0, fingerprint: print, text: "", changed: false, paused: { print, outcomes: [], stepped: { ms: 0, frames: 0 }, wait: { on: true }, ms: 0 } };
       const after = ran ? null : await reloadAfter(g, dir, print, opts);
-      noteRun(dir, print, { ts: new Date().toISOString(), kind: "check", passed: 0, failed: 0, durationMs: Date.now() - start, failing: after?.stale ? undefined : [] });
+      lastFull.delete(g); // no saved checks now: a result kept from when there were is none for the same bytes put back
+      // asked under the state lock: this look at no checks never replaces a check of saved checks put back meanwhile
+      // (another server's, recorded first), nor stands for sources edited since (walked again only after a wait for the lock)
+      await noteRun(dir, print, { ts: new Date().toISOString(), kind: "check", passed: 0, failed: 0, durationMs: Date.now() - start, failing: [] },
+        { current: waited => !after?.stale && !existsSync(join(dir, TESTS.file)) && !(waited && fingerprint(dir) !== print) });
       return { passed: 0, failed: 0, outcomes: [], durationMs: Date.now() - start, fingerprint: print, text: "", changed: false, faults: after?.faults };
     }
-    const loaded = loadContract(dir, tests ? TESTS : { ci: opts.ci }); // first: a hand-edited contract is refused even when nothing else changed
+    // first: a hand-edited contract is refused even when nothing else changed. Read once: `checks` is the digest of the
+    // bytes these keypoints came from, which the result is recorded with
+    const file = tests ? TESTS.file : "game-contract.json";
+    let read: ReturnType<typeof loadChecks>;
+    try { read = loadChecks(dir, tests ? TESTS : { ci: opts.ci }); }
+    catch (e) {
+      // removed or no longer loadable: no result is this file's any more, so the same bytes put back are checked again
+      // asked again under the lock: a check recorded meanwhile for the file as it is now (put back) is kept, and the one
+      // seen here is forgotten even with its bytes back by then, since no check has run after this error (forgetCheck)
+      lastFull.delete(g);
+      const seen = readState(dir);
+      if (seen.lastCheck?.checks?.file === file) await forgetCheck(dir, file, seen).catch(() => {});
+      throw e;
+    }
+    const { contract: loaded } = read;
     // a check saved on another page of the project is not run here, where it could only fail
     const page = pageOf(g.url), { contract: all, elsewhere } = tests ? onPage(loaded, page) : { contract: loaded, elsewhere: {} };
+    // so the saved checks' result is this page's: the hook checks another page of the same file again
+    const checks = tests ? { ...read.checks, page } : read.checks;
     const unknown = (opts.only ?? []).filter(id => !all.keypoints.some(k => k.id === id));
     if (unknown.length) throw new Error(`test: no saved check ${unknown.join(", ")}; the saved checks are ${all.keypoints.map(k => k.id).join(", ")}`);
     const contract = opts.only ? { ...all, keypoints: all.keypoints.filter(k => opts.only!.includes(k.id)) } : all;
     const print = fingerprints(dir, { assets: true });
-    const key = [print.sources, print.assets, JSON.stringify(contract), JSON.stringify(g.config), !!opts.ci, tests].join("|");
+    // the check file's digest too: other bytes that give the same keypoints here (a check saved on another page) run
+    // again, so the last check is recorded for the bytes the hook compares with
+    const key = [print.sources, print.assets, checks.digest, JSON.stringify(contract), JSON.stringify(g.config), !!opts.ci, tests].join("|");
     const memo = lastFull.get(g);
-    if (memo?.key === key) { if (owed.delete(g)) await g.reload(); return { ...memo.r, changed: false, text: `${memo.r.text}\n(these sources were already checked at ${memo.at}, by the after-edit hook or an earlier call, so this is that result)` }; }
-    // `result`: a check `perf` with optimize already ran on these sources with the switches it kept, recorded instead of run again
-    const r: CheckResult & { paused?: Paused; stopped?: string } = opts.result ?? await check(g, contract, { cwd: dir, print: print.sources, tests, yieldTo: opts.yieldTo, resume: opts.resume, restart: opts.restart, progress: opts.progress, stop: opts.stop });
+    // only while state.json still holds it as the last check: another process that found the check file broken or gone
+    // forgot it there, and the same bytes put back are checked again (one small read, no walk)
+    const durable = () => { const l = readState(dir).lastCheck; return l?.fingerprint === print.sources && l.checks?.file === checks.file && l.checks.digest === checks.digest && l.checks.page === checks.page; };
+    if (memo?.key === key && durable()) { if (owed.delete(g)) await g.reload(); return { ...memo.r, changed: false, text: `${memo.r.text}\n(these sources were already checked at ${memo.at}, by the after-edit hook or an earlier call, so this is that result)` }; }
+    // `result`: a check `perf` with optimize already ran on these sources with the switches it kept, recorded instead of
+    // run again; one run on a contract issued again since (`ran` is not this file's digest) is no result for this one
+    const given = opts.result && opts.ran === checks.digest ? opts.result : null;
+    const runsDir = process.env.PAPRIKA3D_RUNS_DIR?.trim() ? resolve(process.env.PAPRIKA3D_RUNS_DIR.trim()) : undefined;
+    const r: CheckResult & { paused?: Paused; stopped?: string } = given ?? await check(g, contract, { cwd: dir, print: print.sources, tests, yieldTo: opts.yieldTo, resume: opts.resume?.key === key ? opts.resume : undefined, restart: opts.restart, progress: opts.progress, stop: opts.stop, runsDir });
     // paused for an agent's call: the page is left where a keypoint left it, so that call reloads first and says why
-    if (r.paused) { if (r.outcomes.length) { owed.add(g); if (!r.paused.edited) hookPaused.add(g); } return { ...r, changed: false }; }
+    if (r.paused) { if (r.outcomes.length) { owed.add(g); if (!r.paused.edited) hookPaused.add(g); } return { ...r, paused: { ...r.paused, key }, changed: false }; }
     // saved checks that ran their keypoints played the game: the Stop hook said the final version was never
     // played when `test` or the hook's rerun was the last call after an edit
-    if (tests && !opts.result && r.outcomes.length) noteTest(g);
+    if (tests && !given && r.outcomes.length) noteTest(g);
     // a passing check has no picture of its own: its run.json goes in the run folder, and no check-N.png piles up after every edit
     const picture = r.outcomes.find(o => o.picture)?.picture ?? g.runDir;
     // the last keypoint left the page in its arranged state (a dead snake); the agent's next observe, act or look starts
     // from frame 0, as `open` says (`reload: false`: the CLI check, whose process exits next)
-    const after = !opts.result && opts.reload !== false ? await reloadAfter(g, dir, r.fingerprint, opts) : null;
+    const after = !given && opts.reload !== false ? await reloadAfter(g, dir, r.fingerprint, opts) : null;
     // a result for sources that changed while it ran is not the last check: the edit that changed them gets its own
     // a run stopped partway (cancelled, its limit near) is no result for these sources: the hook and the next `test` run them all
     const stale = after?.stale ?? fingerprint(dir) !== r.fingerprint, part = !!r.stopped || !!opts.only;
-    if (opts.reload === false && !opts.result) { owed.add(g); if (!stale) loadedFrom(g, r.fingerprint); } // its keypoints' reloads ran these sources
-    const state = noteRun(dir, r.fingerprint, { ts: new Date().toISOString(), kind: "check", passed: r.passed, failed: r.failed, durationMs: r.durationMs,
-      failing: stale || part ? undefined : r.outcomes.filter(o => o.outcome !== "passed").map(o => o.id) });
+    if (opts.reload === false && !given) { owed.add(g); if (!stale) loadedFrom(g, r.fingerprint); } // its keypoints' reloads ran these sources
+    // nor is one whose check file changed while it ran (a check saved or a threshold edited meanwhile): asked under the
+    // state lock, so the result is recorded as the last check only for the bytes it ran. A lock that was waited for
+    // (`waited`) leaves time for an edit after the comparison above, so only then are the sources walked again (`late`).
+    // A stale run is refused there too, with or without a failing set, so it counts no iteration (noteRun)
+    let same = true as boolean, late = false as boolean;
+    const state = await noteRun(dir, r.fingerprint, { ts: new Date().toISOString(), kind: "check", passed: r.passed, failed: r.failed, durationMs: r.durationMs,
+      failing: part ? undefined : r.outcomes.filter(o => o.outcome !== "passed").map(o => o.id) },
+      { ...checks, current: waited => !stale && (same = checksDigest(dir, checks.file) === checks.digest) && !(late = waited && fingerprint(dir) !== r.fingerprint) });
+    const full = !stale && !part && same && !late;
     const { line: drew, ...on } = drewOn(g);
     recordRun({ cwd: dir, kind: "check", picture, contractHash: state.contractHash, passed: r.passed, failed: r.failed, outcomes: r.outcomes, drew: on,
       durationMs: r.durationMs, iteration: state.iterations, elapsedMs: state.issued ? Date.now() - Date.parse(state.issued) : 0, fingerprint: r.fingerprint, edit: opts.edit });
     const away = elsewhereLine(elsewhere, page);
-    const out = { ...r, drew, text: `${r.text}${away && `\n${away}`}${stale ? "\nstale: the sources changed while this check ran; run it again" : ""}`, changed: !stale && !part && !!state.lastCheck?.changed };
-    if (!stale && !part) lastFull.set(g, { key, at: `${new Date().toTimeString().slice(0, 8)} local time`, r: out });
+    const out = { ...r, drew, text: `${r.text}${away && `\n${away}`}${stale || late ? "\nstale: the sources changed while this check ran; run it again" : same ? "" : `\nstale: ${checks.file} changed while this check ran; run it again`}`, changed: full && !!state.lastCheck?.changed };
+    if (full) lastFull.set(g, { key, at: `${new Date().toTimeString().slice(0, 8)} local time`, r: out });
     return after?.faults ? { ...out, faults: after.faults } : out; // kept out of lastFull: a repeat of these sources closes nothing
   });
 }
 
 /** Records a look or perf run, which has no keypoints. */
-function recordPlain(kind: string, picture: string, durationMs: number, extra: Partial<Run> = {}) {
-  const print = fingerprint(S().cwd);
-  const state = noteRun(S().cwd, print, { ts: new Date().toISOString(), kind, passed: 0, failed: 0, durationMs });
-  recordRun({ cwd: S().cwd, kind, picture, contractHash: state.contractHash, passed: 0, failed: 0, outcomes: [], durationMs, iteration: state.iterations,
+async function recordPlain(kind: string, picture: string, durationMs: number, extra: Partial<Run> = {}) {
+  const cwd = S().cwd, print = fingerprint(cwd);
+  const state = await noteRun(cwd, print, { ts: new Date().toISOString(), kind, passed: 0, failed: 0, durationMs });
+  recordRun({ cwd, kind, picture, contractHash: state.contractHash, passed: 0, failed: 0, outcomes: [], durationMs, iteration: state.iterations,
     elapsedMs: state.issued ? Date.now() - Date.parse(state.issued) : 0, fingerprint: print, ...extra });
 }
 
@@ -559,13 +626,23 @@ async function startControl(): Promise<Server> {
   return server;
 }
 
+/** Takes this server out of `dir`'s state.json for the slot's game `g`, and only this server: the main game's entry
+    while it still holds this server's token, a named game's while it still names this run folder, so a server that has
+    opened the project since keeps its own. The url and command stay, for a reopen. A state.json that stays locked is
+    logged, never a reason to leave the page open: a server named there that no longer has the game answers 409. */
+const forget = (s: Slot, g: Game, dir: string) => updateState(dir, st => {
+  if (s.name === "main" && st.server?.token === token) st.server = null;
+  const e = st.games?.[s.name];
+  if (e?.run === g.runDir) e.server = null;
+}).then(() => {}, e => log(`close: ${(e as Error).message}`));
+
 /** Closes the open game and takes the server out of its project's state.json. */
 async function closeGame() {
   const s = S();
   if (!s.game) return;
   const g = s.game, dir = s.cwd;
   s.game = null;
-  updateState(dir, st => { if (s.name === "main") st.server = null; const e = st.games?.[s.name]; if (e?.run === g.runDir) e.server = null; });
+  await forget(s, g, dir);
   // after any check the control socket already queued, never under it; with Chrome gone, a stuck queue may never drain
   await (g.page.browser().connected && !g.page.isClosed() ? g.queue(() => g.close()) : g.close());
 }
@@ -594,8 +671,6 @@ const need = () => {
 const closedFor = new Map<string, string>();
 /** A `save` name, checked before any input. */
 const saveName = (s: unknown) => { if (s !== undefined && (typeof s !== "string" || !/^[\w-]{1,64}$/.test(s))) throw new Error('save: a name of letters, digits, - or _, as "pickup"'); };
-/** "Saved" or "Replaced": whether game-tests.json in `dir` already holds a check of this name, which a save writes over. */
-const savedVerb = (dir: string, name: string) => { try { return (JSON.parse(readFileSync(join(dir, "game-tests.json"), "utf8")).keypoints ?? []).some((k: any) => k?.id === name) ? "Replaced" : "Saved"; } catch { return "Saved"; } };
 
 const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
   async contract(a) {
@@ -618,21 +693,33 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
       return text(`Brief written to ${brief}. Start a fresh subagent with the Agent tool, in the foreground (not in the background), model sonnet, with exactly this prompt and nothing else:\n` +
         `"Read ${brief} and do what it says."\nIt issues the contract and replies with the keypoints and the observe() schema; then write the game. Never read the brief, the draft or game-contract.json yourself.`);
     }
-    let c: ReturnType<typeof saveContract>;
-    try { c = saveContract(dir, { ...raw, prompt: raw.prompt ?? a.prompt }); }
-    catch (e) { // an invalid draft stays for an edit only when it names its prompt, so a new prompt still starts over
-      const keep = typeof raw.prompt === "string";
-      if (!keep) rmSync(draft, { force: true });
-      throw new Error(`${(e as Error).message}\n${keep ? `Fix ${draft}` : `Write ${draft} again, with the prompt in "prompt",`} and call \`contract\` again with the same prompt.`);
-    }
-    rmSync(draft, { force: true }); // a new prompt must get a new draft
-    // the state's hash only tells contracts apart; the one that refuses hand edits stays in issued.json
-    const hash = createHash("sha256").update(readFileSync(join(dir, "game-contract.json"))).digest("hex");
-    const state = issueContract(dir, hash, c.issued);
+    const filled = { ...raw, prompt: raw.prompt ?? a.prompt };
+    // only the draft this call read is ever removed: one written since (a newer draft, while this call waited) stays
+    const mine = () => { try { return readFileSync(draft, "utf8") === src; } catch { return false; } };
+    let live = true as boolean;
+    // one write for a closing server (drainWrites): the contract's file, then the state that counts from it
+    const { c, bytes, hash, state } = await pendingWrite((async () => {
+      let c: Awaited<ReturnType<typeof saveContract>>;
+      try { c = await saveContract(dir, filled); }
+      catch (e) {
+        // an invalid draft stays for an edit only when it names its prompt, so a new prompt still starts over; a valid
+        // one that could not be saved (issued.json locked or broken) stays as it is
+        const valid = !validateContract(filled).length, keep = valid || typeof raw.prompt === "string";
+        if (!keep && mine()) rmSync(draft, { force: true });
+        throw new Error(`${(e as Error).message}\n${valid ? `${draft} is kept;` : keep ? `Fix ${draft} and` : `Write ${draft} again, with the prompt in "prompt", and`} call \`contract\` again with the same prompt.`);
+      }
+      if (mine()) rmSync(draft, { force: true }); // a new prompt must get a new draft
+      // the state's hash only tells contracts apart; the one that refuses hand edits stays in issued.json. It is of the
+      // bytes this save wrote, never of the file read back: another call may have issued a newer contract there since,
+      // and then the state is left as that issue wrote it (`live`, asked under the state's lock)
+      const bytes = JSON.stringify(c, null, 2) + "\n", hash = createHash("sha256").update(bytes).digest("hex");
+      return { c, bytes, hash, state: await issueContract(dir, hash, c.issued, () => live = checksDigest(dir, "game-contract.json") === hash) };
+    })());
+    if (!live) throw new Error("game-contract.json changed after this call saved it (another `contract` call issued one, or it was edited), so this contract was not recorded as issued; `check` runs the one that is there.");
     const runDir = join(dir, "paprika3d", "runs", c.issued.replace(/[:.]/g, "-"));
     mkdirSync(runDir, { recursive: true });
     const copy = join(runDir, "game-contract.json");
-    writeFileSync(copy, JSON.stringify(c, null, 2) + "\n");
+    writeFileSync(copy, bytes);
     recordRun({ cwd: dir, kind: "contract", picture: copy, contractHash: hash, passed: 0, failed: 0, outcomes: c.keypoints.map(k => k.title),
       durationMs: 0, iteration: state.iterations, elapsedMs: 0, fingerprint: fingerprint(dir) });
     return text(`Saved game-contract.json with ${c.keypoints.length} keypoints:\n${c.keypoints.map(k => `- ${k.title}`).join("\n")}\n` +
@@ -681,7 +768,8 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
       // after the calls it has running or queued, as one of its own
       // a second `open` running beside this one takes another game, not this one again
       v.closing = true;
-      await (v.calls = v.calls.then(async () => { const g = v.game; v.game = null; await g?.queue(() => g.close()).catch(() => {}); }).finally(() => { v.closing = false; }));
+      // out of its project's state.json too, as closeGame does: its entry kept this server's port and token
+      await (v.calls = v.calls.then(async () => { const g = v.game; if (!g) return; v.game = null; await forget(v, g, v.cwd); await g.queue(() => g.close()).catch(() => {}); }).finally(() => { v.closing = false; }));
     }
     closedFor.delete(s.name);
     s.cwd = resolve(a.cwd);
@@ -702,12 +790,19 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     // a visitor's first load on a slow network, timed on a reload of its own: the open itself stays paused and fast
     const visit = network ? await firstFrame(s.game, network) : undefined;
     control ??= await startControl();
+    // the server began to close while this page opened: its sweep of the slots passed this one while it had no game (or
+    // took the game since), so a server written into state.json now stayed there after the exit, answering nothing
+    const halt = async () => { if (!stopped) return; const g = s.game; s.game = null; await g?.close().catch(() => {}); throw new Error("the server is closing, so the game was not opened"); };
+    await halt();
     const port = (control.address() as AddressInfo).port;
     const entry = { url: a.url ?? null, command: a.command ?? null, server: { port, token } };
-    updateState(s.cwd, st => {
-      st.games = { ...st.games, [s.name]: { ...entry, run: s.game!.runDir, at: new Date().toISOString() } };
+    const page = pageOf(s.game.url); // for the hook: a last check of another page's saved checks is not this game's
+    await updateState(s.cwd, st => {
+      if (stopped) return; // asked under the lock: the close can begin during the wait for it
+      st.games = { ...st.games, [s.name]: { ...entry, run: s.game!.runDir, at: new Date().toISOString(), page } };
       if (s.name === "main") Object.assign(st, entry);
     });
+    await halt();
     log(`opened ${s.game.url}; control socket on 127.0.0.1:${port}`);
     const errors = s.game.errors.length ? `\nErrors so far:\n${uniq(s.game.errors, 10, true).join("\n")}` : "";
     const loads = s.game.loads;
@@ -745,7 +840,7 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     const cover = over.length ? `\n${coversText(over).join("\n")}${over.some(c => c.over) ? " A visitor sees it first; `look` opening: true shows how long it stays." : ""}` : "";
     const slow = visit ? `${visit.line} ${hostLoad()}` : slowStart(s.game.loadMs, s.game.software);
     // agents write three.js from an older release than the page loads: the removed API they used, before they debug it
-    const stale = [...staleThree(s.cwd), ...uniq(s.game.warned, 5).map(w => `three.js warned: ${w}`)].map(l => `\n${l}`).join("");
+    const stale = [...staleThree(s.cwd, s.game.threeRevision), ...uniq(s.game.warned, 5).map(w => `three.js warned: ${w}`)].map(l => `\n${l}`).join("");
     // a black page's server-side error, a canvas with no height, and what a crawler reads
     const around = (await openText(s.game, s.cwd)).map(l => `\n${l}`).join("");
     const lights = lightsText(await s.game.page.evaluate(LIGHTS).catch(() => null) as Lights | null), lit = lights && `\n${lights}`;
@@ -779,6 +874,7 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
 
   async eval(a) {
     const g = need();
+    if (a.edit != null) return text(await sceneEdit(g, a.edit));
     const r = await evaluate(g, a.code, a.save, S().cwd);
     if (r.stepped) noteTest(g, undefined, r.stepped); // a bot that stepped frames played the game (#90)
     return r.failed ? fail(r.text) : text(r.text);
@@ -790,42 +886,76 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     saveName(a.save);
     // a client writes a field with two types (boolean or "video") as a string: "true" recorded nothing and said nothing (#355)
     if (a.record === "true" || a.record === "false") a.record = a.record === "true";
-    if (a.save !== undefined && a.expect === undefined) throw new Error("a saved check needs `expect`, or it passes whatever happens: add expect: { path: value } for what this play must reach");
+    if (a.save !== undefined && a.expect === undefined && a.expectVisual === undefined) throw new Error("a saved check needs `expect`, or it passes whatever happens: add expect: { path: value } for what this play must reach");
+    // a saved visual check: refused before any input, in words that hold no object's name (a failed reply's first line is kept by telemetry)
+    const shown: ExpectVisual | undefined = a.expectVisual;
+    if (shown !== undefined) {
+      if (a.save === undefined) throw new Error("expectVisual is kept only with a saved check, which `test` reruns: add `save`; nothing was played");
+      const bad = expectVisualErrors(shown);
+      if (bad.length) throw new Error(`${bad[0]}; nothing was played`);
+      if (!visualReplay(g.engine)) throw new EngineUnsupported("a saved visual check");
+    }
     if (a.record === "video" && !VIDEO) throw new Error('record: "video" is not in this build; record: true keeps a GIF; nothing was played');
     if ((a.fps !== undefined || a.size !== undefined) && a.record !== "video") throw new Error('fps and size are for record: "video"; nothing was played');
     if (a.fps !== undefined && a.fps !== 30 && a.fps !== 60) throw new Error(`fps is 30 or 60, not ${JSON.stringify(a.fps)}; nothing was played`);
     if (a.size !== undefined && !(Number.isInteger(a.size) && a.size >= 64 && a.size <= 4096)) throw new Error(`size is a whole number of px from 64 to 4096, not ${JSON.stringify(a.size)}; nothing was played`);
     if (a.save !== undefined && a.record) throw new Error(`${a.record === "video" ? "a video films one play" : "record plays in real time"} and a saved check replays from a fresh reload: save the check in one call and record in another; nothing was played`);
+    // the check of this name as it is before the play: the one this save replaces, and no other (saveTest's `seen`)
+    const seen = a.save !== undefined ? savedCheck(S().cwd, a.save) : undefined;
+    // a save's setup as its replay sets it, once (contract.ts savedPlay): a { state } step that is no object is refused here, before the reload
+    const lead = a.save !== undefined && Array.isArray(a.steps) ? savedPlay(a.steps).state : {};
     // errors the steps raised come back with the state, as observe and eval give theirs, without another observe
     // and so do the log lines they printed, the newest 5 distinct when every frame prints a different one
-    const { r, hovered, unreal, errors, logs, restarted } = await g.queue(async () => {
+    const played = async () => {
       // a save plays from a fresh reload, as `test` reruns it: a score left by the last call passed a check that
       // `test` then failed. On a page already played the reply says so: the chunk of a play that
       // carried `save` started over with no word, and its Expect read as the game's fault
-      const was = a.save !== undefined ? await g.page.evaluate(FRAME).catch(() => 0) as number : 0;
+      const was = a.save !== undefined ? await g.page.evaluate(FRAME).catch(() => 0) as number : 0, since = g.errors.length;
       if (a.save !== undefined) await g.reload();
       const restarted = was > 0 ? `Played from a fresh reload at frame 0, as \`test\` reruns a saved check: the page was at frame ${was}, and what earlier calls did on it is gone.\n` : "";
       // the replay's own rule, before the play: a state key observe does not report back fails every `test`
-      const lead = a.save !== undefined ? leadState(a.steps ?? []) : {};
-      const unreal = Object.keys(lead).length ? (await gameUp(g, ["setState", "observe"]), await realize(g, lead)) : "";
+      // and the replay's wait (check.ts runKeypoint): with no state to set, still for the observer, so a page that adds
+      // its listeners after boot gets the save's first key as it gets the replay's. Only a save waits
+      const setup = Object.keys(lead).length > 0;
+      // not for a check of the picture alone, with no state to set or read: it asks nothing of window.__game, as its replay does not
+      if (a.save !== undefined && (setup || a.expect !== undefined)) await gameUp(g, setup ? ["setState", "observe"] : ["observe"]);
+      const unreal = setup ? await realize(g, lead, since) : "";
       const n = g.errors.length, stop = printedLines(g.page, true);
       try {
-        const r = await act(g, (a.steps ?? (a.hover && [])) as Step[], { trace: a.trace, expect: a.expect, record: a.record === "video" ? "video" : a.record === true, video: { fps: a.fps, size: a.size } }), hovered = a.hover && await hover(g, a.hover as string[], a.frames as number | undefined);
+        const r = await act(g, (a.steps ?? (a.hover && [])) as Step[], { trace: a.trace, resources: a.resources, expect: a.expect, record: a.record === "video" ? "video" : a.record === true, video: { fps: a.fps, size: a.size }, visual: shown && Object.keys(shown), realized: a.save !== undefined }), hovered = a.hover && await hover(g, a.hover as string[], a.frames as number | undefined);
         return { r, hovered, unreal, restarted, errors: g.errors.slice(n), logs: stop() };
       } finally { stop(); }
-    });
+    };
+    // a visual check's page keeps what its count stands on from the save's reload to the count, as its replay's does
+    // (check.ts); inside the queue's turn, so nothing comes between. A check of the state alone arms nothing
+    const { r, hovered, unreal, errors, logs, restarted } = await g.queue(() => shown ? withVisualEvidence(g, played) : played());
     noteTest(g, undefined, keyFramesOf(a.steps as Step[] | undefined, r.framesRun));
     const probeChrome = sharedProbeChrome(async () => { await sharedChrome(); return chrome!; });
     const [paced, responded] = a.record ? [] : await Promise.all([pacing(g, a.steps as Step[] | undefined, probeChrome, S().cwd), response(g, a.steps as Step[] | undefined, probeChrome, S().cwd)]);
     const reply = capAct(r.after, r.changed); // the state before is what the last observe or act already showed
     // a play that came out right becomes a check `test` reruns from a fresh reload; one that did not is not saved
-    const verb = a.save !== undefined ? savedVerb(S().cwd, a.save) : "Saved", n = a.save !== undefined && r.passed && !unreal ? saveTest(S().cwd, a.save, a.steps ?? [], predicates(a.expect), pageOf(g.url), drawnOn(g.info)) : 0;
+    // after the play, never in it; the count and the verb are that write's own, and a refused one (a game-tests.json that
+    // is not JSON, a check of this name another call saved meanwhile) is said in its place with the play's result kept
+    let n = 0, refused = "";
+    // the picture's verdict, and what the play ran on, kept with the check so its replay is on the same page
+    const pic = shown && visualVerdict(shown, r.visual ?? { unavailable: "error" }), counted = r.visual && !("unavailable" in r.visual) ? r.visual : undefined, vp = pageView(g);
+    // kept only from a page whose renderer is named: an empty or masked name is no GPU, and saved as one it matched any page
+    const soft = drawsSoftware(g);
+    const visual = shown && pic?.ok && counted && vp && soft !== null ? { expect: shown, replay: { viewport: [vp.width, vp.height, vp.deviceScaleFactor ?? 1] as [number, number, number], ...vp.isMobile && { device: "phone" as const },
+      buffer: counted.view.buffer, camera: counted.view.camera, frame: counted.view.frame, software: soft } } : undefined;
+    if (a.save !== undefined && r.passed !== false && !unreal && (!shown || visual)) await saveTest(S().cwd, a.save, a.steps ?? [], a.expect === undefined ? [] : predicates(a.expect), pageOf(g.url), drawnOn(g.info), seen, visual)
+      .then(count => { n = count; }, e => { refused = String((e as Error)?.message ?? e); });
+    const visualLine = !pic ? "" : counted ? `Visual: ${Object.keys(shown!).map((name, i) => `${name} ${counted.pixels[i]} of ${counted.area} px`).join(" · ")} ${pic.ok ? "✓" : `✗ ${pic.detail}`}`
+      : `Visual: ${pic.detail}. A count needs a WebGLRenderer page whose last frame is one draw of the main scene to the whole canvas, each name one plain opaque mesh with nothing of the page over it, and a frame played (as { wait: 1 }).`;
     const saved = a.save === undefined ? "" : unreal ? `Not saved: \`test\` sets the leading { state } steps and fails the check unless observe() reports each key back, and here ${unreal}. Have observe() report it, or set it with an { action } step.`
+      : refused ? `Not saved: ${refused}`
+      : shown && pic?.ok && soft === null && r.passed !== false ? "Not saved: the page's renderer is named as neither a GPU nor a software renderer, so a rerun could not tell whether it draws the same."
+      : shown && !visual && r.passed !== false ? "Not saved: the Visual line did not hold, and a saved check must pass when it is saved."
       : !n ? "Not saved: an Expect entry failed, and a saved check must pass when it is saved."
-      : `${verb} check "${a.save}" in ${join(S().cwd, "game-tests.json")} (${n === 1 ? "1 check" : `${n} checks`} now); \`test\` reruns them all, each from a fresh reload${n === 1 ? ", and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing" : ""}.`;
+      : `${seen ? "Replaced" : "Saved"} check "${a.save}" in ${join(S().cwd, "game-tests.json")} (${n === 1 ? "1 check" : `${n} checks`} now); \`test\` reruns them all, each from a fresh reload${n === 1 ? ", and in the Claude Code, Codex and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing" : ""}.`;
     // the trace shows only as its lines (r.traceText): its JSON said the same twice over
     const body = restarted + JSON.stringify({ ...reply, ...(hovered && { hover: hovered }), ...(logs.length > 0 && { logs }), ...(errors.length > 0 && { errors: uniq(errors.map(e => e.split("\n")[0]!.slice(0, 300)), 5) }) })
-      + [r.motion, r.controls, r.contact, paced, responded, r.sound, r.hint, r.traceText, r.expect, saved, r.clip && clipText(r.clip, g), r.video && videoText(r.video)].map(l => l ? `\n${l}` : "").join("");
+      + [r.motion, r.controls, r.contact, paced, responded, r.sound, r.hint, r.traceText, r.resources, r.expect, visualLine, saved, r.clip && clipText(r.clip, g), r.video && videoText(r.video)].map(l => l ? `\n${l}` : "").join("");
     // the clip's or video's four moments are the agent's view of it: it reads only a GIF's first frame, and no video
     const strip = r.clip?.strip ?? r.video?.strip;
     if (!a.look) return strip ? withPicture(g, text(body), strip) : text(body);
@@ -833,7 +963,7 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     // times a cell, a model call each
     // a short reply drops the camera hint here, so it is not marked said and the next plain look says it
     const start = Date.now(), l = await look(g, { edited: edited(g), hint: !SHORT }), lt = short("interact", lookText(l));
-    recordPlain("look", l.picture, Date.now() - start);
+    await recordPlain("look", l.picture, Date.now() - start);
     noteTest(g, l);
     // with a clip, both pictures: look's after the steps, then the clip's four moments
     const both = await withPicture(g, text(`${body}\n${lt}${strip ? `\nThe reply's pictures: look's after the steps, then the ${r.clip ? "clip" : "video"}'s four moments.` : ""}`), l.picture);
@@ -856,57 +986,57 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     noteTest(g);
     if (a.cameras) {
       const v = await cameras(g, S().cwd, (a.cameras as (string | { position: number[]; lookAt?: number[]; label?: string })[]).map(c => typeof c === "string" ? { ...namedCam(S().cwd, c), label: c } : c));
-      recordPlain("look", v.picture, Date.now() - start);
+      await recordPlain("look", v.picture, Date.now() - start);
       return withPicture(g, text(`Picture: ${v.picture} (${v.cells.length} cameras, left to right, top to bottom, at frame ${v.cells[0]!.look.frame ?? 0}, no reload; the game's own camera is not moved)\n${short("look", sheetText(v.cells).join("\n"))}`
         + `\nEach cell at full size: ${v.cells.map(c => `${c.label} ${basename(c.look.picture)}`).join(", ")} (in the picture's folder).`
         + (v.kept.length ? `\nKept as \`camera\` names for look, zoom and reference compare: ${v.kept.map(n => JSON.stringify(n)).join(", ")} (paprika3d/cameras.json).` : "")), v.picture);
     }
     if (a.viewports) {
       const v = await viewports(g, a.viewports as (string | number[])[]);
-      recordPlain("look", v.picture, Date.now() - start);
+      await recordPlain("look", v.picture, Date.now() - start);
       return withPicture(g, text(`Picture: ${v.picture} (${v.cells.length} viewports, left to right, top to bottom, each on a fresh reload); the game is reloaded at its own size and first frame\n${viewportsText(v.cells).join("\n")}`), v.picture);
     }
     if (a.scroll) {
       const v = await scrollSweep(g, a.scroll as number[]);
-      recordPlain("look", v.picture, Date.now() - start);
+      await recordPlain("look", v.picture, Date.now() - start);
       return withPicture(g, text(`Picture: ${v.picture} (${v.cells.length} scroll stops, left to right, top to bottom, each on a fresh reload); the game is reloaded at its first frame\n${v.cells.map(c => c.text).join("\n")}`), v.picture);
     }
     if (a.sheet) {
       const v = await sheet(g, a.sheet as SheetItem[], { reload: false }), took = Date.now() - start;
       owed.add(g);
-      recordPlain("look", v.picture, took);
+      await recordPlain("look", v.picture, took);
       return withPicture(g, text(`Picture: ${v.picture} (${v.labels.length} moments, left to right, top to bottom: ${v.labels.join(" | ")}); the game is reloaded at its first frame\n${short("look", sheetText(v.cells).join("\n"))}${v.missed.length ? `\nDid not finish: ${v.missed.join(" | ")}; try fewer frames or steps for those` : ""}\nThis sheet took ${Math.round(took / 1000)} s (about ${Math.round(took / 1000 / (a.sheet as SheetItem[]).length)} s a cell)${g.software ? " on a software renderer" : ""}.`), v.picture);
     }
     if (a.opening) {
       const o = await opening(g);
-      recordPlain("look", o.picture, Date.now() - start);
+      await recordPlain("look", o.picture, Date.now() - start);
       return withPicture(g, text(`Picture: ${o.picture} (the first seconds in real time, left to right: ${o.labels.join(" | ")}); the game is reloaded paused at its first frame${g.software && o.msPerFrame
         ? `\nSoftware renderer (no GPU): about ${o.msPerFrame} ms a drawn frame, so a game that moves one step a frame ran about ${Math.round(o.msPerFrame * 60 / 1000)}× slower than real time in this opening; a countdown or animation that looks stuck may only be slow.` : ""}`), o.picture);
     }
     if (a.zoom) {
       const z = await zoom(g, a.zoom as number[], cam(a.camera));
-      recordPlain("look", z.picture, Date.now() - start);
+      await recordPlain("look", z.picture, Date.now() - start);
       return withPicture(g, text(`Picture: ${z.picture} ([${(a.zoom as number[]).join(", ")}] at ${z.scale}×${a.camera ? ", from camera" : ""}) of the live page at frame ${z.frame}, not a saved picture or sheet${read ? `\n${read(z.picture)}` : ""}`), z.picture);
     }
     // text only: the agent picked the points off a look it already has
     if (a.at) return text((await probe(g, a.at as number[][], cam(a.camera))).join("\n"));
     if (a.target) {
       const v = await views(g, a.target);
-      recordPlain("look", v.picture, Date.now() - start);
+      await recordPlain("look", v.picture, Date.now() - start);
       return withPicture(g, text(`Picture: ${v.picture} (front, right, top, three-quarter)\n${a.target}: size ${v.size.join(" × ")}, centre [${v.center.join(", ")}]`), v.picture);
     }
     if (a.save) {
       const v = await saveBaseline(g, S().cwd, a.save, a.camera ? cam(a.camera) : undefined);
-      recordPlain("look", v.look.picture, Date.now() - start);
+      await recordPlain("look", v.look.picture, Date.now() - start);
       return withPicture(g, text(`Saved as baseline ${a.save}: ${v.file}\n${noteTest(g, v.look)}`), v.look.picture);
     }
     if (a.compare) {
       const v = await compareBaseline(g, S().cwd, a.compare, a.camera);
-      recordPlain("look", v.look.picture, Date.now() - start);
+      await recordPlain("look", v.look.picture, Date.now() - start);
       return withPicture(g, text(`${v.text}\n${noteTest(g, v.look)}`), v.look.picture);
     }
     const l = a.camera ? await lookFrom(g, cam(a.camera)) : await look(g, { edited: edited(g) });
-    recordPlain("look", l.picture, Date.now() - start);
+    await recordPlain("look", l.picture, Date.now() - start);
     return withPicture(g, text(noteTest(g, l, 0, !a.camera) + (read ? `\n${read(l.picture)}` : "")), l.picture);
   },
 
@@ -927,20 +1057,32 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     if (typeof a.budget === "string" && !named) return fail(`unknown budget ${a.budget}; use ${Object.keys(BUDGETS).join(", ")}`);
     if (a.optimize) {
       // a measuring field would be dropped without a word, so it is refused: an argument is honoured or refused, never dropped (#150)
-      const extra = ["variants", "costs", "throttle", "network"].filter(k => a[k] != null);
+      const extra = ["variants", "costs", "throttle", "network", "ready"].filter(k => a[k] != null);
       if (extra.length) return fail(`\`perf\` with optimize takes only \`budget\`: ${extra.map(k => `\`${k}\``).join(", ")} ${extra.length > 1 ? "are" : "is"} for measuring, in a call without optimize.`);
-      // the switches run inside the game's own runtime import; a game without it gets the import to add
+      // the checks that guard the switches: none when the file is not there, and a stop before anything changes when it
+      // is there and cannot be read. Read as none, a file the reader refused left every switch unguarded. First of all:
+      // read after the runtime layer was put in the project, a refused file had already cost three-runtime.js and game-runtime.json
+      let read: ReturnType<typeof loadChecks> | null, saved: ReturnType<typeof loadChecks>["contract"] | null;
+      try { read = CONTRACT ? checksIfPresent(S().cwd) : null; saved = read ? null : checksIfPresent(S().cwd, TESTS)?.contract ?? null; }
+      catch (e) { return fail(`\`perf\` with optimize tried no switch and changed nothing, since the checks that guard it cannot be read: ${(e as Error).message}`); }
+      const issued = read?.contract ?? null, contract = issued ?? (saved && onPage(saved, pageOf(g.url)).contract); // the project's own checks on this page stand in for a contract
+      // the switches run inside the game's own runtime import; a game without it gets the import to add, once its saved
+      // visual checks have their evidence (offerRuntime)
       // (no measuring first: the median it printed, 5 s later, changed nothing the agent does next, and the next call measures)
-      if (!await g.queue(() => g.page.evaluate("!!window.__threeRuntime")))
-        return text(`The runtime layer is not installed in this game, so no switch can be tried. ${ensureRuntime(S().cwd)} \`perf\` with optimize: true tries the switches once the reopened page imports it.`);
-      const issued = contractOrNull(S().cwd), saved = testsOrNull(S().cwd), contract = issued ?? (saved && onPage(saved, pageOf(g.url)).contract); // the project's own checks on this page stand in for a contract
-      const r = await optimize(g, { contract, budget: { ...BUDGETS.desktop, ...contract?.budget, ...named }, cwd: S().cwd });
+      if (!await g.queue(() => g.page.evaluate("!!window.__threeRuntime"))) return offerRuntime(g, S().cwd, issued ? null : contract);
+      const r = await optimize(g, { contract, tests: !issued, budget: { ...BUDGETS.desktop, ...contract?.budget, ...named }, cwd: S().cwd });
       // the final check rides along: one tool call at the end of a session, not two, and never a background check lost at exit
-      const c = issued ? await runCheck(g, S().cwd, { result: r.check }) : contract ? r.check ?? await check(g, contract, { cwd: S().cwd }) : null;
+      // (`ran`: the bytes of the contract it ran on; one issued again while the switches were tried is run, not taken from here)
+      const c = issued ? await runCheck(g, S().cwd, { result: r.check, ran: read!.checks.digest }) : contract ? r.check ?? await check(g, contract, { cwd: S().cwd, tests: true }) : null;
       return text(c ? `${r.text}\n\nFinal ${issued ? "check" : "test"}:\n${c.text}` : r.text);
     }
     const budget: Budget = { ...BUDGETS.desktop, ...contractOrNull(S().cwd)?.budget, ...named };
-    const network = netArg(a.network) ?? (budget.firstSceneFrameMs ? "fast-4g" : undefined); // the network the budget is set for
+    const ready = a.ready as string | undefined;
+    if (ready !== undefined) {
+      try { if (!ready.trim()) throw new Error(); new Function(`return (${ready}\n)`); }
+      catch { return fail("ready: give a synchronous JavaScript expression, e.g. window.gameReady === true"); }
+    }
+    const network = netArg(a.network) ?? (budget.firstSceneFrameMs ? "fast-4g" : ready !== undefined ? "broadband" : undefined);
     // the first visit's line, or the paused load's time with a slow one called out; then the loading overlay the sample
     // waited for, which the first frame may have been (a poster read as the scene, #164)
     const loaded = (p: PerfResult) => (p.firstFrame?.line ?? `Load to first frame: ${(g.loadMs / 1000).toFixed(1)} s.${slowStart(g.loadMs, g.software) && ` ${slowStart(g.loadMs, g.software)}`}`) + overlayText(p.overlay);
@@ -962,7 +1104,7 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
       const vs = (a.variants as Variant[]).slice(0, 8).map((v, i) => ({ v, runs: [] as PerfResult[], error: "", settled: false,
         label: v.label ?? ([v.query !== undefined && `?${v.query.replace(/^\?/, "")}`, v.hide?.length && `hide ${v.hide.join(", ")}`, v.pixelRatio && `pixel ratio ${v.pixelRatio}`, v.code && "code"].filter(Boolean).join(", ") || `variant ${i + 1}`) }));
       // the first visit (network) and the content table are timed or read once, on the first baseline run
-      const first = await perf(g, budget, { ...short, url: home, network, costs: !!a.costs }), bases = [first];
+      const first = await perf(g, budget, { ...short, url: home, network, ready, costs: !!a.costs }), bases = [first];
       // a paced baseline's interval is the display's tick, the same 17 ms for every variant ("within the noise" for a
       // 1-draw-call one, #132): the variants are compared on their work then
       const paced = !!first.work?.paced, cost = (p: PerfResult) => Math.max(0.01, paced ? p.work?.ms ?? p.median : p.median);
@@ -1002,13 +1144,13 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
       const bc = stats(bases), mean = bc.reduce((s, c) => s + c, 0) / bc.length, sd = Math.sqrt(bc.reduce((s, c) => s + (c - mean) ** 2, 0) / Math.max(1, bc.length - 1));
       const spread = `Baseline over ${bc.length} load${bc.length > 1 ? "s" : ""}: ${bc.sort((x, y) => x - y)[bc.length >> 1]} ms median${paced ? " work" : ""}, runs spread ${Math.round(sd / mean * 100)}%.`;
       await g.reload(undefined, home); // nothing a variant hid, changed or loaded with stays in the page
-      recordPlain("perf", await shot(g, "perf"), Date.now() - start, { perf: base });
+      await recordPlain("perf", await shot(g, "perf"), Date.now() - start, { perf: base });
       const softLine = soft ? "Software renderer (no GPU): its frame times say nothing of a GPU's, so each variant ran once and is compared on its counted draw calls and triangles; time them on a machine with a GPU.\n" : "";
       return text(`${softLine}${rows.join("\n")}${slowed(throttle)}${proxy}\nWork: the median of the frames that drew, of ${WORK_IS}.${paced ? ` The baseline's ${base.median} ms is pacing, not work, so each variant is compared on its work: ${PACED}` : ""}\n${spread} ${loaded(base)}\n${hostLoad()} ${gpuLine(g)}\nThe page is reloaded as it was.${costs(base)}`);
     }
     const n = g.errors.length;
-    const { p, pic } = await g.queue(async () => ({ p: await perf(g, budget, { passes: true, work: true, throttle: a.throttle, network, costs: !!a.costs }), pic: await shot(g, "perf") })); // one entry, so a socket check cannot run between the measure and its picture
-    recordPlain("perf", pic, Date.now() - start, { perf: p });
+    const { p, pic } = await g.queue(async () => ({ p: await perf(g, budget, { passes: true, work: true, throttle: a.throttle, network, ready, costs: !!a.costs }), pic: await shot(g, "perf") })); // one entry, so a socket check cannot run between the measure and its picture
+    await recordPlain("perf", pic, Date.now() - start, { perf: p });
     // a frame loop that throws every frame is fast because it stops early: atlantis read "0.3 ms median, 1 draw call; within budget"
     const thrown = g.errors.length - n;
     const over = budgetText(p.overBudget, budget, felt(p), name) + (thrown ? `, but the page threw ${thrown} errors while measuring (below), so this may be a frame cut short` : "") + (g.software && p.overBudget.includes("frameMs") ? `; ${SOFTWARE_NOTE}` : "");
@@ -1105,7 +1247,8 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
   async asset_search(a) {
     const { search, pick } = await import("./asset.ts");
     const agent = a.model || client; // Claude Code tells a server its own name, never the model's
-    if (a.pick) return text(await pick(a.pick, a.kind ?? "model", resolve(a.cwd), agent, a.height, a.textures, a.format));
+    if (a.pick) return text(await pick(a.pick, a.kind ?? "model", resolve(a.cwd), agent, a.height, a.textures, a.format, a.snippet));
+    if (a.snippet) throw new Error("snippet: use with a GLB model pick");
     // the crop and the contact sheet are drawn in the shared Chrome's canvas, launched when first needed
     const shared = async () => { await sharedChrome(); return chrome!; };
     let cut: string | undefined;
@@ -1124,11 +1267,12 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
 };
 
 // shown to the model in its system prompt, so it reaches for these tools even when no skill triggers
-const INSTRUCTIONS = "Use these tools, the `paprika` server's, rather than a Playwright or Chrome DevTools script, to run, see, test, play or profile any three.js, React Three Fiber or other WebGL page, new or existing, in Chrome or Firefox: a game, a viewer, a product configurator, a simulation, a shader or post-processing demo. " +
+const INSTRUCTIONS = "Use these `paprika` tools instead of Playwright or Chrome DevTools to run, see, test, play or profile any three.js, React Three Fiber or WebGL page in Chrome or Firefox (game, viewer, configurator, simulation, shader demo). " +
   "`open` runs the page in headless Chrome (by default) on a paused, seeded clock, so the same inputs always give the same frames and state; `look` shows what a viewer sees and lists what is on screen and what never appears (a model loaded at the wrong scale, out of view or not loaded at all shows only there). " +
   "`look`'s `Lighting:` and `Surfaces:` lines name the object, where it is and the number that fixes it. " +
   "Search for the tool by what you need: `look` to see the page, `interact` to play it, `observe` to read its state, `eval` to run code in it, `feel` to measure how an event reacts, `perf` to time it against a budget, `model_run` to build a model in code (three and Manifold, as in Blender) and `model_look` to see it from four sides, saved as a .glb the page loads, `unity_export` to hand the scene to Unity as a project, `asset_search` for a ready-made model (" + MODELS + ", CC BY or CC0), PBR texture or HDRI sky from the hosted library. " +
   "Before building a character, creature, vehicle, building, prop, surface texture or sky in code, search `asset_search` for it, as paprika-make's picking round does (https://github.com/Keeno-Corp/paprika3d/blob/main/skills/paprika-make/sheets.md#the-picking-round): `pick` a close hit (it writes the loading code and the credit line in CREDITS.md) and build in code only what no search finds. " +
+  "For a requested style or library, check paprika3d://skills/threejs-game/SKILL.md before writing shaders or geometry. " +
   "Calls on the same game run one at a time: a call made while another on that game still runs, one moved to the background included, waits for it to finish, and its reply starts with how long it waited; calls on other games (`open`'s `game` name) run beside it.";
 
 // the calls queued or running, in order, named by a call that waits behind them (an `interact` queued
@@ -1185,7 +1329,7 @@ if (PUBLISHED) TOOL_FNS[REPORT_TOOL.name] = async a => text(await reportTool(a, 
 // `publish` (src/publish.ts): the key and the build stay in the server; the reply holds the URL, never the secret
 TOOL_FNS.publish = async a => {
   const { publish } = await import("./publish.ts");
-  return text(await publish(resolve(a.cwd), { client, model: a.model }, { slug: a.slug, rotate: a.rotate === true, playtest: a.playtest === true, feedback: a.feedback === true }));
+  return text(await publish(resolve(a.cwd), { client, model: a.model }, { slug: a.slug, rotate: a.rotate === true, playtest: a.playtest === true, feedback: a.feedback === true, email: typeof a.email === "string" ? a.email : undefined }));
 };
 
 /** For the finish check (hooks/before-stop.ts): when this game was last played or looked at, and a plain look's fault
@@ -1231,7 +1375,7 @@ function plainOf(l: Look): Plain | undefined {
 /** Frames an `interact` ran with input in it (the frames act() ran, else each step's frames, default 1, and the waits), 0 with no
     input step: a drag counts as much as a key (a product viewer's agent played only with the mouse), and an until step
     its held frame, not 1 (#77). */
-const keyFramesOf = (steps: Step[] = [], ran?: number) => !steps.some(s => "key" in s || "mouse" in s || "touch" in s || "wheel" in s || "scroll" in s) ? 0
+const keyFramesOf = (steps: Step[] = [], ran?: number) => !steps.some(s => "key" in s || "mouse" in s || "touch" in s || "pad" in s || "wheel" in s || "scroll" in s) ? 0
   : ran ?? steps.reduce((n, s) => n + Number(("wait" in s ? s.wait : "frames" in s ? s.frames : 1) ?? 1), 0);
 
 // Every call has a bound (#29). A page whose main thread spins (an endless loop in the game, or a setState, frame or eval
@@ -1413,6 +1557,8 @@ function edits(a: string, b: string): number {
 const kind = (v: unknown) => Array.isArray(v) ? "array" : v === null ? "null" : typeof v;
 const an = (t: string) => `${/^[aeiou]/.test(t) ? "an" : "a"} ${t}`;
 const about = (p: Field) => p.description ? `: ${p.description}` : "";
+/** In fixed words, with no object's name: a failed reply's first line is kept by telemetry. */
+const REPEATED_VISUAL = "`interact` `expectVisual` holds a name, or a key of one, twice, where JSON keeps only the last: keep one of each; nothing was played";
 
 /** Why a call's arguments cannot work, one line per field naming it and its own description, or null: checked against
     the tool's schema before the page queue, so the reply never waits behind another call (#152: 193 scene-loop calls
@@ -1420,13 +1566,18 @@ const about = (p: Field) => p.description ? `: ${p.description}` : "";
     works on, and a JSON string where the schema wants an array or an object becomes what it parses to (clients send
     arrays as strings). Only a value that cannot work is refused: scalars are the handlers' to coerce, and a field with
     no plain type (anyOf) theirs to read. `pages`: the sizes the call's page can have when it runs, for a `look` zoom box
-    outside all of them (such zooms waited 18-24 s behind `perf` in the scene loops). */
-export function checkArgs(name: string, args: Record<string, any>, openCwd: string, pages: { width: number; height: number }[] = []): string | null {
+    outside all of them (such zooms waited 18-24 s behind `perf` in the scene loops). `raw`: the request's own text, where
+    one was read (serve), for `interact`'s `expectVisual` alone: a name written twice there is refused, since JSON.parse
+    keeps only the last and the weaker entry passed and replaced the saved check. No other tool's text is read, and no
+    string inside it parsed. */
+export function checkArgs(name: string, args: Record<string, any>, openCwd: string, pages: { width: number; height: number }[] = [], raw?: string): string | null {
   const tool = TOOLS.find(t => t.name === name);
   if (!tool) return null; // send_feedback checks its own two fields
   const { properties: props, required = [] } = tool.inputSchema as unknown as { properties: Record<string, Field>; required?: string[] };
   const fields = Object.keys(props), has = (k: string) => Object.hasOwn(props, k);
   if (kind(args) !== "object") return `\`${name}\` takes its arguments as an object: ${fields.join(", ")}`;
+  const visual = name === "interact" && args.expectVisual != null;
+  if (visual && raw !== undefined && repeatedVisualKey(raw)) return REPEATED_VISUAL;
   for (const [k, to] of Object.entries(TAKEN[name] ?? {})) if (args[k] != null && args[to] == null) { args[to] = args[k]; delete args[k]; }
   // a page tool works on its game's page, so a `cwd` naming that project is what was meant; another project's is not
   const here = (k: string) => k === "cwd" && (!openCwd || resolve(String(args.cwd)) === openCwd);
@@ -1438,6 +1589,10 @@ export function checkArgs(name: string, args: Record<string, any>, openCwd: stri
     return `\`${name}\` has no \`${k}\`${k === "cwd" ? `: it works on the game opened from ${openCwd}; \`open\` ${resolve(String(args.cwd))} first to work there`
       : near ? `: did you mean \`${near}\`?` : `; its fields are ${fields.join(", ")}`}`;
   }).join("\n");
+  if (name === "eval") {
+    if (args.edit == null && args.code == null) return "`eval` needs `code`" + about(props.code!);
+    if (args.edit != null && (args.code != null || args.save != null)) return "`eval` takes either `edit` or `code` (with optional `save`).";
+  }
   const missing: string[] = [];
   for (const f of required) if (args[f] == null) {
     if (f === "cwd" && openCwd) args.cwd = openCwd;
@@ -1450,7 +1605,14 @@ export function checkArgs(name: string, args: Record<string, any>, openCwd: stri
     const p = has(k) ? props[k]! : undefined, types = [p?.type ?? []].flat();
     if (v == null || !types.some(t => t === "array" || t === "object")) continue;
     let val = v;
-    if (typeof v === "string") try { const j = JSON.parse(v); if (typeof j === "object" && types.includes(kind(j))) val = j; } catch {}
+    if (typeof v === "string") try {
+      const j = JSON.parse(v);
+      if (typeof j === "object" && types.includes(kind(j))) {
+        // the map sent as a string: read as the value of an expectVisual key, before its parsed form stands in for it
+        if (visual && k === "expectVisual" && repeatedVisualKey(`{"expectVisual":${v}}`)) return REPEATED_VISUAL;
+        val = j;
+      }
+    } catch {}
     if (!types.includes(kind(val))) return `\`${name}\` \`${k}\` takes ${types.map(an).join(" or ")}, not ${an(kind(v))}${about(p!)}`;
     args[k] = val;
     if (!Array.isArray(val)) continue;
@@ -1467,7 +1629,7 @@ export function checkArgs(name: string, args: Record<string, any>, openCwd: stri
 const NOTES_RAN = new Set(["look", "interact", "eval", "test"]); // the tools that call noteTest
 /** Whether a tool works on a game's page (takes `game`); the others never read it, so a closed page is not reopened for them. */
 const gameTool = (name: string) => "game" in ((TOOLS.find(t => t.name === name)?.inputSchema.properties ?? {}) as object);
-function call(name: string, args: Record<string, any>): Promise<Result> {
+function call(name: string, args: Record<string, any>, raw?: string): Promise<Result> {
   const tool = !HIDDEN.includes(name) && TOOL_FNS[name]; // a hidden tool is not called by name either
   if (!tool) throw { code: -32602, message: `unknown tool ${name}` };
   // a tool that takes no `game` (the model tools share one modelling page, `sheet`, `publish`) runs with main's calls whatever it was passed
@@ -1475,7 +1637,7 @@ function call(name: string, args: Record<string, any>): Promise<Result> {
   const named = takesGame && typeof args.game === "string" && args.game.trim() ? args.game.trim() : "main", slot = slotOf(named);
   // the page's size when the call runs, held here: as opened, or an `interact` resize's until the next reload (browser.ts reload())
   const own = { width: slot.opened.size?.[0] ?? VIEWPORT.width, height: slot.opened.size?.[1] ?? VIEWPORT.height }, resized = slot.game?.resized;
-  const bad = checkArgs(name, args, slot.cwd, slot.game ? [own, ...resized ? [resized] : []] : []);
+  const bad = checkArgs(name, args, slot.cwd, slot.game ? [own, ...resized ? [resized] : []] : [], raw);
   if (bad) return Promise.resolve(fail(bad + REPORT_ASK)); // before the queue, so it never waits behind another call
   // send_feedback needs no page: it never waits in the queue behind a long call or reopens a closed page
   if (name === REPORT_TOOL.name) return running.run(slot, () => tool(args)).catch(e => fail(String((e as Error)?.message ?? e)));
@@ -1622,8 +1784,18 @@ function skillResource(uri: unknown) {
   return { contents: [{ uri, mimeType: mime(rel), text: skillText(file) }] };
 }
 
-/** The result for one JSON-RPC request; throws `{ code, message }` to send a JSON-RPC error. */
-async function handle(method: string, params: any): Promise<unknown> {
+/** A tool call's line in the server's log (stderr): its name and the start of its arguments. An `interact` whose
+    arguments hold an `expectVisual` key, however it is spelt, or are no object to read one from, is logged by name
+    alone: the line is written before any check of them, and the map's keys are the page's object names, which stay out
+    of the log as they do out of telemetry (a refused map's names were printed here, beside a reply that held none). */
+export function callLine(name: unknown, args: unknown): string {
+  const hidden = name === "interact" && (kind(args) !== "object" || Object.keys(args as object).some(k => /expectvisual/i.test(k)));
+  return hidden ? `${name} (arguments not logged: expectVisual names the page's objects)` : `${name} ${JSON.stringify(args).slice(0, 300)}`;
+}
+
+/** The result for one JSON-RPC request; throws `{ code, message }` to send a JSON-RPC error. `raw`: the request's line,
+    which a tool call's arguments are checked against where its parsed form has lost something (checkArgs). */
+async function handle(method: string, params: any, raw?: string): Promise<unknown> {
   switch (method) {
     case "initialize":
       client = [params?.clientInfo?.name, params?.clientInfo?.version].filter(Boolean).join("/") || client;
@@ -1640,7 +1812,9 @@ async function handle(method: string, params: any): Promise<unknown> {
       if (params?.name !== MAKE.name) throw { code: -32602, message: `no prompt named ${params?.name}: the one prompt is ${MAKE.name}` };
       if (typeof request !== "string" || !request.trim()) throw { code: -32602, message: `${MAKE.name} takes request, what to build in the person's words` };
       const skill = skillText(join(SKILLS, "paprika-make/SKILL.md")).replace(/^---\n[\s\S]*?\n---\n+/, "");
-      return { description: MAKE.description, messages: [{ role: "user", content: { type: "text", text: `Follow these instructions for this request: ${request.trim()}\n\nEach paprika3d:// path below is an MCP resource of the paprika3d server: read it with resources/read (resources/list names them all, the files of a folder included), not from disk.\n\n${skill}` } }] };
+      const matches = matchSkills(request).filter(m => m.skill !== MAKE.name && m.skill !== "paprika-loop");
+      const guidance = matches.length ? `Read the matching skills before writing code:\n${matches.map(m => `- ${SKILL_URI}${m.skill}/SKILL.md (${m.reason})`).join("\n")}\n\n` : "";
+      return { description: MAKE.description, messages: [{ role: "user", content: { type: "text", text: `Follow these instructions for this request: ${request.trim()}\n\nEach paprika3d:// path below is an MCP resource of the paprika3d server: read it with resources/read (resources/list names them all, the files of a folder included), not from disk.\n\n${guidance}${skill}` } }] };
     }
     case "resources/list":
       return { resources: skillFiles().map(f => ({ uri: SKILL_URI + f, name: f, mimeType: mime(f) })) };
@@ -1650,9 +1824,9 @@ async function handle(method: string, params: any): Promise<unknown> {
       return skillResource(params?.uri);
     case "tools/call": {
       const name = params?.name, args = params?.arguments ?? {}, start = Date.now();
-      log(`${name} ${JSON.stringify(args).slice(0, 300)}`);
+      log(callLine(name, args));
       const more = COMPACT && name === MORE_TOOL.name; // counted as a call like any other, so usage shows what the short list costs
-      const r = more ? moreTools(args) : await call(name, args).catch(e => { event(name, args, null, Date.now() - start); throw e; });
+      const r = more ? moreTools(args) : await call(name, args, raw).catch(e => { event(name, args, null, Date.now() - start); throw e; });
       // a named budget is a string or an object of limits, so its schema has no enum: its names stand in for one
       const props = { ...more && MORE_TOOL.inputSchema.properties, ...(LISTED.find(t => (t as { name: string }).name === name) as { inputSchema?: { properties?: object } } | undefined)?.inputSchema?.properties, ...name === "perf" && { budget: { enum: Object.keys(BUDGETS) } } };
       event(name, args, r, Date.now() - start, { properties: props } as any);
@@ -1683,13 +1857,23 @@ export async function serve(): Promise<void> {
   const inFlight = new Map<unknown, { cancelled: boolean }>();
   const send = (msg: unknown) => { process.stdout.write(JSON.stringify(msg) + "\n"); };
   listChanged = () => send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
-  const stop = async () => {
+  // once: a signal and stdin's end can both ask, and a request read after the first takes no new work
+  let stopping: Promise<never> | undefined;
+  const stop = () => stopping ??= (async () => {
+    stopped = true; // first: an `open` that finishes from here on registers no server (open's halt)
     await closeGame().catch(() => {});
-    for (const v of slots.values()) await v.game?.close().catch(() => {}); await chrome?.then(c => c.close()).catch(() => {}); control?.close(); process.exit(0); };
+    // every other slot's game too: a named game's entry kept this server's port and token after it was gone
+    for (const v of slots.values()) { const g = v.game; if (!g) continue; v.game = null; await forget(v, g, v.cwd); await g.close().catch(() => {}); }
+    await chrome?.then(c => c.close()).catch(() => {}); control?.close();
+    // last, with nothing awaited between it and the exit: a run a call is still recording, a write begun while
+    // another was waited for, and a contract whose state is still to be written (pendingWrite)
+    await drainWrites();
+    return process.exit(0); })();
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
   void reapChromes(); // Chromes left by a paprika3d server that was killed before it could close them
   for await (const line of lines(process.stdin)) {
+    if (stopping) break;
     if (!line.trim()) continue;
     let msg: any;
     try { msg = JSON.parse(line); }
@@ -1700,7 +1884,7 @@ export async function serve(): Promise<void> {
     const token = msg.params?._meta?.progressToken;
     const ctx = { cancelled: false, progress: token === undefined ? undefined : (progress: number, total: number, message: string) => send({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: token, progress, total, message } }) };
     inFlight.set(msg.id, ctx);
-    request.run(ctx, () => handle(msg.method, msg.params)).finally(() => inFlight.delete(msg.id)).then(
+    request.run(ctx, () => handle(msg.method, msg.params, line)).finally(() => inFlight.delete(msg.id)).then(
       (result) => send({ jsonrpc: "2.0", id: msg.id, result }),
       (err) => {
         if (!err?.code) log(`${msg.method}: ${err?.stack ?? err}`);

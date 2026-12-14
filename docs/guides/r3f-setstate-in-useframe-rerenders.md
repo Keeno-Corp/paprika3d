@@ -1,8 +1,8 @@
 ---
-title: React Three Fiber setState in useFrame: count the re-renders in a three.js scene, then switch to refs
+title: "React Three Fiber (three.js): setState in useFrame re-renders every frame"
 phrase: setstate in useframe
 description: Why a React Three Fiber scene that calls setState in useFrame renders React every frame and leaks a geometry each time it makes one in the component body, how a coding agent counts both with the paprika3d plugin's interact trace and observe's renderer counts instead of guessing from frame times, and the fix with refs, useMemo and a HUD written straight to the DOM.
-meta: React Three Fiber setState in useFrame re-renders every frame: count the renders and leaked geometries in your three.js scene, then move the value to a ref.
+meta: "setState in useFrame makes React Three Fiber (three.js) re-render every frame. Count re-renders and leaked geometries, then move values to a ref."
 intent: r3f-rerenders-usestate-in-useframe
 queries:
   - "Low frame rate in React based Three.js application"
@@ -15,7 +15,7 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# React Three Fiber setState in useFrame: count the re-renders in a three.js scene, then switch to refs
+# React Three Fiber: setState in useFrame re-renders every frame
 
 ## What a setState in useFrame costs
 

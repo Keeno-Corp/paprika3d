@@ -257,7 +257,7 @@ Nothing can be compared, measured or reverted if two runs differ.
 diff picture. The rest (paper tooth, shadow warmth, the sharp band, density, print detail) is judged by eye on `look`
 and `zoom` pictures against the gallery and the target.
 
-As guidance for the eye, the day frames of the gallery's five environments (`assets/gallery/`, 1600 px PNG captures)
+As guidance for the eye, the day frames of the gallery's five environments (JPEGs in `assets/gallery/`)
 span saturation from 0.12 (snow and fog ~0.15-0.20, colourful worlds 0.55-0.75) and bright tones (95th percentile)
 from 0.55 (a dark forest ~0.60). Being off from all of them means "further off than any shipped biome", never "not
 autumn". Lilac-blue shadows on snow or teal ones under water are right for those worlds; a bright surround (snow, a

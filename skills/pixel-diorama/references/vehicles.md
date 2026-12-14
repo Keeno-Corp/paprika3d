@@ -176,7 +176,7 @@ The transfer wraps that climb: the first `STEP_SHARE` (0.26) of the window is on
 stride from the stand spot to the door, the rest is the climb, and on the way out
 the stride away comes last. The body only reaches cushion height once the hips are
 over the sill, so nobody sinks, floats or slides through the bodywork. `DOOR_STAND_X`
-1.34, `DOOR_STAND_DZ` -0.06, durations 1.05 to 1.20 s each way. Never derive the
+is 2.0, `DOOR_NEAR_X` is 1.34, and `DOOR_STAND_DZ` is -0.06. Allow 1.05 to 1.20 s each way. Never derive the
 duration from the next beat's start: under about 0.9 s the whole move reads as a
 slide or a blur. Move the following beat later instead.
 

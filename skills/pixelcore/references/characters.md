@@ -1,5 +1,7 @@
 # Figures: bodies as jointed shapes, rigs, gaits, cloth, views
 
+> **Packaging note:** The upstream command examples in this reference are historical. This package does not ship the upstream browser capture, round, look, rigid, record, refkit, harness or server scripts, or upstream `source/`, `generated/`, upscaled and loop gallery assets. Use the paprika3d tools and two engine stills listed in [SKILL.md](../SKILL.md#0-in-paprika3d).
+
 **Read this when:** the frame holds anything with a body (a person, an animal, a walking machine, a swarm, a figure
 on a far plane); a figure reads as a capsule with stick limbs, as a sprite from another game, or too small; you need
 a gait, a pose bank, cloth or a chain, a view other than the side, or a model sheet.
@@ -1663,7 +1665,7 @@ under 40. `round.mjs` prints each view's share of its cell's height: one box per
 grid of the page's `inspect()` `{ views, cells }` (else read from the boxes).
 
 **Check each view**: `figureCheck(R.fig, { role: 'closeup' })` after each cell's `build()` (sizes, head share, flat
-parts, the view rows above), and look at a 3–4× crop of the row beside `gallery/source/creature-closeup` at the same scale.
+parts, the view rows above), and look at a 3–4× crop of the row beside your chosen character reference at the same scale.
 
 **Actor boxes** let scripts crop the moving actor instead of guessing where it is. In `render`, after drawing:
 `actorBoxFrom('hero', fig, x, y, r.time)` (it keeps a copy of the figure's cells, so the lit check reads the silhouette

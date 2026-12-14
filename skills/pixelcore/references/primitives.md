@@ -1,5 +1,7 @@
 # Primitives: what every frame is made of
 
+> **Packaging note:** The upstream command examples in this reference are historical. This package does not ship the upstream browser capture, round, look, rigid, record, refkit, harness or server scripts, or upstream `source/`, `generated/`, upscaled and loop gallery assets. Use the paprika3d tools and two engine stills listed in [SKILL.md](../SKILL.md#0-in-paprika3d).
+
 **Read this when:** you are about to build anything, before the first line of scene code; the thing you need has no
 helper named after it; a frame reads flat, stamped, as the wrong material or as stickers on a backdrop; you want to
 write a painter or a kit of your own.

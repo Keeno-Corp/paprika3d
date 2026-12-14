@@ -1,5 +1,7 @@
 # Life: scenes that move, react and carry light
 
+> **Packaging note:** The upstream command examples in this reference are historical. This package does not ship the upstream browser capture, round, look, rigid, record, refkit, harness or server scripts, or upstream `source/`, `generated/`, upscaled and loop gallery assets. Use the paprika3d tools and two engine stills listed in [SKILL.md](../SKILL.md#0-in-paprika3d).
+
 **Read this when:** a kit already assembled fits the thing as it is (sway, hang, glow, flee, weather, a pour, a liquid
 line, a mover on a far plane). For any other shape use the operators in `references/motion.md`; these kits are those
 operators assembled: `assets/engine/live/` and `assets/engine/fxkit/`. Mechanism only: neutral greys until you pass

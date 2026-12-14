@@ -325,7 +325,7 @@ top: subject kart 0.04%; on screen: sand, track, cactus ×14, gate ×9, start ga
 chase: subject kart 1.6%; on screen: sand, track, start gate ×3, cactus ×5, kart ×6, gate ×2; pixels: brightness 64%, colour saturation 32%, 0% near black, 0% blown out
 ```
 
-(Lines naming the picture files and one line of lighting advice are left out of that reply.) The top view is how a missing gate or a track that does not close shows up at a glance. What paprika3d does not do: it does not tell you whether the kart is fun to drive. Whether 3.94 of slide is too little, or the sand too harsh, is your call; the agent changes `grip` or `SAND` when you say so and measures again. It has no gamepad or steering wheel, and it cannot hear an engine sound.
+(Lines naming the picture files and one line of lighting advice are left out of that reply.) The top view is how a missing gate or a track that does not close shows up at a glance. What paprika3d does not do: it does not tell you whether the kart is fun to drive. Whether 3.94 of slide is too little, or the sand too harsh, is your call; the agent changes `grip` or `SAND` when you say so and measures again. `interact` can replay emulated gamepad inputs, but it cannot test the feel of a physical steering wheel or listen to the engine.
 
 ## Where to go next
 

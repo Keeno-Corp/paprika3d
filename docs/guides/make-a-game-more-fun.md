@@ -273,7 +273,7 @@ interact {"steps":[{"state":{"round":8}}],"expect":{"upTime":[0.45,2]},"save":"l
 
 {"changed":{"round":8,"upTime":0.49}}
 Expect: upTime 0.49 ✓
-Saved check "last-round-winnable" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "last-round-winnable" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 ```
 
 If a later edit speeds up the curve past what a 0.45-second player can do, that check fails and says so.

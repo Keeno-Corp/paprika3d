@@ -1,8 +1,8 @@
 ---
-title: How to make a physics game in three.js: a slingshot and a tower to knock down
+title: How to make a physics game in three.js: Rapier and a slingshot
 phrase: how to make a physics game
 description: How to make a physics game like a slingshot game, for a first-time game maker: when a game needs a physics engine, which engines work with three.js, how to add Rapier to one HTML file, and a small game where you drag back a ball and knock down a tower of crates; what to check when objects fall through the floor or fly apart, and how an AI agent with paprika3d replays the same shot and pictures the tower before and after.
-meta: How to make a physics game in three.js: add the Rapier physics engine and build a slingshot that knocks down a tower of crates.
+meta: Make a physics game in three.js with Rapier: drag back a ball, knock down a tower of crates, and fix objects that fall through the floor.
 intent: make-a-physics-game
 queries:
   - "how to make a physics game"
@@ -15,7 +15,7 @@ date: 2026-10-30
 review: weekly
 reviewed: 2026-11-09
 ---
-# How to make a physics game in three.js: a slingshot and a tower to knock down
+# How to make a physics game in three.js: Rapier and a slingshot
 
 A physics game is one where things move the way real objects do: they fall, stack, roll, slide and knock each other over, and the fun comes from that. A slingshot that topples a tower of crates is the classic example. You do not write the falling and toppling yourself. A **physics engine**, a library that works out how solid objects move and collide, does it, and your game tells it what exists and draws what it says.
 

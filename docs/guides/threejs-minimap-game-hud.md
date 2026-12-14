@@ -1,8 +1,8 @@
 ---
-title: three.js minimap and game HUD, a second camera in a corner and a health bar that updates
+title: three.js minimap and game HUD: second camera and health bar
 phrase: three.js minimap
 description: How to put a minimap from a second, top-down camera in a corner of a three.js game, and a health bar and score in HTML over the canvas that follow the game's state, with the paprika3d plugin's look and feel showing the HUD on a desktop and a phone, a HUD that does not update when health changes, and a minimap that covers the health bar on a narrow screen.
-meta: three.js minimap from a second camera, and an HTML health bar and score that update: checked with look and feel on desktop and phone.
+meta: Add a three.js minimap from a top-down second camera, plus an HTML health bar and score that update with game state. Code, the layers trick, phone layout fix.
 intent: minimap-and-game-hud
 queries:
   - "Position a Plane mesh on the upper right corner of the camera view always like a minimap HUD"
@@ -13,7 +13,7 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# three.js minimap and game HUD, a second camera in a corner and a health bar that updates
+# three.js minimap and game HUD: second camera and health bar
 
 ## Two layers over the game
 

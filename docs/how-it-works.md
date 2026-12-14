@@ -7,6 +7,13 @@ meta: How paprika3d takes a three.js game from references, sheets and a design d
 
 In Claude Code, `/paprika3d:paprika-make <request>` takes a three.js game or 3D page through four stages: references, a look and character sheets, a design doc, then the build. `/paprika3d:paprika-loop <request> for <time>` adds the fifth: rounds that keep improving it while you are away. Each stage writes a plain file in your project, so you can read it, change it and change course. The home page walks through them with [Kaeru Flip](https://kaeru.paprika3d.app)'s brief and pictures. The stages are shipped in the plugin; the [tools](/tools) under them are the same ones any MCP client gets.
 
+Add it to Claude Code with the first line; Cursor, Codex, opencode, VS Code or any other MCP client runs the second line as a stdio server, Codex as `codex mcp add paprika -- npx -y paprika3d serve` (every client step by step on the [install page](/install?ref=hiw)):
+
+```bash
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+npx -y paprika3d serve
+```
+
 | Stage | What runs | What it writes | What you are asked |
 |---|---|---|---|
 | 1. References | A reference subagent when you bring no pictures; on a yes, a study subagent and a web assets subagent | `refs/01.jpg`, `refs/02.jpg`, ...; `refs/study/` (study notes, never published) | The first batch of questions, then which of the numbered picks to keep |
@@ -80,16 +87,18 @@ A one-line request with no pictures takes about four questions in all: the first
 
 ## What needs a key
 
-Everything above runs without a key except the picture sheets and generated 3D models, which use your own provider key and are billed to it:
+Paid generation uses your own provider key:
 
 | Job | Providers |
 |---|---|
-| Look boards and turnarounds | fal, OpenAI, Gemini |
-| 3D models from a picture | fal, Meshy, Tripo |
+| Look boards, turnarounds, concept art and textures | Scenario, fal, OpenAI (GPT Image 2), Gemini (Nano Banana 3) |
+| 3D models from a picture | Scenario, fal, Meshy, Tripo |
 
-Connect one with `/plugin configure paprika3d` (`image_key` and `image_provider`) or the provider's usual variable: `FAL_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `MESHY_API_KEY` or `TRIPO_API_KEY`. `sheet` with `check: true` names the keys it finds, recommends one and shows each provider's listed price. A yes to picture sheets is remembered across projects (`sheet` `remember: "yes"`; `"ask"` forgets it). A 3D job starts during the build, never in the brief, and its model is checked with `model_audit` and `model_look` before the page uses it.
+Connect one with `/plugin configure paprika3d` (`image_key` and `image_provider`; Scenario takes `API_KEY:API_SECRET`) or the provider's environment variables: `SCENARIO_API_KEY` and `SCENARIO_API_SECRET`, `FAL_KEY` (or `FAL_API_KEY`), `OPENAI_API_KEY`, `GEMINI_API_KEY`, `MESHY_API_KEY` or `TRIPO_API_KEY`. `sheet { check: true }` lists configured providers and cost guidance without showing keys. A yes to picture sheets is remembered across projects (`sheet` `remember: "yes"`; `"ask"` forgets it). Reuse an approved concept image for style across generations. A 3D job starts during the build, and its model is checked with `model_audit` and `model_look` before the page uses it.
 
 The web search uses your agent's own search tools. `publish` (preview, invite-only) runs when you ask for a public link, never by itself.
+
+Agent usage is separate from asset API billing. Run a loop on a Google AI Ultra sign-in with `--agent agy` after signing in to [Antigravity](https://antigravity.google/docs/install/), or on a ChatGPT sign-in with `--agent codex` after [`codex login`](https://developers.openai.com/codex/auth). For plan-backed images, use the agent's native image tool if available, then bring the approved file into the project. For agent API billing, add `--billing api`: use `ANTHROPIC_API_KEY`, `CODEX_API_KEY` (or `OPENAI_API_KEY`), or `GEMINI_API_KEY` with Antigravity's `modelProvider: "gemini"` setting. `sheet` always uses the asset provider's API key, not the agent sign-in.
 
 ## In other MCP clients
 

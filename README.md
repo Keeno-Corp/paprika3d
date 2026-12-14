@@ -44,6 +44,12 @@ Needs Google Chrome and Node 20.11 or later; the Claude Code plugin needs Claude
 | **T3 Code** | The line for the agent you pick in T3 Code (the Claude Code plugin, or Codex's or opencode's line), or `paprika` under `mcpServers` in Settings → Tools for every agent ([below](#how-do-i-use-paprika3d-in-t3-code)) |
 | **Skill only** (any agent) | `npx skills add Keeno-Corp/paprika3d` (one skill: `--skill threejs-screenshot`) |
 
+**Use Google AI Ultra.** [Sign in to Antigravity CLI](https://antigravity.google/docs/install/) as the subscription holder and run Paprika there, or start a loop with `npx -y paprika3d loop --agent agy --minutes 60 --prompt "Build a three.js scene"`. The loop runs on [Antigravity's headless sign-in](https://antigravity.google/docs/cli/headless/) and plan limits. [Gemini CLI's consumer Google sign-in was retired](https://developers.google.com/gemini-code-assist/docs/deprecations/code-assist-individuals). For images on the plan, create or edit them with Antigravity's native image tool and bring the approved files into your project. Direct `sheet` generation with `provider: "gemini"` is different: it uses `GEMINI_API_KEY` and [Gemini API project billing](https://ai.google.dev/gemini-api/docs/billing), not your Antigravity login.
+
+**Use ChatGPT Plus or Pro.** Run [`codex login`](https://developers.openai.com/codex/auth), choose ChatGPT sign-in, and use `npx -y paprika3d loop --agent codex --minutes 60 --prompt "Build a three.js scene"`. For images, use [Codex's native `$imagegen`](https://learn.chatgpt.com/docs/image-generation) when available; it counts against your Codex allowance. Direct `sheet` generation with `provider: "openai"` uses `OPENAI_API_KEY` and OpenAI API billing, separately from that allowance. [Eligible Pro and Business subscribers can claim API credits](https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions) for a linked API organization; a key is still required.
+
+**Use API billing for agent sessions.** Add `--billing api` to a loop. Set `ANTHROPIC_API_KEY` for Claude Code or `CODEX_API_KEY` (or `OPENAI_API_KEY`) for Codex. With Antigravity, set `GEMINI_API_KEY` and set `modelProvider` to `gemini` in its user settings. The loop reports the detected key name, never its value; other native sign-in and billing settings remain with the agent CLI.
+
 Then, in Claude Code, type `/paprika3d:paprika-make <request>` to make a game or 3D page from one request. In any agent, ask it to **use paprika3d to playtest** a page you already have.
 
 Try the [Three.js MCP server walkthrough](https://paprika3d.com/docs/guides/threejs-mcp-server?ref=readme) to open a page, diagnose a missing coin and verify the fix.
@@ -153,7 +159,7 @@ Yes. `npx -y paprika3d serve` is a three.js MCP server for Claude Code, Codex, C
 
 | When your agent needs to | Call |
 |---|---|
-| Load the page, or reload it after an edit | `open` |
+| Load the page and find known API migration issues for its three.js release | `open` |
 | See what is on screen, what never appears and why, and which files failed to load | `look`, `observe` |
 | Press keys, click, touch or scroll on exact frames and read the state after | `interact` |
 | Keep a play as a check and rerun every check after each edit | `test` |
@@ -167,16 +173,22 @@ Yes. `npx -y paprika3d serve` is a three.js MCP server for Claude Code, Codex, C
 
 Every tool, with its arguments and when to reach for it: [what the plugin adds](https://paprika3d.com/docs/plugin?ref=readme).
 
+For a React Three Fiber project, an `asset_search` GLB pick with `snippet: "r3f"` returns a JSX loader component.
+
+In Chrome, `perf` can time when a game is ready for input separately from when it first draws. Pass its readiness expression as `ready`.
+
+`eval`'s `edit` mode lets your agent try camera, light and material tweaks, list what changed, and undo the last tweak without editing source files.
+
 ## Three.js agent skills for Claude Code, Codex and Cursor
 
 ### Which three.js skills does paprika3d add?
 
-Each skill is a `SKILL.md` your agent loads when the task matches. The `threejs-` skills, the fourteen art-style skills, the six procedural 3D asset-building skills and the UI/canvas skills work in any agent that reads skills; the `paprika-` ones are written for Claude Code (and Codex via `$paprika-make` and `$paprika-loop`).
+Each skill is a `SKILL.md` your agent can load when the task matches. In Claude Code, asking for a timed, unattended build can load `paprika-loop` without a slash command; it asks before starting paid builder and judge sessions. The `threejs-` skills, the fourteen art-style skills, the six procedural 3D asset-building skills and the UI/canvas skills work in any agent that reads skills; the `paprika-` ones are written for Claude Code (and Codex via `$paprika-make` and `$paprika-loop`).
 
 | Skill | Use it to |
 |---|---|
 | `threejs-game` | Build any three.js, React Three Fiber or WebGL page and run, see, play, measure and speed it up as you go |
-| `threejs-screenshot` | Screenshot a 3D scene or canvas headless, with what is on screen and what never appears |
+| `threejs-screenshot` | Ask Claude Code to capture a screenshot or frame of a 3D scene or canvas; the plugin routes the request to this skill to show what's on screen and what never appears |
 | `threejs-play` | Playtest a game's controls: keys, mouse, touch and scroll on exact frames, the state read back |
 | `threejs-test` | Keep a play as a check and rerun every check after each edit |
 | `threejs-perf` | Find why a scene stutters: frame time, draw calls, triangles against a budget |
@@ -198,7 +210,7 @@ Each skill is a `SKILL.md` your agent loads when the task matches. The `threejs-
 | `voxel-art` | MagicaVoxel-style 3D voxel art and mesh voxelizer for three.js with contact-culled geometry, baked 26-neighbor warm ambient occlusion, palette snapping and `.glb` export ([pinion05/voxelize-3d-model](https://github.com/pinion05/voxelize-3d-model), MIT) |
 | `moebius-sable` | Moebius / *Sable* graphic-novel 3D look: hand-inked depth+normal Sobel outlines, flat sun-bleached desert cel bands, shadow-only hatching and horizon haze (MIT) |
 | `claymation` | Stop-motion plasticine / clay look for three.js: procedural thumbprint normal maps, soft subsurface wrap lighting, stepped 12 fps sculpt-jitter and miniature tilt-shift (MIT) |
-| `ez-tree` | Procedural multi-species 3D trees and foliage in three.js (oak, pine, aspen, willow, bush) with procedural bark/leaf textures, wind sway, LODs and `.glb` export ([dgreenheck/ez-tree](https://github.com/dgreenheck/ez-tree), MIT) |
+| `ez-tree` | Procedural 3D trees and foliage in three.js. [EZ-Tree](https://github.com/dgreenheck/ez-tree) (MIT) supplies five presets and `.glb` export; [ProcThreeTree](https://github.com/SamG-Coder/ProcThreeTree) by SamG-Coder and contributors (MIT) adds a wider species catalog, TreeGen Studio recipes and depth impostors. |
 | `procedural-buildings` | Modular procedural multi-story 3D buildings in three.js with instanced facades, windows, balconies, awnings, AC units, storefronts, rooftop props and `.glb` export ([achrefelouafi/BuildingGeneratorThreeJS](https://github.com/achrefelouafi/BuildingGeneratorThreeJS), MIT) |
 | `procedural-worlds` | Procedural 3D dungeon generator (Delaunay/MST room graphs + semantics + themes) and 2D/3D Wave Function Collapse village/tile world solver ([majidmanzarpour/threejs-procedural-dungeon](https://github.com/majidmanzarpour/threejs-procedural-dungeon), [Fennec-hub/three-wfc](https://github.com/Fennec-hub/three-wfc), [LingDong-/ndwfc](https://github.com/LingDong-/ndwfc), MIT) |
 | `procedural-ik` | Zero-rig procedural articulated 3D creatures in three.js: analytic 2-bone/3-bone IK legs, wave/tripod gait controller, terrain raycast stepping and spring body suspension ([majidmanzarpour/threejs-procedural-spider](https://github.com/majidmanzarpour/threejs-procedural-spider), MIT) |
@@ -244,7 +256,7 @@ Yes. Skills load side by side, each when its description matches the task, so a 
 | **4. Build** | Where each key model comes from: the library, a free CC0 or CC BY model from the web, a model generated with your own fal, Meshy or Tripo key, or code. Then the whole page in one pass, opened, played, measured and fixed against the brief, with a critic listing what still looks wrong | `asset_search` (preview), `model_run` and `model_look` (preview), `model_audit`, `geo.js`, `fx.js`, and [the tools below](#how-the-game-gets-good) |
 | **5. Loops** | `/paprika3d:paprika-loop <request> for <time>` keeps improving it unattended until the time is up: fresh `claude -p` sessions, a builder then a read-only judge each round, a commit per round. Change `paprika-loop/PROMPT.md` while it runs to change course. `publish` (preview, invite-only) puts the game on `https://<name>.paprika3d.app` when you ask; `playtest: true` also gives a link pinned to that build for 7 days, never listed, with a Feedback button players use with no account, and `feedback: true` reads their notes | `paprika-loop`, `publish` (preview) |
 
-A one-line request takes about four rounds of questions and spends nothing on your keys unasked. `sheet` names which image and 3D model keys are set, never their values; set one with `/plugin configure paprika3d` or the provider's usual variable, such as `FAL_KEY`. The loop starts only when you type it; each round is two Claude Code sessions, billed as such, and it needs `claude` and `git` on PATH. To publish, join the waitlist at https://paprika3d.com/waitlist?ref=readme and set `PAPRIKA3D_PUBLISH_INVITE` to your code; [what a publish uploads and records](https://paprika3d.com/docs/publish?ref=readme).
+A one-line request takes about four rounds of questions and spends nothing on your keys unasked. `sheet` names which image and 3D model keys are set, never their values; set one with `/plugin configure paprika3d` or the provider's usual variable, such as `FAL_KEY`. The loop starts only when you type it; each round is two Claude Code sessions, billed as such, and it needs `claude` and `git` on PATH. To publish, build and inspect a project with paprika3d, ask your agent to request an invite with your email ([how invites work](https://paprika3d.com/waitlist?ref=readme)), and set `PAPRIKA3D_PUBLISH_INVITE` to your code; [what a publish uploads and records](https://paprika3d.com/docs/publish?ref=readme).
 
 The full flow runs in Claude Code. In other agents the tools below work the same, and `npx skills add Keeno-Corp/paprika3d` adds the skills.
 
@@ -255,11 +267,11 @@ From the first draft on, every stage runs on these tools. Your agent opens its p
 | Part | What your agent does | Tools |
 |---|---|---|
 | **See it** | Sees what is on screen, what never appears and why (behind the camera, outside the view, too small), which files failed to load, and which lighting and surface faults show | `open`, `look`, `observe` |
-| **Play it** | Presses keys, clicks, touches and scrolls on exact frames of a paused, seeded clock, reads the state after each input, keeps a play as a check that reruns after every edit, and measures how a hit or pickup shows on screen | `interact`, `test`, `feel` |
+| **Play it** | Presses keys, drives a virtual gamepad, clicks, touches and scrolls on exact frames of a paused, seeded clock, reads the state after each input, keeps a play as a check that reruns after every edit, measures how a hit or pickup shows on screen, and checks for geometry and texture count growth across a play | `interact`, `test`, `feel` |
 | **Ask it** | Runs any JavaScript against `scene`, `camera` and `renderer`, and reads each mesh's triangles, bounds, closed edges, volume and genus | `eval` |
-| **Speed it** | Times the frame against a desktop, mobile or site budget, finds what costs it, and keeps only the speed-ups that leave the picture unchanged | `perf` |
+| **Speed it** | Times the frame against a desktop, mobile or site budget, finds what costs it, and tries runtime switches; kept resolution or LOD changes that alter the picture come with before and after images | `perf` |
 | **Match a picture** | Reads a picture the page should match (a crop with a pixel grid, colours at points), and puts the page beside it with the differences by region | `reference` |
-| **Find models** | Finds a ready-made model, PBR texture or HDRI sky in a hosted library (84,249 models, 3,747 textures, 1,434 skies), by words or by a crop of a picture; `pick` downloads one into the project with the code that loads it, and a CC BY model's credit line into `CREDITS.md`. The skill and the tool descriptions have the agent search here before building any character, vehicle, building, prop or texture in code | `asset_search` (preview) |
+| **Find models** | Finds a ready-made model, PBR texture or HDRI sky in a hosted library (84,249 models, 3,747 textures, 1,434 skies), by words or by a crop of a picture; CC BY hits show the author and source page when available. `pick` downloads one into the project with the code that loads it, and a CC BY model's credit line into `CREDITS.md`. The skill and the tool descriptions have the agent search here before building any character, vehicle, building, prop or texture in code | `asset_search` (preview) |
 | **Build models** | Builds a model in code, in a modelling scene kept between calls (three.js and Manifold: booleans, hull, extrude, revolve), shows it true to size from four sides, and saves a .glb the page loads | `model_run`, `model_look` (preview) |
 | **Check models** | Checks .glb, .gltf and USD files for size, triangles, textures and compression, with a site or Shopify verdict; `shrink` rewrites a .glb or .gltf smaller | `model_audit` |
 | **Hand off to an engine** | Moves the scene at its current frame into Unity 6 as a project (the GLB with glTFast, a scene built with the page's camera, fog and lights, the game state as C#, and a list of what does not carry over), or into Unreal Engine 5 as a GLB whose manifest lists what the import drops, with an editor Python script that imports it | `unity_export`, `fx.js` `handoff` and `unrealScript` |
@@ -317,9 +329,25 @@ paprika3d is built for one job: an agent making a three.js game or 3D page, end 
 | Lighting and z-fighting faults named | Yes | No | No |
 | References, a style sheet, a design doc, a build and an unattended loop in one flow | Yes | No | No |
 
+How it differs from three.js skills packs and the other three.js MCP servers, with where each is the better pick: [three.js skill comparison](https://paprika3d.com/docs/guides/threejs-skills-mcp-servers-compared?ref=readme).
+
 ## Making a game checkable
 
 Any page works as it is. Add `window.__game` (`describe`, `observe`, `act` and `setState`) once the page has loaded, and your agent reads and sets the game's exact state: [the convention](https://paprika3d.com/docs/convention?ref=readme).
+
+### Save a visual check
+
+Add `expectVisual` to an `interact` play with `save` to test what the player sees on its last frame.
+
+```json
+{ "save": "badge-visible", "steps": [{ "wait": 1 }], "expectVisual": { "badge": { "visible": true, "minCoverage": 0.01 } } }
+```
+
+Here the mesh named `badge` must cover at least 1% of the canvas. The exact threshold passes. Omit `minCoverage` to require just one visible pixel. Each name must be unique. Coverage must be greater than zero and at most one.
+
+- **Supported scenes.** Use Chrome and one full-canvas draw of the main scene through `WebGLRenderer`. Each target must be one opaque mesh with a built-in material. An overlay, split view, post-processing, instancing, skinning, LOD, transparency or a custom shader in view can invalidate the count. Firefox has no calibrated count. Missing evidence prevents saving and fails a replay.
+- **Replay.** The page, viewport, pixel ratio, device, canvas size, camera kind, final frame and rendering backend must match. A different GPU model is fine. A masked backend or a switch between GPU and software rendering prevents verification.
+- **Compatibility.** The first visual save upgrades the whole `game-tests.json` file to version 2. It stays at version 2. Readers in 0.4.2 and 0.4.7 reject that file and ignore visual fields in version 1. This reader rejects those fields in version 1 and keeps state-only projects on version 1. Agents can edit saved checks, so customer acceptance requires independent evidence.
 
 ## Where runs go
 
@@ -335,7 +363,7 @@ Any page works as it is. Add `window.__game` (`describe`, `observe`, `act` and `
 - **Once per install and per update,** the MCP server sends the same install id, the plugin version, OS and Node version and your MCP client's name and version, so the team can count installs; nothing about your project. The same switches turn it off.
 - **Once a day, on a day a paprika3d tool runs,** it sends the same install id, the plugin version, the date and your MCP client's name, so the team can tell installs that are used from installs that are not; nothing about your project or the tools you ran. The same switches turn it off.
 - **`/paprika3d:paprika-make`'s reference search** sends words from your request to Wikimedia Commons and Openverse, and, after you say yes, to a web and YouTube search.
-- **`sheet`,** with your own key, when a sheet or model is asked for: the prompt and the reference pictures it is made from, to the provider you chose (fal, OpenAI or Gemini for pictures; fal, Meshy or Tripo for models), billed to your key.
+- **`sheet`,** with your own key, when an image or model is asked for: the prompt and the approved pictures it is made from, to the provider you chose (Scenario, fal, OpenAI or Gemini for pictures; Scenario, fal, Meshy or Tripo for models), billed to your key.
 - **`publish`,** only when you ask: the built project, to host it.
 
 ## What stays stable

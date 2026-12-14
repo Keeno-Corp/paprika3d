@@ -7,8 +7,8 @@
 // observe() every frame (a frame callback of its own, as the Motion line's), and `expect` checks the state after.
 import type { KeyInput, MouseButton } from "puppeteer-core";
 import { gpuSettled, NAV_LOST, type Game } from "./browser.ts";
-import { FIRST, look, threeUrl } from "./look.ts";
-import { isSetup, predicates, show, verdicts, type Expected } from "./contract.ts";
+import { FIRST, look, measureVisual, threeUrl, visualArmed, type Visual } from "./look.ts";
+import { isSetup, leadState, predicates, savedPlay, show, verdicts, type Expected } from "./contract.ts";
 import { REC_FRAMES, RECORD_MAX_S, startRecording, startVideo, VIDEO_MAX_S, type Clip, type Video, type VideoOpts } from "./record.ts";
 import { CONTACT, contactText, type Contact } from "./contact.ts";
 
@@ -22,11 +22,23 @@ export type Step = (
   | { resize: [width: number, height: number]; frames?: number }
   | { scroll: number | { progress: number } | { to: string }; frames?: number }
   | { touch: "start" | "move" | "end" | "tap"; x: number; y: number; frames?: number }
+  | { pad: PadState | null; frames?: number }
   | { wait: number }
   | { clock: { timescale?: number; paused?: boolean }; frames?: number }
   | { state: Record<string, unknown>; frames?: number }
   | { until: Record<string, Expected>; max?: number }
   | { action: string; frames?: number; [arg: string]: unknown }) & { draw?: boolean }; // draw: true draws every frame, not only the step's last
+
+type PadState = { axes?: number[]; buttons?: (boolean | number)[] };
+
+function padError(pad: unknown): string | undefined {
+  if (pad === null) return;
+  const valid = (a: unknown, length: number, min: number, boolean = false) => Array.isArray(a) && a.length <= length &&
+    a.every(v => boolean && typeof v === "boolean" || typeof v === "number" && Number.isFinite(v) && v >= min && v <= 1);
+  if (pad && typeof pad === "object" && !Array.isArray(pad) &&
+      Object.entries(pad).every(([k, a]) => k === "axes" ? valid(a, 4, -1) : k === "buttons" && valid(a, 17, 0, true))) return;
+  return "pad: use { axes: up to 4 numbers in -1..1, buttons: up to 17 booleans or numbers in 0..1 }, or null to disconnect; nothing was played";
+}
 
 /** One traced path: its first and last value, min and max as [value, frame], the first frame it differed from its first,
     and the series thinned to at most 24 evenly spaced points (booleans as 0 and 1). */
@@ -36,7 +48,8 @@ export type Trace = { first: number; last: number; min: [number, number]; max: [
     Motion line when the subject turned or stopped; with `trace`, each path's series and line; with `expect`, its line
     and whether every entry held. */
 export interface ActResult { before: unknown; after: unknown; changed: Record<string, unknown>; hint?: string; motion?: string; controls?: string; contact?: string; sound?: string;
-  trace?: Record<string, Trace>; traceText?: string; expect?: string; passed?: boolean; framesRun: number; clip?: Clip; video?: Video }
+  trace?: Record<string, Trace>; traceText?: string; resources?: string; expect?: string; passed?: boolean; framesRun: number; clip?: Clip; video?: Video;
+  /** with `visual`: measureVisual's answer for those names on the play's last frame */ visual?: Visual }
 
 const STATE = "window.__game?.observe ? __game.observe() : null";
 
@@ -95,7 +108,7 @@ export function statePos(state: unknown): [number, number] | null {
 // heading turned a player left 27° a second under W while the controls followed the camera, and the agent read "turned 18° left" as a fact (2026-11-01).
 const FORWARD = /^(KeyW|KeyS|ArrowUp|ArrowDown|[wWsS])$/, STEERS_NOT = /^(Space| |Shift(Left|Right)?|mouse:.*)$/;
 function straightKey(steps: Step[], held: string[]): string | undefined {
-  if (steps.some(s => "mouse" in s || "touch" in s || "action" in s || "state" in s)) return;
+  if (steps.some(s => "mouse" in s || "touch" in s || "pad" in s || "action" in s || "state" in s)) return;
   const keys = [...new Set([...held, ...steps.flatMap(s => "key" in s && s.down !== false ? [s.key as string] : [])])].filter(k => !STEERS_NOT.test(k));
   return keys.length === 1 && FORWARD.test(keys[0]!) ? keys[0] : undefined;
 }
@@ -214,7 +227,39 @@ const expectText = (vs: ReturnType<typeof verdicts>) => `Expect: ${vs.map(v => `
 
 /** `record`: the steps after the leading { state } ones play in real time, recorded as a clip; "video": they play on the
     paused clock, every frame filmed (record.ts). */
-export interface ActOptions { trace?: string[]; expect?: Record<string, Expected>; record?: boolean | "video"; video?: VideoOpts }
+export interface ActOptions { trace?: string[]; resources?: boolean; expect?: Record<string, Expected>; record?: boolean | "video"; video?: VideoOpts;
+  /** Objects to count on the play's last frame (look.ts measureVisual), for a saved visual check: the caller keeps
+      withVisualEvidence armed from the reload before this play to its end. */
+  visual?: string[];
+  /** The caller set the leading { state } steps already, merged, as a saved check's replay does (check.ts realize): only
+      their frames run here, as one wait (contract.ts savedPlay), so the save plays what its replay will. */
+  realized?: boolean }
+
+const RESOURCE_SNAPSHOT = `(() => {
+  const h = window.__harness, renderer = () => h?.main()?.[1].renderer ?? h?.renderers[0];
+  const r = renderer(), counts = r => {
+    const { geometries, textures } = r?.info?.memory ?? {};
+    return Number.isFinite(geometries) && Number.isFinite(textures) ? { geometries, textures } : null;
+  };
+  const before = counts(r);
+  h.resourceChange = () => {
+    delete h.resourceChange;
+    return r !== renderer() ? { changed: true } : { before, after: counts(r) };
+  };
+})()`;
+
+async function resourceChange(game: Game): Promise<string> {
+  type Counts = { geometries: number; textures: number };
+  const change = await game.page.evaluate("window.__harness?.resourceChange?.() ?? null") as
+    { changed: true } | { before: Counts | null; after: Counts | null } | null;
+  if (!change || "changed" in change) return "Resources: not compared (page or renderer changed).";
+  if (!change.before || !change.after) return "Resources: renderer geometry and texture counts unavailable.";
+  const line = (k: keyof Counts) => {
+    const before = change.before![k], after = change.after![k], delta = after - before;
+    return `${k} ${before} → ${after} (${delta > 0 ? "+" : ""}${delta})`;
+  };
+  return `Resources: ${line("geometries")}, ${line("textures")}. Counts alone do not prove a leak.`;
+}
 /** The step that does what a guessed step meant, or "": the shapes agents tried before reading the step list. */
 export function stepHint(s: Record<string, any>): string {
   const n = (v: unknown) => typeof v === "number" ? `, frames: ${v}` : "", f = n(s.frames), xy = (v: unknown) => Array.isArray(v) ? `x: ${v[0]}, y: ${v[1]}` : "x, y";
@@ -227,10 +272,10 @@ export function stepHint(s: Record<string, any>): string {
   return "";
 }
 
-export const KINDS = ["key", "mouse", "wheel", "resize", "scroll", "touch", "wait", "clock", "state", "until", "action"];
+export const KINDS = ["key", "mouse", "wheel", "resize", "scroll", "touch", "pad", "wait", "clock", "state", "until", "action"];
 // each kind's fields, from Step; an action step passes any field to __game.act
 const FIELDS: Record<string, string[]> = { key: ["key", "down", "frames"], mouse: ["mouse", "x", "y", "button", "relative", "frames"],
-  wheel: ["wheel", "x", "y", "frames"], resize: ["resize", "frames"], scroll: ["scroll", "frames"], touch: ["touch", "x", "y", "frames"],
+  wheel: ["wheel", "x", "y", "frames"], resize: ["resize", "frames"], scroll: ["scroll", "frames"], touch: ["touch", "x", "y", "frames"], pad: ["pad", "frames"],
   wait: ["wait"], clock: ["clock", "frames"], state: ["state", "frames"], until: ["until", "max"] };
 for (const f of Object.values(FIELDS)) f.push("draw");
 /** Every field a step of any kind takes (an action step also passes its own args). */
@@ -241,6 +286,7 @@ const kindOf = (s: object) => ["action", ...KINDS].find(k => k in s)!;
 const stray = (s: object) => { const k = kindOf(s);
   const f = k === "action" ? undefined : Object.keys(s).find(f => !FIELDS[k]!.includes(f));
   if (f) return `step ${JSON.stringify(s)}: ${k} steps take ${FIELDS[k]!.join(", ")}; "${f}" is not one; nothing was played`;
+  if (k === "pad" && "pad" in s) return padError(s.pad);
   // puppeteer's "Unsupported mouse button: 2" came mid-play and named no button it takes
   if (k === "mouse" && "button" in s && !BUTTONS.includes(s.button as string))
     return `step ${JSON.stringify(s)}: a mouse step's button is "left", "right" or "middle" (also "back", "forward"), not ${JSON.stringify(s.button)}; nothing was played`; };
@@ -272,7 +318,7 @@ function recordable(steps: Step[], video: boolean) {
 
 /** Runs the steps in order on the page's queue and returns the state before and after, with the changed keys. Leading
     { state } steps set the scene up: the Motion line and the trace start after them, so a setup jump is never motion. */
-export function act(game: Game, steps: Step[], { trace, expect, record, video: filming }: ActOptions = {}): Promise<ActResult> {
+export function act(game: Game, steps: Step[], { trace, resources, expect, record, video: filming, visual, realized }: ActOptions = {}): Promise<ActResult> {
   return game.queue(async () => {
     // all checked before any input, so a typo costs no play: an unknown step thrown mid-loop left the earlier ones played
     const bad = Array.isArray(steps) ? steps.find(s => !s || typeof s !== "object" || !KINDS.some(k => k in s)) : undefined;
@@ -286,11 +332,16 @@ export function act(game: Game, steps: Step[], { trace, expect, record, video: f
     // a recording straight after open or a reload would start on the undrawn frame 0 (black): one frame first, as look draws
     // (a video's first picture is of its first stepped frame, drawn)
     if (record === true) await game.page.evaluate(FIRST);
-    const before = await game.page.evaluate(STATE), [heard, named] = await game.page.evaluate(AUDIO) as [number, number];
+    // a saved check of the picture alone (no expect, no state set) reads no state, as its replay reads none (check.ts): an
+    // observe() of the page's own that throws or returns nothing is not its business. A trace or an until step still reads
+    const blind = !!visual && !want && !trace && Array.isArray(steps) && !Object.keys(leadState(steps as Record<string, unknown>[])).length;
+    const read = (): Promise<unknown> => blind ? Promise.resolve(null) : game.page.evaluate(STATE);
+    const before = await read(), [heard, named] = await game.page.evaluate(AUDIO) as [number, number];
     const n = Array.isArray(steps) ? (i => i < 0 ? steps.length : i)(steps.findIndex(s => !isSetup(s))) : 0;
     game.stepping = Array.isArray(steps) ? stepping(steps) : undefined;
-    const setup = n ? await run(game, steps.slice(0, n)) : { frames: 0 };
-    await game.page.evaluate(motionStart(statePos(n ? await game.page.evaluate(STATE) : before))).catch(() => {});
+    const setup = n ? await run(game, realized ? savedPlay(steps.slice(0, n) as Record<string, unknown>[]).actions as Step[] : steps.slice(0, n)) : { frames: 0 };
+    if (resources) await game.page.evaluate(RESOURCE_SNAPSHOT);
+    await game.page.evaluate(motionStart(statePos(n ? await read() : before))).catch(() => {});
     if (trace) await game.page.evaluate(traceStart(trace));
     const played = n ? steps.slice(n) : steps, heldBefore = [...game.held];
     let clip: Clip | undefined, video: Video | undefined, hint: string | undefined, frames: number, released: number | undefined;
@@ -330,7 +381,10 @@ export function act(game: Game, steps: Step[], { trace, expect, record, video: f
       const took = Date.now() - t0;
       if (frames >= 30 && took > 10_000) hint = [hint, `These ${frames} frames took ${Math.round(took / 1000)} s of real time (${Math.round(took / frames)} ms a frame here): a wait counts frames, not milliseconds, and about ${Math.max(1, Math.floor(60_000 * frames / took))} fit in a minute${game.software ? " on this software renderer (no GPU)" : ""}. Ask for fewer per call, or set the moment up with a { state } step.`].filter(Boolean).join("\n");
     }
+    // counted before anything reads the page: an observe() that updates a matrix leaves the frame changed since its draw
+    const counted = visual ? await measureVisual(game, visual) : undefined;
     await gpuSettled(game.page);
+    const retained = resources ? await resourceChange(game) : undefined;
     const sampled = await game.page.evaluate("window.__harnessMotion?.end() ?? null").catch(() => null) as (NonNullable<Parameters<typeof controlsText>[0]> & { contact?: Contact | null }) | null;
     const motion = motionText(sampled, released, Array.isArray(played) ? straightKey(played, heldBefore) : undefined);
     const controls = Array.isArray(played) ? controlsText(sampled, played, heldBefore) : undefined;
@@ -338,14 +392,14 @@ export function act(game: Game, steps: Step[], { trace, expect, record, video: f
     game.stepping = undefined;
     if (Array.isArray(steps)) game.played.push(...steps);
     const rows = trace ? await game.page.evaluate("window.__harnessTrace?.end() ?? []") as unknown[][] : [];
-    const after = await game.page.evaluate(STATE), end = await game.page.evaluate(`({ audio: window.__harness?.audio ?? 0, names: window.__harness?.sounds?.slice(${named}) ?? [] })`) as { audio: number; names: string[] };
+    const after = await read(), end = await game.page.evaluate(`({ audio: window.__harness?.audio ?? 0, names: window.__harness?.sounds?.slice(${named}) ?? [] })`) as { audio: number; names: string[] };
     const sound = soundText(heard, end.audio, end.names);
     const traced = trace?.map(p => [p, traceOf(p, rows.map(r => (c => c && typeof c === "object" && !("type" in c) ? undefined : c)(r[trace.indexOf(p)])))] as const);
     const vs = want && verdicts(want, after);
-    return { before, after, changed: diff(before, after), framesRun: setup.frames + frames, ...(clip && { clip }), ...(video && { video }), ...(hint ? { hint } : {}), ...(motion ? { motion } : {}), ...(controls ? { controls } : {}), ...(contact ? { contact } : {}), ...(sound ? { sound } : {}),
+    return { before, after, changed: diff(before, after), framesRun: setup.frames + frames, ...(clip && { clip }), ...(video && { video }), ...(hint ? { hint } : {}), ...(motion ? { motion } : {}), ...(controls ? { controls } : {}), ...(contact ? { contact } : {}), ...(sound ? { sound } : {}), ...(retained && { resources: retained }),
       ...(traced && { trace: Object.fromEntries(traced.flatMap(([p, t]) => t.trace ? [[p, t.trace]] : [])),
         traceText: `${rows.length > TRACE_MAX ? `Trace (the first ${TRACE_MAX} frames):\n` : ""}${traced.map(([, t]) => t.line).join("\n")}` }),
-      ...(vs && { expect: expectText(vs), passed: vs.every(v => v.ok) }) };
+      ...(vs && { expect: expectText(vs), passed: vs.every(v => v.ok) }), ...(counted && { visual: counted }) };
   });
 }
 
@@ -397,6 +451,10 @@ function run(game: Game, steps: Step[], deadline?: number, offset = 0, film?: ()
   return game.queue(async () => {
     // the tool descriptions show a step ({ key, ... }) first, and agents sent one without the steps array around it
     if (!Array.isArray(steps)) throw new Error('steps must be an array of steps, as in { steps: [{ key: "ArrowRight", frames: 5 }] }');
+    for (const s of steps) if (s && typeof s === "object" && "pad" in s && !("action" in s)) {
+      const error = padError(s.pad);
+      if (error) throw new Error(error);
+    }
     const { page } = game;
     // in evaluates of at most 10 frames: one evaluate of 215 frames at 0.7 s a frame (a heavy scene in software WebGL)
     // ran past puppeteer's 180 s protocol timeout and failed the call in an AA-3D excavator cell
@@ -456,13 +514,38 @@ function run(game: Game, steps: Step[], deadline?: number, offset = 0, film?: ()
         const ok = await gameUp(game, ["setState"]) && await page.evaluate(st => { const g = (window as any).__game; if (!g?.setState) return false; g.setState(st); return true; }, s.state as any);
         if (!ok) throw new Error(`state step: no window.__game.setState ${GAME_LATE}`);
         await step(frames, s.draw === true); // so the drawn pose follows the state
+      } else if ("pad" in s) {
+        await page.evaluate(pad => {
+          const h = (window as any).__harness;
+          if (pad === null) {
+            h.restoreGamepads?.();
+            delete h.restoreGamepads;
+            return;
+          }
+          const gamepad = {
+            id: "Paprika3D Standard Gamepad", index: 0, connected: true, mapping: "standard", timestamp: performance.now(),
+            axes: Array.from({ length: 4 }, (_, i) => pad.axes?.[i] ?? 0),
+            buttons: Array.from({ length: 17 }, (_, i) => {
+              const value = Number(pad.buttons?.[i] ?? 0);
+              return { value, pressed: value >= 0.5, touched: value > 0 };
+            }),
+          };
+          if (!h.restoreGamepads) {
+            const original = Object.getOwnPropertyDescriptor(navigator, "getGamepads");
+            h.restoreGamepads = () => original ? Object.defineProperty(navigator, "getGamepads", original) : Reflect.deleteProperty(navigator, "getGamepads");
+          }
+          Object.defineProperty(navigator, "getGamepads", { configurable: true, writable: true, value: () => [gamepad, null, null, null] });
+        }, s.pad);
+        await step(frames, s.draw === true);
       } else if ("until" in s) {
         // one frame at a time, the state read after each: an exact frame for a landing, a pickup or a win
         const want = predicates(s.until, "until"), max = Number.isFinite(s.max) ? Math.max(0, Math.floor(s.max!)) : 600;
         let vs = verdicts(want, await page.evaluate(STATE)), n = 0, at = frame;
         // shortcut: a multi-pass page's canvas after a skipped until shows the frame before it until the next drawn frame
         // (look's redraw covers a page drawn straight to the screen); replay look's DRAW here when a tester hits it
-        const one = s.draw || film ? "await __clock.step(1);" : "__harness.skip = true; try { await __clock.step(1); } finally { __harness.skip = false; }";
+        // a saved visual check counts the frame its play ends on, so its untils draw: the frame one ends on is not known
+        // until it has run, and run without drawing it left the canvas on the frame before
+        const one = s.draw || film || visualArmed(game) ? "await __clock.step(1);" : "__harness.skip = true; try { await __clock.step(1); } finally { __harness.skip = false; }";
         // in real time a read every 1/60 s, with the game frames run so far: reads come 20-30 % fewer than frames
         while (!vs.every(v => v.ok) && n < max && frame - at < max && !(real && Date.now() >= deadline)) {
           if (real) { const [st, f] = await page.evaluate(`(async () => { await __clock.realSleep(${1000 / 60}); return [${STATE}, ${REC_FRAMES}]; })()`) as [unknown, number]; vs = verdicts(want, st); frame = Math.max(frame, f); }

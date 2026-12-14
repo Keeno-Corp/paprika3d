@@ -51,3 +51,8 @@ export function bridge<S extends Shape>(
   (globalThis as any).__game = game;
   return game;
 }
+
+/** Takes `game` off `window` when it is still the one there: a bridge built since (a remount's) stays. */
+export function release(game: Game): void {
+  if ((globalThis as any).__game === game) delete (globalThis as any).__game;
+}

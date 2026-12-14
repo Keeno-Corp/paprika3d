@@ -228,7 +228,7 @@ interact {"steps": [{"state": {"selected": null}}, {"mouse": "move", "x": 274, "
 mouse move at (274, 400): over ground (Mesh, 34.6 units)
 mouse click at (407, 339): over house_left (Mesh, 33.7 units)
 Expect: selected "house_left" ✓ · tile "0, 7" ✓
-Saved check "click-house" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "click-house" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 
 test {}
 

@@ -1,5 +1,7 @@
 # Formats - game, still, poster, loop / film, animated character, UI screen
 
+> **Packaging note:** The upstream command examples in this reference are historical. This package does not ship the upstream browser capture, round, look, rigid, record, refkit, harness or server scripts, or upstream `source/`, `generated/`, upscaled and loop gallery assets. Use the paprika3d tools and two engine stills listed in [SKILL.md](../SKILL.md#0-in-paprika3d).
+
 **Read this when:** you choose the deliverable's format and size; you build a game, a still, a poster, a loop, a
 film, a character sheet or a UI screen; you capture stills, record video or build a single file.
 

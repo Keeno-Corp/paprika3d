@@ -7,7 +7,7 @@
 // requestAnimationFrame and setInterval. Poll from the server with page.evaluate and a server-side sleep instead.
 // __clock.step(n) returns a promise: make it the evaluated expression's value (page.evaluate awaits it) or await it in an
 // async function; only its first frame runs before it returns.
-import { createReadStream, readFileSync, readdirSync, mkdirSync, rmSync, statSync, existsSync, type Dirent } from "node:fs";
+import { createReadStream, readFileSync, readdirSync, realpathSync, mkdirSync, rmSync, statSync, existsSync, type Dirent } from "node:fs";
 import { join, resolve, relative, isAbsolute, dirname, extname, posix, win32 } from "node:path";
 import { cpus, homedir, loadavg } from "node:os";
 import { randomBytes } from "node:crypto";
@@ -21,6 +21,7 @@ import type { Step } from "./input.ts";
 import { harnessDir } from "./state.ts";
 import { VIEWPORT } from "./contract.ts";
 import { SOFTWARE_GL } from "./budgets.ts";
+import { isEnterprise } from "./enterprise.ts";
 import type { EngineName, Rack } from "./engines.ts";
 
 /** Chrome: PAPRIKA3D_CHROME as given, else the first found of the platform's install, one on PATH, and the newest in
@@ -53,16 +54,59 @@ export function findChrome(platform: NodeJS.Platform = process.platform, env: No
     ?? fallback;
 }
 export const CHROME = findChrome();
-export const CHROME_ARGS = [`--window-size=${VIEWPORT.width},${VIEWPORT.height}`, "--disable-frame-rate-limit",
-  // Linux is the AA-3D sandbox image: a container with no user namespaces for Chrome's sandbox, and no GPU, so WebGL runs on SwiftShader.
-  // With no GPU (no /dev/dri), WebGPU runs on SwiftShader too: --enable-unsafe-webgpu alone gives a device whose canvas
-  // cannot present (no shared-image backing for its swap chain: "A valid external Instance reference no longer exists"),
-  // and Vulkan compositing on SwiftShader gives it one, so a WebGPURenderer page draws on WebGPU (#268). A Linux GPU is
-  // left as before (untested): there three uses its WebGL 2 backend.
-  ...(process.platform === "linux" ? ["--no-sandbox", "--enable-unsafe-swiftshader",
-    ...existsSync("/dev/dri") ? [] : ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-angle=swiftshader"]] : []),
-  // a benchmark's judging browser (AA-3D gives the gate's), so pages start and draw here as they will there
-  ...(process.env.PAPRIKA3D_CHROME_ARGS ?? "").split(/\s+/).filter(Boolean)];
+
+const extraChromeArgs = (env: NodeJS.ProcessEnv = process.env): string[] =>
+  (env.PAPRIKA3D_CHROME_ARGS ?? "").split(/\s+/).filter(Boolean);
+
+/** Linux Chrome launch flags. Default (PAPRIKA3D_GPU !== "1") preserves the AA-3D container behavior (--no-sandbox +
+ *  SwiftShader fallback when /dev/dri is absent, #268). Opt-in hardware GPU mode (PAPRIKA3D_GPU=1) enables real-GPU
+ *  ANGLE Vulkan/EGL flags, keeps Chrome's sandbox enabled unless PAPRIKA3D_CHROME_NO_SANDBOX=1, omits SwiftShader,
+ *  and appends any PAPRIKA3D_CHROME_ARGS overrides. */
+export function linuxChromeArgs(env: NodeJS.ProcessEnv = process.env, hasDri: boolean = existsSync("/dev/dri")): string[] {
+  const extra = extraChromeArgs(env);
+  if (env.PAPRIKA3D_GPU === "1") {
+    const angle = env.PAPRIKA3D_GPU_ANGLE === "egl" ? "egl" : "vulkan";
+    return [
+      ...(env.PAPRIKA3D_CHROME_NO_SANDBOX === "1" ? ["--no-sandbox"] : []),
+      "--use-gl=angle",
+      `--use-angle=${angle}`,
+      ...(angle === "vulkan" ? ["--enable-features=Vulkan"] : []),
+      "--ignore-gpu-blocklist",
+      ...extra,
+    ];
+  }
+  // Linux container default: no user namespaces for Chrome's sandbox, and without /dev/dri WebGPU runs on SwiftShader
+  // Vulkan compositing so a WebGPURenderer page can present its swap chain (#268).
+  return [
+    "--no-sandbox",
+    "--enable-unsafe-swiftshader",
+    ...(hasDri ? [] : ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-angle=swiftshader"]),
+    ...extra,
+  ];
+}
+
+/** Full Chrome launch flags for the given platform and environment. */
+export function chromeArgs(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, hasDri?: boolean): string[] {
+  const base = [`--window-size=${VIEWPORT.width},${VIEWPORT.height}`, "--disable-frame-rate-limit"];
+  if (platform === "linux") return [...base, ...linuxChromeArgs(env, hasDri ?? existsSync("/dev/dri"))];
+  return [...base, ...extraChromeArgs(env)];
+}
+
+export const CHROME_ARGS = chromeArgs();
+
+const UNIDENTIFIED_GPU = /^(?:unknown|none|null|undefined|n\/a|nothing|webkit\s+webgl|mozilla|opengl(?:\s+es)?|webgl(?:\s*2)?)$/i;
+
+/** Whether a WebGL/WebGPU renderer string positively identifies a hardware GPU. Rejects software renderers, empty or
+ *  whitespace strings, masked placeholders, and "unknown"/"fallback" values so an empty GPU string (where
+ *  SOFTWARE_GL.test("") is false) can never pass as a real GPU. */
+export function hasPositiveGpuRenderer(renderer: string | undefined, software = false): boolean {
+  if (software || typeof renderer !== "string") return false;
+  const trimmed = renderer.trim();
+  if (!trimmed) return false;
+  if (SOFTWARE_GL.test(trimmed)) return false;
+  if (UNIDENTIFIED_GPU.test(trimmed) || /\b(unknown|fallback)\b/i.test(trimmed)) return false;
+  return true;
+}
 
 /** The page as the tools use it: the puppeteer Page members they call, so Chrome's page is one as it is, and Firefox's
     (engines.ts asPage) is puppeteer's own with BiDi's few differences covered. tsc flags a tool that starts using a member
@@ -153,7 +197,7 @@ export function launchChrome({ window = false, viewport = VIEWPORT, args = [] }:
     executablePath: CHROME,
     headless: !window,
     defaultViewport: viewport,
-    args: [...CHROME_ARGS, ...args, `${OWNER}${process.pid}`],
+    args: [...chromeArgs(), ...args, `${OWNER}${process.pid}`],
     // over a pipe rather than a port, Chrome exits when the pipe closes, so it dies with its owner even on SIGKILL
     // (Claude Code kills a slow MCP server; a port-mode Chrome then ran on at 53% CPU for hours)
     pipe: true,
@@ -193,18 +237,22 @@ export function strayChromes(ps: string, self: number, held: Set<number> | null,
   }
   return out;
 }
-/** Kills paprika3d's stray headless Chromes (strayChromes), in the background; resolves with how many. No-op on Windows. */
-export function reapChromes(): Promise<number> {
-  if (process.platform === "win32") return Promise.resolve(0);
-  return new Promise(done => {
+/** Kills paprika3d's stray headless Chromes (strayChromes), in the background; resolves with how many. No-op on Windows.
+    With `strict`, a process list that could not be read (Windows included) rejects instead of resolving 0, for a caller
+    that must tell "no strays" from "not looked". */
+export function reapChromes(strict = false): Promise<number> {
+  const unread = "the process list could not be read";
+  if (process.platform === "win32") return strict ? Promise.reject(new Error(unread)) : Promise.resolve(0);
+  return new Promise((done, fail) => {
+    const blind = () => strict ? fail(new Error(unread)) : done(0);
     try {
       execFile("ps", ["-axo", "pid=,command="], { maxBuffer: 64 << 20 }, (err, ps) => {
-        if (err) return done(0);
+        if (err) return blind();
         const stray = strayChromes(ps, process.pid, launching ? null : live, alive);
         stray.forEach(killGroup);
         done(stray.length);
       });
-    } catch { done(0); }
+    } catch { blind(); }
   });
 }
 /** Every Chrome process launched, never let go: under Bun (1.3.10) garbage collecting an exited Chrome's ChildProcess closes
@@ -243,6 +291,7 @@ export interface Game {
   config: HarnessConfig;
   /** The game's describe(), or what the three.js hook could infer. */
   info: Record<string, any>;
+  threeRevision: string | number | null;
   /** Real milliseconds from navigation to ready (the page's own setup included), on its first load. */
   loadMs: number;
   /** What the page fetched while it opened (`__harness.loads`), read with describe() in one round trip for `open`'s reply. */
@@ -442,6 +491,8 @@ const LOCAL = /https?:\/\/(?:localhost|127\.0\.0\.1):\d+[^\s]*/;
 
 // look()'s second copy of three, the only thing a page on another origin may load from the project.
 const THREE_DIR = "/node_modules/three/";
+// Optional local mirror served when PAPRIKA3D_THREE_DIR points outside root (offline / enterprise mode).
+const THREE_MIRROR = "/__paprika3d_three__/";
 
 // Chrome runs module scripts and streams wasm only with these types; others it sniffs.
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css",
@@ -451,35 +502,82 @@ const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javas
 // with ERR_CONNECTION_REFUSED after a reopen, and agents ran their own http.server instead (AA-3D N12).
 let staticPort = 0;
 
-// PAPRIKA3D_PRIVATE=1 (a Harbor task image, #230): the static server answers only requests carrying this process's key,
-// which the harness's own pages send, so another user on the box cannot read the game's files (held-out levels) over 127.0.0.1.
+// PAPRIKA3D_PRIVATE=1 (or enterprise mode): the static server answers only requests carrying this process's key,
+// which the harness's own pages send strictly to the harness localhost origin, so another user on the box cannot read
+// the game's files over 127.0.0.1.
 let staticKey = "";
-const privateKey = () => process.env.PAPRIKA3D_PRIVATE ? (staticKey ||= randomBytes(16).toString("hex")) : "";
+export const privateKey = () => (process.env.PAPRIKA3D_PRIVATE || isEnterprise()) ? (staticKey ||= randomBytes(16).toString("hex")) : "";
+
+/** Validates the HTTP Host header against the bound loopback port to block DNS rebinding attacks. */
+export function isAllowedStaticHost(hostHeader: string | undefined, port: number): boolean {
+  const host = (hostHeader ?? "").trim().toLowerCase();
+  if (!host || !port) return false;
+  return host === "127.0.0.1" || host === "localhost" || host === `127.0.0.1:${port}` || host === `localhost:${port}`;
+}
 
 /** Serves root over 127.0.0.1; folders serve their index.html. Files under THREE_DIR get CORS; with threeOnly,
     nothing else is served, so a page on any origin cannot read the project's other files (.env and the like).
+    Rejects dot-segments, invalid Host headers (DNS rebinding), and symlinks escaping root.
     Resolves with the server's base URL once it listens. */
-async function serveStatic(root: string, threeOnly = false): Promise<{ server: Server; url: URL }> {
+export async function serveStatic(root: string, threeOnly = false): Promise<{ server: Server; url: URL }> {
+  const realRoot = (() => { try { return realpathSync(root); } catch { return resolve(root); } })();
   // A throw in a request handler is uncaught and ends the whole MCP server: a malformed % (`<img src="100%.png">`), a
   // name too long to stat, or a file gone between the stat and the read answer that request alone.
   const server = createServer((req, res) => {
     try { answer(req, res); } catch { if (!res.headersSent) res.writeHead(400).end("bad request"); else res.destroy(); }
   });
   const answer = (req: IncomingMessage, res: ServerResponse) => {
+    const port = (server.address() as AddressInfo | null)?.port ?? 0;
+    if (!isAllowedStaticHost(req.headers.host, port)) return res.writeHead(403).end("forbidden");
+    // Inspect the raw request path before WHATWG URL normalization collapses dot-segments like /%2e%2e/ or /../.
+    const rawReqPath = (req.url ?? "/").split(/[?#]/, 1)[0] ?? "/";
+    const rawPath = decodeURIComponent(rawReqPath);
+    if (rawPath.includes("\0") || rawPath.includes("\\")) return res.writeHead(403).end("forbidden");
     // posix: a URL's path on every system; node's own normalize gives backslashes on Windows, which THREE_DIR never matches
-    const url = posix.normalize(decodeURIComponent(new URL(req.url ?? "/", "http://127.0.0.1").pathname)), three = url.startsWith(THREE_DIR);
-    const path = join(root, url);
-    if (relative(root, path).startsWith("..") || (threeOnly && !three) || (privateKey() && req.headers["x-paprika3d-key"] !== privateKey())) return res.writeHead(403).end("forbidden");
+    const url = posix.normalize(rawPath);
+    const rawSegs = rawPath.split("/"), normSegs = url.split("/");
+    const hasTraversal = rawSegs.some(seg => seg === "." || seg === "..") || normSegs.some(seg => seg === "." || seg === "..");
+    // Allow package-manager / bundler dot-dirs inside /node_modules/ (e.g. Vite's /node_modules/.vite/deps/) while still blocking dotfiles everywhere else.
+    const hasDotfile = normSegs[1] === "node_modules"
+      ? normSegs.slice(2).some(seg => seg === ".env" || seg.startsWith(".env.") || seg === ".git" || seg === ".ssh")
+      : rawSegs.some(seg => seg.startsWith(".")) || normSegs.some(seg => seg.startsWith("."));
+    if (hasTraversal || hasDotfile) {
+      return res.writeHead(403).end("forbidden");
+    }
+    const key = privateKey();
+    if (key && req.headers["x-paprika3d-key"] !== key) return res.writeHead(403).end("forbidden");
+    const threeMirrorEnv = process.env.PAPRIKA3D_THREE_DIR?.trim();
+    const useMirror = !!threeMirrorEnv && url.startsWith(THREE_MIRROR);
+    const three = useMirror || url.startsWith(THREE_DIR);
+    if (threeOnly && !three) return res.writeHead(403).end("forbidden");
+    let baseRoot = root, baseRealRoot = realRoot, path = join(root, url);
+    if (useMirror) {
+      baseRoot = resolve(threeMirrorEnv);
+      try { baseRealRoot = realpathSync(baseRoot); } catch { return res.writeHead(404).end("not found"); }
+      path = join(baseRoot, url.slice(THREE_MIRROR.length));
+    }
+    const relLex = relative(baseRoot, path);
+    if (relLex.startsWith("..") || isAbsolute(relLex)) return res.writeHead(403).end("forbidden");
     let file = path, st = statSync(path, { throwIfNoEntry: false });
     if (st?.isDirectory()) st = statSync(file = join(path, "index.html"), { throwIfNoEntry: false });
     if (!st?.isFile()) return res.writeHead(404).end("not found");
+    let realFile: string;
+    try { realFile = realpathSync(file); } catch { return res.writeHead(404).end("not found"); }
+    // Allow symlinked top-level node_modules (monorepos, worktrees, tests) outside enterprise mode while still
+    // keeping every resolved file strictly inside that node_modules root; enterprise mode stays strictly inside baseRealRoot.
+    let containmentRoot = baseRealRoot;
+    if (!useMirror && !isEnterprise() && url.startsWith("/node_modules/")) {
+      try { containmentRoot = realpathSync(join(root, "node_modules")); } catch {}
+    }
+    const relReal = relative(containmentRoot, realFile);
+    if (!relReal || relReal.startsWith("..") || isAbsolute(relReal)) return res.writeHead(403).end("forbidden");
     // a validator and no-cache: every load asks again (an edit is never served stale) and an unchanged file is a 304,
     // so Chrome keeps it in its cache and reuses the compiled code of big scripts (three) across the check's reloads
     const etag = `"${st.size.toString(36)}-${st.mtimeMs.toString(36)}"`;
     const headers = { etag, "cache-control": "no-cache", ...three ? { "access-control-allow-origin": "*" } : {} };
     if (req.headers["if-none-match"] === etag) return res.writeHead(304, headers).end();
-    res.writeHead(200, { ...headers, "content-type": TYPES[extname(file).toLowerCase()] ?? "application/octet-stream", "content-length": st.size });
-    createReadStream(file).on("error", () => res.destroy()).pipe(res);
+    res.writeHead(200, { ...headers, "content-type": TYPES[extname(realFile).toLowerCase()] ?? "application/octet-stream", "content-length": st.size });
+    createReadStream(realFile).on("error", () => res.destroy()).pipe(res);
   };
   const listen = (port: number) => new Promise<void>((ok, fail) => {
     server.once("error", fail).listen(port, "127.0.0.1", () => { server.off("error", fail); ok(); });
@@ -581,7 +679,32 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
       await (page as Page).setUserAgent(`Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${v} Mobile Safari/537.36`,
         { platform: "Android", platformVersion: "14", architecture: "", model: "Pixel 8", mobile: true });
     }
-    if (privateKey() && !racked) await (page as Page).setExtraHTTPHeaders({ "x-paprika3d-key": privateKey() });
+    const authKey = privateKey();
+    if (authKey && !racked && served) {
+      // Scope x-paprika3d-key strictly to the harness's own localhost static server origin instead of global
+      // page.setExtraHTTPHeaders(), which would leak the key to every third-party or secondary origin the page requests.
+      const servedOrigin = served.url.origin;
+      const authCdp = await (page as Page).createCDPSession();
+      authCdp.on("Fetch.requestPaused", async (ev: { requestId: string; request: { url: string; headers?: Record<string, string> } }) => {
+        try {
+          const sameOrigin = (() => { try { return new URL(ev.request.url).origin === servedOrigin; } catch { return false; } })();
+          if (!sameOrigin) {
+            await authCdp.send("Fetch.continueRequest", { requestId: ev.requestId }).catch(() => {});
+            return;
+          }
+          const headers = Object.entries(ev.request.headers ?? {})
+            .filter(([name]) => name.toLowerCase() !== "x-paprika3d-key")
+            .map(([name, value]) => ({ name, value: String(value) }));
+          headers.push({ name: "x-paprika3d-key", value: authKey });
+          await authCdp.send("Fetch.continueRequest", { requestId: ev.requestId, headers }).catch(() => {});
+        } catch {
+          await authCdp.send("Fetch.continueRequest", { requestId: ev.requestId }).catch(() => {});
+        }
+      });
+      await authCdp.send("Fetch.enable", {
+        patterns: [{ urlPattern: `${servedOrigin}/*`, requestStage: "Request" }],
+      });
+    }
     // Firefox's is a launch pref (rack()), since BiDi has no media emulation
     if (opts.reducedMotion && !racked) await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
     // a server of the agent's own (python3 -m http.server) sends no cache-control, so Chrome reused edited modules on a
@@ -641,8 +764,11 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
     await load(() => page.goto(url));
     const loadMs = Date.now() - loadStart;
 
-    shedPictures(join(harnessDir(cwd), "runs"));
-    const runDir = join(harnessDir(cwd), "runs", new Date().toISOString().replace(/[:.]/g, "-"));
+    const externalRuns = process.env.PAPRIKA3D_RUNS_DIR?.trim();
+    const runsRoot = externalRuns ? resolve(externalRuns) : join(harnessDir(cwd), "runs");
+    shedPictures(runsRoot);
+    let runDir = join(runsRoot, new Date().toISOString().replace(/[:.]/g, "-"));
+    if (existsSync(runDir)) runDir = `${runDir}-${randomBytes(2).toString("hex")}`;
     mkdirSync(runDir, { recursive: true });
 
     const inQueue = new AsyncLocalStorage<true>();
@@ -703,7 +829,7 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
       close: async () => { await end(b!); },
     };
     let dropped: Promise<void> | undefined;
-    const [info, loads] = await page.evaluate(`[${DESCRIBE}, window.__harness?.loads ?? []]`) as [Game["info"], Game["loads"]];
+    const [info, loads, threeRevision] = await page.evaluate(`[${DESCRIBE}, window.__harness?.loads ?? [], window.__harness?.revision ?? null]`) as [Game["info"], Game["loads"], Game["threeRevision"]];
     const gpu = await page.evaluate(GPU_NAME) as string, adapter = await page.evaluate(ADAPTER).catch(() => "") as string;
     // puppeteer keeps the pressed keys and buttons on the page, not the document, so a navigation leaves them down (Game.held)
     const letGo = async () => {
@@ -716,7 +842,7 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
     const game: Game = {
       strayNavs: 0,
       browser: b, engine: { name: other ?? "chromium", version: await seat.version, ...instead && { instead } }, page, url, root, files, runDir, config, errors, warned, serverLog, held: new Set(), played: [], info, loads,
-      loadMs,
+      loadMs, threeRevision,
       gpu, adapter, software: SOFTWARE_GL.test(gpu) || /fallback|swiftshader/i.test(adapter),
       alive: seat.alive,
       ...watch && { progress },

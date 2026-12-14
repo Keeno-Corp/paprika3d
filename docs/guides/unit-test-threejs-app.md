@@ -161,7 +161,7 @@ interact {"steps": [{"key": "ArrowDown"}, {"key": "ArrowRight"}], "expect": {"pl
 
 {"changed":{"player":{"x":1,"z":1},"coins":[{"x":4,"z":0}],"score":10,"moves":2}}
 Expect: player.x 1 ✓ · player.z 1 ✓ · score 10 ✓ · coins.length 1 ✓
-Saved check "coin-pickup" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "coin-pickup" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 ```
 
 The wall stops the second step to the right, and a blocked step does not count as a move:
@@ -282,7 +282,7 @@ In Claude Code, the plugin's after-edit hook reruns the saved checks after each 
 
 ## What paprika3d does not do
 
-- It is not a Jest or Vitest runner, and paprika3d documents no command for running the checks in a CI pipeline. They run through the MCP server, in an agent session.
+- It is not a Jest or Vitest runner. Run saved checks in CI with `paprika3d check --ci --cwd . --url index.html`; use `--json` for machine-readable results.
 - It checks state through `window.__game.observe()`, not pixels. Whether the scene draws the state is a `look` question (the objects on screen, their boxes), and picture comparison is `look` with `save` and `compare`.
 - It does not test the rules apart from the page. Pure functions are still faster to test with a Node runner.
 

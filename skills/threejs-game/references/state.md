@@ -19,7 +19,9 @@ const world = await physics(state, {              // Rapier, in a worker; leave 
   platforms: { size: p => [p.w, p.h, p.d], type: 'fixed' },
   coins: { shape: 'sphere', size: [0.8], sensor: true },
 });
-loop({ state, physics: world, tick, render, describe });
+const game = loop({ state, physics: world, tick, render, describe });
+// mounting it again (a hot reload, a React effect's cleanup, a restart that rebuilds the game): end this one first
+import.meta.hot?.dispose(() => { game.stop(); world.close(); });
 ```
 
 - `tick(inputs)` is the game's rules for one frame. `inputs` are the key events since the last frame (`{ key }` on press, `{ key, down: false }` on release, `key` being the `event.code`: `KeyW`, `Space`, `ArrowLeft`, whatever Shift or the layout; a held key's repeats are no new press) and `act()` objects. Read and write only `state` and `world`. Use `state.random()`, never `Math.random`. `tick` runs once per 1/60 s of game time whatever the display's rate (twice a frame at 30 fps, every other frame at 120), so treat one tick as 1/60 s and never read time. Only the first tick of a frame gets that frame's inputs.
@@ -44,7 +46,7 @@ function tick(inputs) {                           // walk with held keys, fall w
 - Call `loop` before any `renderer.compileAsync`: the first frame draws the plain scene, and the effects (`water()`, `foliage()`, `post()`, scan materials, a noise sky) join after it from `render`, each batch compiled with `compileAsync` and added when it resolves, never awaited before `loop` nor held with `__clock.hold` (`optimize.md`, Load time).
 - Measure the staged load cold with `perf` or `open` and `network: "broadband"` (20 Mbps, 40 ms, no cache; `{ downKbps, upKbps, latencyMs }` for another), never a hand-written throttle: the first-visit line gives the first scene frame, the bytes before it, and whether a software renderer drew it (then only the bytes count).
 - A river's `water({ flow })` moves what `float()` holds, so float logs, boats and the player's raft in `tick` (once a tick, after `water.update(seconds)` with the game's seconds kept in the store, ticks / 60), copy their x, z into the store, and keep that drift out of `render`; `water.current(x, z)` gives a raft's steering or a paddle the current to work against. A floating thing with its own physics body takes `drift: 0` and the current as a force instead.
-- `loop` sets `window.__game`, listens for keys, and keeps a short rewind in memory: `back(n)` on what it returns. `setState` on a body's `x/y/z` teleports it and stops it, unless the same state gives `vx/vy/vz`. Nothing is written to disk.
+- `loop` sets `window.__game`, listens for keys, and keeps a short rewind in memory: `back(n)` on what it returns. `stop()` on it ends that loop (its frames, its key listeners, and `window.__game` if a newer loop has not taken it; safe to call twice, and from inside `tick`, which is then the last thing it runs), so a game mounted again never ticks or takes a key twice; `world.close()` after it ends the physics, which `stop()` leaves open and ready for a `loop` mounted on it next. `setState` on a body's `x/y/z` teleports it and stops it, unless the same state gives `vx/vy/vz`. Nothing is written to disk.
 
 ## Its Rapier and the project's
 

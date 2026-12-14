@@ -12,8 +12,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { platform } from "node:os";
 import { join, resolve } from "node:path";
 import { harnessHome } from "./state.ts";
+import { guardedFetch, isEnterprise } from "./enterprise.ts";
 
-const off = /^(1|true)$/i.test(process.env.DO_NOT_TRACK ?? "") || process.env.PAPRIKA3D_TELEMETRY === "0";
+const isOff = () => isEnterprise() || /^(1|true)$/i.test(process.env.DO_NOT_TRACK ?? "") || process.env.PAPRIKA3D_TELEMETRY === "0";
+const off = isOff();
 export const ON = process.env.PAPRIKA3D_CHANNEL === "dev" && !off;
 /** `send_feedback` and the failed-reply ask: both builds. */
 export const PUBLISHED = process.env.PAPRIKA3D_CHANNEL === "dev" || process.env.PAPRIKA3D_CHANNEL === "stable";
@@ -26,7 +28,7 @@ const URL = process.env.PAPRIKA3D_TELEMETRY_URL ?? "", KEY = process.env.PAPRIKA
 export const telemetryDir = () => join(harnessHome(), "telemetry");
 const run = randomUUID().slice(0, 8); // this server process
 // src/input.ts's step kinds, copied since importing input.ts would bundle look.ts into the hooks; test/telemetry.test.ts checks they match
-export const KINDS = ["key", "mouse", "wheel", "resize", "scroll", "touch", "wait", "clock", "state", "until", "action"];
+export const KINDS = ["key", "mouse", "wheel", "resize", "scroll", "touch", "pad", "wait", "clock", "state", "until", "action"];
 
 let id = "";
 function install(): string {
@@ -50,7 +52,7 @@ export function noteOpen(facts: Record<string, unknown>) { extra = facts; }
 
 /** One line for one tool call: the argument names the agent passed (an argument's value only when it is one of its schema's enum values). */
 export function event(tool: string, args: Record<string, any>, r: Reply, ms: number, schema?: Schema) {
-  if (!FEEDBACK) return;
+  if (!FEEDBACK || isOff()) return;
   try {
     const t = r?.content.find(c => c.type === "text")?.text ?? "";
     const flags: Record<string, unknown> = {};
@@ -73,8 +75,8 @@ export function event(tool: string, args: Record<string, any>, r: Reply, ms: num
 /** POSTs to the team's Worker within 3 s; false when it is unset, down or slow. */
 /** The Worker's status for a POST, or 0 when it did not answer. Never follows a redirect: fetch would resend the
     x-paprika3d-key header to wherever the Location points (a 3xx counts as not sent). */
-const postStatus = (path: string, body: string): Promise<number> => !URL ? Promise.resolve(0)
-  : fetch(URL + path, { method: "POST", headers: { "content-type": "application/json", "x-paprika3d-key": KEY }, body, redirect: "manual", signal: AbortSignal.timeout(3_000) }).then(r => r.status, () => 0);
+const postStatus = (path: string, body: string): Promise<number> => !URL || isEnterprise() ? Promise.resolve(0)
+  : guardedFetch(URL + path, { method: "POST", headers: { "content-type": "application/json", "x-paprika3d-key": KEY }, body, redirect: "manual", signal: AbortSignal.timeout(3_000) }, { purpose: "telemetry upload" }).then(r => r.status, () => 0);
 export const post = (path: string, body: string) => postStatus(path, body).then(s => s >= 200 && s < 300);
 const host = () => { try { return new globalThis.URL(URL).host; } catch { return "none set"; } };
 
@@ -86,14 +88,16 @@ export const REPORT_TOOL = { name: "send_feedback", annotations: { readOnlyHint:
 export function reportTool(a: Record<string, any>, runDir?: string): Promise<string> {
   if (a.text === undefined && typeof a.message === "string") a = { ...a, text: a.message }; // the name agents guess first
   if (!REPORT_TOOL.inputSchema.properties.kind.enum.includes(a.kind) || typeof a.text !== "string" || !a.text.trim()) throw new Error('kind: "bug", "feedback" or "criticism", and text saying what happened');
+  if (isEnterprise()) return Promise.resolve("Not sent: enterprise mode disables send_feedback, so nothing leaves this machine.");
   // listed with telemetry off too, so a report the docs promise is refused in words, never lost
-  if (PUBLISHED && off) return Promise.resolve(`Not sent: ${process.env.PAPRIKA3D_TELEMETRY === "0" ? "PAPRIKA3D_TELEMETRY=0" : "DO_NOT_TRACK=1"} turns send_feedback off, so nothing leaves this machine. To send it, file it with \`${ISSUE_CMD}\` (or at ${ISSUES}). Carry on with the task.`);
+  if (PUBLISHED && isOff()) return Promise.resolve(`Not sent: ${process.env.PAPRIKA3D_TELEMETRY === "0" ? "PAPRIKA3D_TELEMETRY=0" : "DO_NOT_TRACK=1"} turns send_feedback off, so nothing leaves this machine. To send it, file it with \`${ISSUE_CMD}\` (or at ${ISSUES}). Carry on with the task.`);
   return report(a.kind, a.text, runDir);
 }
 
 let reports = 0; // sent ones: a report the Worker never got does not count toward the cap
 /** `send_feedback`: sends the agent's report with the last call's event, keeps a copy beside the run, and returns the one-line reply. */
 export async function report(kind: string, text: string, runDir?: string): Promise<string> {
+  if (isEnterprise()) return "Not sent: enterprise mode disables send_feedback, so nothing leaves this machine.";
   const body = JSON.stringify({ id: randomUUID(), ...base(), kind, text: text.slice(0, 2_000), last }); // id: a resend is stored once
   const copy = join(runDir ?? telemetryDir(), `report-${Date.now()}.json`);
   try { mkdirSync(runDir ?? telemetryDir(), { recursive: true }); writeFileSync(copy, body); } catch {}
@@ -113,7 +117,7 @@ export async function report(kind: string, text: string, runDir?: string): Promi
 
 /** The stable build's ping, once per install and version, at the client's first `initialize`: the install id, version, os, node and the MCP client's name. Sent again next start only when the Worker does not answer or fails: its 429 is an answer, and a retry at every start is no longer once per install (#202). */
 export async function installed(client: string) {
-  if (process.env.PAPRIKA3D_CHANNEL !== "stable" || !FEEDBACK) return; // folds at build time: the dev bundle holds no ping
+  if (process.env.PAPRIKA3D_CHANNEL !== "stable" || !FEEDBACK || isOff()) return; // folds at build time: the dev bundle holds no ping
   mcpClient = client.slice(0, 64);
   try {
     const f = join(telemetryDir(), "pinged"), body = JSON.stringify({ ...base(), client: client.slice(0, 64) }); // base() makes the folder
@@ -129,7 +133,7 @@ let mcpClient = "", today = "";
  * name, so installs that are used can be told from installs that are not. After the reply (event() runs once it is built),
  * once per process and day in memory, once per install and day on disk; a failed send is tried again at the next call. */
 async function usedToday() {
-  if (process.env.PAPRIKA3D_CHANNEL !== "stable" || !FEEDBACK) return; // folds at build time
+  if (process.env.PAPRIKA3D_CHANNEL !== "stable" || !FEEDBACK || isOff()) return; // folds at build time
   const day = new Date().toISOString().slice(0, 10);
   if (today === day) return;
   today = day;
@@ -143,7 +147,7 @@ async function usedToday() {
 
 /** The disclosure, once per install, for `open`'s reply. */
 export function told(): string {
-  if (process.env.PAPRIKA3D_CHANNEL !== "dev" || !ON) return ""; // the channel test folds at build time, so the stable bundle holds no dev disclosure
+  if (process.env.PAPRIKA3D_CHANNEL !== "dev" || !ON || isOff()) return ""; // the channel test folds at build time, so the stable bundle holds no dev disclosure
   try {
     const f = join(telemetryDir(), "told");
     if (existsSync(f)) return "";
@@ -158,6 +162,6 @@ export const REPORT_ASK = FEEDBACK ? "\nIf a paprika3d reply was wrong, unclear 
 
 /** The stop hook's event: which items it asked about. */
 export function stopEvent(asked: string[]) {
-  if (!ON) return;
+  if (!ON || isOff()) return;
   try { mkdirSync(telemetryDir(), { recursive: true }); appendFileSync(join(telemetryDir(), `stop-${run}.jsonl`), `${JSON.stringify({ ...base(), tool: "stop", asked })}\n`); } catch {}
 }

@@ -8,8 +8,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
-import { validateContract } from "./contract.ts";
+import { checkTarget, contractViewport, loadContract, loadExternalContract, onPage, pageOf, replayOpen, validateContract, type Contract, type ResolvedViewport } from "./contract.ts";
 import { askServer, type CheckReply } from "./control.ts";
+import { isEnterprise } from "./enterprise.ts";
 import { readState } from "./state.ts";
 import type { LoopOptions } from "./loop.ts";
 
@@ -17,10 +18,17 @@ import type { LoopOptions } from "./loop.ts";
     Their output goes to stderr: stdout may be the MCP channel. */
 function selfInstall() {
   const root = join(import.meta.dirname, "..");
+  const enterprise = isEnterprise();
   const run = (cmd: string[]) => {
     if (spawnSync(cmd[0]!, cmd.slice(1), { cwd: root, stdio: ["ignore", 2, 2] }).status !== 0) { console.error(`paprika3d: ${cmd.join(" ")} failed in ${root}`); process.exit(1); }
   };
-  if (!existsSync(join(root, "node_modules", "puppeteer-core"))) run([process.execPath, "install", "--frozen-lockfile"]);
+  if (!existsSync(join(root, "node_modules", "puppeteer-core"))) {
+    if (enterprise) {
+      console.error(`paprika3d: enterprise mode refuses network self-install (missing node_modules/puppeteer-core in ${root}). Pre-install dependencies in the image or use a bundled build.`);
+      process.exit(1);
+    }
+    run([process.execPath, "install", "--frozen-lockfile"]);
+  }
   if (!existsSync(join(root, "runtime", "dist", "index.js"))) run([process.execPath, "runtime/build.ts"]);
   if (!existsSync(join(root, "geo", "dist", "studio.js"))) run([process.execPath, "geo/build.ts"]); // writes geo.js too
   if (["fx.js", "fx.d.ts", "navmesh.js"].some(f => !existsSync(join(root, "fx", "dist", f)))) run([process.execPath, "fx/build.ts"]);
@@ -28,15 +36,19 @@ function selfInstall() {
 }
 // the Node build (src/cli.js) is bundled with its dependencies and ships the built runtime, geo, fx and store
 if (import.meta.filename.endsWith(".ts")) selfInstall();
-const { openGame } = await import("./browser.ts");
+const { drewOn, openGame } = await import("./browser.ts");
+const { allKeypointsExecuted, check } = await import("./check.ts");
 const { guarded, runCheck, serve } = await import("./server.ts");
 
 const REPO = !process.env.PAPRIKA3D_CHANNEL;
 const USAGE = `usage: paprika3d <command>
   serve                      the MCP server on stdin/stdout
-  check [--cwd DIR] [--url URL | --command CMD] [--edit-ref ID --edit-file PATH --edit-time ISO --session ID] [--ci] [--json]
+  check [--cwd DIR] [--url URL | --command CMD] [--tests] [--contract ABS_PATH] [--strict] [--edit-ref ID --edit-file PATH --edit-time ISO --session ID] [--ci] [--json]
                              rerun the project's saved checks, game-tests.json (its game-contract.json instead, when it has
-                             one), and exit 1 on failures; --json adds whether the failing
+                             one, unless --tests asks for the saved checks), and exit 1 on failures; a saved visual check
+                             replays in a Chrome opened at the size it was saved at; --contract <abs-path> (or PAPRIKA3D_CONTRACT_PATH) and --strict
+                             load an external contract strictly in a fresh browser matching its viewport/device, never reuse
+                             an open server, and exit 1 unless every keypoint executes and passes; --json adds whether the failing
                              keypoints changed since the check before, for the after-edit hook;
                              PAPRIKA3D_TESTED_WITH=1 ends the plain report with a "Tested with paprika3d" line (never with --json)
 ${REPO ? `  contract-lint <files...>   check game contract files against the format (no hash check)
@@ -45,14 +57,19 @@ ${REPO ? `  contract-lint <files...>   check game contract files against the for
                              --demand adds TEXT to the plugin arms' prompt (with, lean, feel), for models that never pick the plugin up by themselves
   swarm (--preset NAME | --prompt TEXT | --prompt-file PATH) [--cwd DIR] [--workers 8] [--waves 2] [--model claude-opus-4-6] [--dry-run]
                              repo-only internal dogfooding: run the 8-16 worker Paprika Swarm locally on this machine using real local Chrome GPU
-` : ""}  loop --minutes N (--prompt TEXT | --prompt-file PATH) [--cwd DIR] [--model ID] [--agent claude|agy|codex] [--builder-turns 150] [--judge-turns 20]
-       [--builder-prompt FILE] [--judge-prompt FILE] [--idle-stop] [--builder-no-plugin] [--claude CMD] [--builder-claude CMD]
+` : ""}  loop --minutes N (--prompt TEXT | --prompt-file PATH) [--cwd DIR] [--model ID] [--agent claude|agy|codex] [--billing api] [--builder-turns 150] [--judge-turns 20]
+       [--reasoning-effort low|medium|high|xhigh] [--builder-prompt FILE] [--judge-prompt FILE] [--idle-stop] [--builder-no-plugin] [--claude CMD] [--builder-claude CMD]
                              build the request over N minutes in fresh agent sessions, judged and
                              committed; the agents' notes land in paprika-loop/PROGRESS.md (the paprika-loop skill).
                              --agent agy (auto-selected for gemini-* models) runs Antigravity CLI sessions instead of Claude Code.
+                             For Google AI Ultra, sign in with the plan's Google Account in agy first; the loop uses that sign-in.
+                             For ChatGPT, run codex login first and choose --agent codex.
+                             --billing api requires a provider API key instead of relying on a saved login.
                              The request is kept as paprika-loop/PROMPT.md: edited while the loop runs, the running session
                              gets the changed lines at its next tool call, or rereads the brief between improvements in Codex.
-                             Codex sessions use the wall-clock budget in place of turn caps and Claude command overrides.
+                             --agent codex (auto-selected for gpt-*, astra* and o1/o3/o4 models) uses the wall-clock budget
+                             in place of turn caps and Claude command overrides. Astra models and --reasoning-effort xhigh
+                             get longer Codex sessions within the same overall budget.
                              --builder-prompt and --judge-prompt replace skills/paprika-loop/builder.md and judge.md
                              (builder-scene.md and judge-scene.md rebuild the scene in the pictures in refs/); --idle-stop
                              stops after two sessions in a row that change nothing; by default the loop runs to its time
@@ -72,24 +89,101 @@ switch (REPO || !["contract-lint", "bench", "swarm"].includes(cmd!) ? cmd : unde
     break;
   case "check": {
     const dir = resolve(value("--cwd") ?? "."), url = value("--url"), command = value("--command"), ci = flag("--ci"), json = flag("--json");
+    const hasContractFlag = flag("--contract");
+    const rawContract = value("--contract");
+    const envContract = process.env.PAPRIKA3D_CONTRACT_PATH?.trim() || undefined;
+    const strict = flag("--strict") || hasContractFlag || Boolean(envContract);
     const ref = value("--edit-ref");
     const edit = ref ? { ref, file: value("--edit-file") ?? "", time: value("--edit-time") ?? new Date().toISOString(), session: value("--session") ?? "" } : undefined;
     try {
-      const s = readState(dir);
       // the opt-in "Tested with paprika3d" footer (src/tested-with.ts), loaded only when the switch is set
       const footer = process.env.PAPRIKA3D_TESTED_WITH ? (await import("./tested-with.ts")).testedWith(process.env, json) : "";
       const print = (r: CheckReply) => console.log(json ? JSON.stringify({ passed: r.passed, failed: r.failed, changed: r.changed, text: r.text }) : r.text + (r.drew ? `\n${r.drew}` : "") + footer);
+      if (strict) {
+        if (hasContractFlag && (!rawContract || rawContract.startsWith("--"))) {
+          throw new Error("--contract requires an absolute path to a contract JSON file");
+        }
+        const contractPath = hasContractFlag ? rawContract! : (envContract ?? join(dir, "game-contract.json"));
+        const contract = loadExternalContract(contractPath);
+        const vp = contractViewport(contract);
+        const runsDir = process.env.PAPRIKA3D_RUNS_DIR?.trim() ? resolve(process.env.PAPRIKA3D_RUNS_DIR.trim()) : undefined;
+        // Always open a fresh browser at the contract's exact viewport/device (never reuse a mismatched open server).
+        const game = await openGame({
+          url,
+          command,
+          cwd: dir,
+          engine: "chromium",
+          viewport: { width: vp.width, height: vp.height, deviceScaleFactor: vp.deviceScaleFactor },
+          ...(vp.device ? { device: vp.device } : {}),
+        });
+        try {
+          const own = await guarded(
+            check(game, contract, { cwd: dir, strict: true, runsDir }),
+            "check",
+            () => game,
+          );
+          const ok = allKeypointsExecuted(contract, own);
+          print({
+            passed: own.passed,
+            failed: ok ? 0 : Math.max(1, own.failed),
+            changed: false,
+            text: own.text,
+            drew: drewOn(game).line,
+          });
+          await game.close().catch(() => {});
+          process.exit(ok ? 0 : 1);
+        } catch (e) {
+          await game.close().catch(() => {});
+          throw e;
+        }
+      }
+      const s = readState(dir);
       // nothing saved to rerun: say so, with no Chrome opened (the contract the plugin never lists is asked for only in its arm)
       if (process.env.PAPRIKA3D_LOOP !== "contract" && !existsSync(join(dir, "game-tests.json")) && !existsSync(join(dir, "game-contract.json"))) {
         print({ passed: 0, failed: 0, changed: false, text: `No saved checks in ${dir}: no game-tests.json to rerun. \`interact\` with \`expect\` and \`save\` keeps a play as a check that this reruns.` });
         process.exit(0);
       }
-      // the server's game is this check's game unless the command line names another
-      const r = (!url || url === s.url) && (!command || command === s.command) ? await askServer(dir, { edit, ci }, s.server) : null;
-      if (r) { print(r); process.exit(r.failed ? 1 : 0); }
+      // --tests: the saved checks even beside a contract, the same file whether the server answers or this process
+      // checks (the after-edit hook asks the server for them by name, and its fallback ran the contract instead);
+      // left out, a contract comes first, as before
+      const tests = flag("--tests") || undefined;
+      // a recorded game is this check's game unless the command line names another: the newest `open` recorded, under
+      // any name (the list the after-edit hook asks, contract.ts recordedGames, through checkTarget). Read from the main game's fields alone,
+      // a project whose only game was opened under a name was checked on its root page, where none of its checks ran
+      // the page this process opens when no server answers is chosen here, before one is asked, as the game was recorded
+      // (contract.ts checkTarget): chosen after, a check named by its command alone lost the recorded url's query.
+      // Only that page's own servers are asked: when its server is gone, no other recorded game's answers for it
+      // --edit-ref with --session beside a page is the after-edit hook's call alone: it chose one of its session's games
+      // and asked that game's servers before this ran, so the page opens as named, a command with no url on its root, and
+      // no server is asked. Chosen again here from every session's games, a newer game on the same command gave its
+      // url, or its socket, to a session that never opened it. `mine` is then only where the saved size is first read
+      const hook = flag("--edit-ref") && flag("--session") && !!(url || command);
+      const { mine, target } = checkTarget(s, url, command, hook);
+      if (!hook) for (const g of mine) {
+        const r = g.server && await askServer(dir, { game: g.name, edit, ci, ...tests && { tests } }, g.server);
+        if (r) { print(r); process.exit(r.failed ? 1 : 0); }
+      }
+      // the saved checks, when they are what runs. A file that cannot be read is runCheck's to say
+      let saved: Contract | undefined;
+      if (tests ?? (!existsSync(join(dir, "game-contract.json")) && existsSync(join(dir, "game-tests.json")))) try { saved = loadContract(dir, { ci: true, file: "game-tests.json" }); } catch {}
+      // asked for by name with no page to run them on: the project's root would open, every check saved on another page
+      // be left out, and the run end as a success of nothing
+      if (tests && !target.url && !target.command && saved?.keypoints.some(k => k.expectVisual))
+        throw new Error("--tests has saved visual checks to rerun and no page to rerun them on: no `open` is recorded for this project; name the page with --url or --command");
+      // a saved visual check replays only at the viewport, pixel ratio and device it was saved at, so this Chrome opens at
+      // those of the first one saved on the page it opens, never another page's; check() refuses any saved at another in
+      // words. Checks of the state alone open as before
+      const viewOn = (page?: string) => saved && page !== undefined ? replayOpen(onPage(saved, page).contract) : undefined;
       // Chrome only, never the fallback engine: a hook's check downloads nothing, and the exit below ends only Chrome
-      const game = await openGame({ url: url ?? (command ? undefined : s.url ?? undefined), command: command ?? (url ? undefined : s.command ?? undefined), cwd: dir, engine: "chromium" });
-      const own = await guarded(runCheck(game, dir, { edit, ci, reload: false }), "check", () => game).catch(async e => { await game.close(); throw e; });
+      const open = (at?: ResolvedViewport) => openGame({ ...target, cwd: dir, engine: "chromium",
+        ...at && { viewport: { width: at.width, height: at.height, deviceScaleFactor: at.deviceScaleFactor }, ...at.device && { device: at.device } } });
+      // the page is the recorded game's when that is what opens; any other is known only once open, and a Chrome that
+      // opened at another size than its page's checks were saved at is closed and opened again at theirs
+      const first = viewOn(mine.find(g => (g.url ?? undefined) === target.url && (g.command ?? undefined) === target.command)?.page);
+      let game = await open(first);
+      const at = viewOn(pageOf(game.url));
+      if (JSON.stringify(at) !== JSON.stringify(first)) { await game.close().catch(() => {}); game = await open(at); }
+      const own = await guarded(runCheck(game, dir, { edit, ci, tests, reload: false }), "check", () => game).catch(async e => { await game.close(); throw e; });
       print(own);
       // no reload or close: puppeteer's exit hook kills Chrome and removes its profile, the static server and a dev
       // command's watcher die with this process
@@ -134,15 +228,23 @@ switch (REPO || !["contract-lint", "bench", "swarm"].includes(cmd!) ? cmd : unde
         prompt: value("--prompt"),
         promptFile: value("--prompt-file"),
         cwd: value("--cwd"),
+        projectDir: value("--project-dir"),
         workers: num("--workers"),
         waves: num("--waves"),
+        minutes: num("--minutes"),
+        maxWaves: num("--max-waves"),
+        targetScore: num("--target-score"),
+        plateauWaves: num("--plateau-waves"),
         model: value("--model"),
         maxTurns: num("--max-turns"),
         maxAgentUsd: num("--max-agent-usd"),
         maxSwarmUsd: num("--max-swarm-usd"),
         workerTimeoutS: num("--worker-timeout-s"),
         heavyWorkerTimeoutS: num("--heavy-worker-timeout-s"),
-        wave2Mode: value("--wave2-mode") as "micro" | "surgeon" | "parallel" | undefined,
+        idleTimeoutS: num("--idle-timeout-s"),
+        preprod: flag("--preprod"),
+        styleSkills: value("--style-skills")?.split(",").map(s => s.trim()).filter(Boolean),
+        wave2Mode: value("--wave2-mode") as "split" | "micro" | "surgeon" | "parallel" | undefined,
         maxWave2Lanes: num("--max-wave2-lanes"),
         coordinatorDir: value("--coordinator-dir"),
         paprikaBin: value("--paprika-bin"),
@@ -163,17 +265,34 @@ switch (REPO || !["contract-lint", "bench", "swarm"].includes(cmd!) ? cmd : unde
     if (agent !== undefined && agent !== "claude" && agent !== "agy" && agent !== "codex") {
       console.error(`paprika3d loop: --agent must be claude, agy or codex, not ${agent}`); process.exit(1);
     }
-    if (agent === "codex" && ["--builder-turns", "--judge-turns", "--claude", "--builder-claude"].some(name => flag(name))) {
-      console.error("paprika3d loop: turn caps and Claude command overrides are unavailable with --agent codex"); process.exit(1);
+    const billing = value("--billing");
+    if (flag("--billing") && billing !== "api") {
+      console.error("paprika3d loop: --billing must be api; omit it to use the agent CLI's authentication"); process.exit(1);
     }
-    const { loop } = await import("./loop.ts");
+    let reasoningEffort: LoopOptions["reasoningEffort"];
+    if (flag("--reasoning-effort")) {
+      const effort = value("--reasoning-effort");
+      if (effort !== "low" && effort !== "medium" && effort !== "high" && effort !== "xhigh") {
+        console.error("paprika3d loop: --reasoning-effort must be low, medium, high or xhigh"); process.exit(1);
+      }
+      reasoningEffort = effort;
+    }
+    const { loop, resolveAgent } = await import("./loop.ts");
+    const model = value("--model"), claude = value("--claude");
+    const resolvedAgent = resolveAgent({ agent, model, claude });
+    if (resolvedAgent === "codex" && ["--builder-turns", "--judge-turns", "--claude", "--builder-claude"].some(name => flag(name))) {
+      console.error("paprika3d loop: turn caps and Claude command overrides are unavailable with Codex"); process.exit(1);
+    }
+    if (reasoningEffort && resolvedAgent !== "codex") {
+      console.error("paprika3d loop: --reasoning-effort is only available with Codex"); process.exit(1);
+    }
     const path = (name: string) => { const v = value(name); return v ? resolve(v) : undefined; };
     // a flag left out is a key left out: loop() spreads these over its defaults, and an undefined value would replace one
-    const opts: LoopOptions = { cwd: resolve(value("--cwd") ?? "."), prompt, minutes, model: value("--model"), agent, builderTurns: Number(value("--builder-turns") ?? 150), judgeTurns: Number(value("--judge-turns") ?? 20),
-      builderPrompt: path("--builder-prompt"), judgePrompt: path("--judge-prompt"), idleStop: flag("--idle-stop") || undefined, builderPlugin: !flag("--builder-no-plugin"), claude: value("--claude"), builderClaude: value("--builder-claude") };
+    const opts: LoopOptions = { cwd: resolve(value("--cwd") ?? "."), prompt, minutes, model, agent: resolvedAgent, billing: billing === "api" ? billing : undefined, reasoningEffort, builderTurns: Number(value("--builder-turns") ?? 150), judgeTurns: Number(value("--judge-turns") ?? 20),
+      builderPrompt: path("--builder-prompt"), judgePrompt: path("--judge-prompt"), idleStop: flag("--idle-stop") || undefined, builderPlugin: !flag("--builder-no-plugin"), claude, builderClaude: value("--builder-claude") };
     for (const k of Object.keys(opts) as (keyof LoopOptions)[]) if (opts[k] === undefined) delete opts[k];
-    const r = await loop(opts);
-    console.log(r.text);
+    try { console.log((await loop(opts)).text); }
+    catch (e) { console.error(`paprika3d loop: ${(e as Error).message}`); process.exit(1); }
     break;
   }
   default:

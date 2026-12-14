@@ -305,7 +305,7 @@ interact {"steps":[{"state":{"quest":"accepted","goose":"following","player":{"x
 
 {"changed":{"quest":"done","goose":"home","player":{"z":-1},"pip":{"x":1.2,"z":-2.1}}}
 Expect: quest "done" ✓ · goose "home" ✓ · node null ✓
-Saved check "goose-returned" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "goose-returned" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 ```
 
 E opened the box on the `found` node, the one choice closed it and set the quest to done, and Pip moved to the stall. If a later edit breaks a branch, that saved check says so.

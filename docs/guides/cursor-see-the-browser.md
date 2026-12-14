@@ -209,7 +209,7 @@ mouse down at (640, 747): over stone (Group, 10 units)
 mouse move at (640, 790): over ice (Mesh, 10.1 units)
 toButton: 12 → 0 at frame 388; first changed at frame 3
 Expect: toButton 0 ✓ · inHouse true ✓
-Saved check "sweep-120-frames-to-the-button" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "sweep-120-frames-to-the-button" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 ```
 
 The stone came to rest on the button, z -6, on frame 392. Sweeping for 60 frames instead left it 1.42 short, in the house, and 180 frames carried it over the button and 1.26 past:

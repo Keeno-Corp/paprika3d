@@ -295,7 +295,7 @@ interact {"steps": [{"key": "ArrowRight", "frames": 90}], "expect": {"player.x":
 {"changed":{"player":{"x":4.3}}}
 Motion (player): travelled 4.3 units, it stopped at frame 66 and did not move again.
 Expect: player.x 4.3 ✓
-Saved check "east-wall" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "east-wall" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 
 interact {"steps": [{"state": {"player": {"x": 3.5, "z": 0}}}, {"key": "ArrowRight", "down": true, "frames": 0}, {"key": "ArrowUp", "frames": 60}, {"key": "ArrowRight", "down": false}], "expect": {"player.x": [4.29, 4.31], "player.z": [-2.9, -2.7]}, "save": "slide-north"}
 

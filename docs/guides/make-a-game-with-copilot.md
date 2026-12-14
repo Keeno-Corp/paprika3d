@@ -287,7 +287,7 @@ interact {"steps":[{"key":"ArrowRight","frames":60},{"key":"ArrowLeft","frames":
 ball.r: 0.3 → 0.49 at frame 57; first changed at frame 1
 ball.x: 0 → peak 4 at frame 60 → 0 at frame 120; first changed at frame 1
 Expect: ball.r 0.49 ✓
-Saved check "no-growth-on-a-rolled-track" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "no-growth-on-a-rolled-track" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 ```
 
 The ball grew on the way out and stopped growing at frame 57, just before the turn; on the way back over its own track it stayed at 0.49. Next, a real play: hold the up arrow from the start until the ball reaches the spot (an `until` step), let go, and press Space:

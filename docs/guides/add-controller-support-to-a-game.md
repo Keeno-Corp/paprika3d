@@ -204,7 +204,7 @@ z: 0 → -6.19 at frame 60; first changed at frame 2
 Expect: dashes 1 ✓
 ```
 
-For the pad side, `eval` runs code inside the game's page. This code replaces `navigator.getGamepads` with a fake pad whose stick rests at 0.1 and -0.08, waits 30 frames, pushes the stick to 0.8, waits again, then holds the bottom button for 30 frames:
+For the pad side, use `interact` steps such as `{ pad: { axes: [0.8], buttons: [true] }, frames: 30 }` to set a virtual controller, and `{ pad: {} }` to release the controls. The measurement below used `eval` to replace `navigator.getGamepads` with a fake pad whose stick rests at 0.1 and -0.08, waits 30 frames, pushes the stick to 0.8, waits again, then holds the bottom button for 30 frames:
 
 ```text
 eval {"code": "const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));\nconst pad = { id: \"test pad\", connected: true, axes: [0.1, -0.08, 0, 0], buttons };\nnavigator.getGamepads = () => [pad];\nconst frames = async n => { for (let i = 0; i < n; i++) await new Promise(r => requestAnimationFrame(r)); return window.__game.observe(); };\nwindow.__game.setState({ x: 0, z: 0, speed: 0, dashes: 0 });\nconst resting = await frames(30);\npad.axes[0] = 0.8;\nconst pushed = await frames(30);\nbuttons[0].pressed = true;\nconst held = await frames(30);\nreturn { resting, pushed, held };"}

@@ -3,9 +3,9 @@
 // is a new iteration" (state.ts) and "this check result is stale" (check, the hook), so they can never disagree. A binary
 // counts because agents write them between calls (`eval { save }`, `model_run`'s save): a texture saved into the project
 // reached the page only at the next `open` (#168). Harness output, build output, dependencies and dot-folders are left out.
-import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { closeSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
 import { extname, join, sep } from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, type Hash } from "node:crypto";
 
 // paprika3d/ at any depth: a game in a subfolder of the project keeps its runs there, and hashing them reloaded the page
 // on every call and failed a call whose walk met a run folder deleted under it (#209)
@@ -22,6 +22,21 @@ const BINARY = new Set([
   ".glb", ".gltf", ".bin", ".fbx", ".obj", ".blend", ".mp3", ".ogg", ".wav", ".m4a", ".mp4", ".webm", ".woff", ".woff2", ".ttf", ".otf", ".wasm", ".zip",
 ]);
 
+/** sha256 hex of a check file's bytes (game-tests.json, game-contract.json). Those files are left out of the source
+    fingerprint above, so a check's result is bound to them by this instead: a changed threshold is a change of the
+    checks, never of the sources (no reload, no iteration). */
+export const digest = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+/** `digest` of `<cwd>/<file>` as it is now, or undefined when it cannot be read (removed). */
+export const checksDigest = (cwd: string, file: string): string | undefined => { try { return digest(readFileSync(join(cwd, file))); } catch { return undefined; } };
+
+// one buffer for every source file's bytes, so a large text file (a bundle, level data) is never held whole: every byte
+// is still hashed, in order, so the fingerprint is the one a whole read gave
+const CHUNK = Buffer.allocUnsafe(1 << 16);
+function hashFile(h: Hash, file: string) {
+  const fd = openSync(file, "r");
+  try { for (let n: number; (n = readSync(fd, CHUNK, 0, CHUNK.length, null)) > 0;) h.update(CHUNK.subarray(0, n)); } finally { closeSync(fd); }
+}
+
 /** sha256 hex over every source file under `cwd`, in sorted path order. */
 export const fingerprint = (cwd: string): string => fingerprints(cwd).sources;
 
@@ -32,7 +47,7 @@ export function fingerprints(cwd: string, { assets = false } = {}): { sources: s
   sourceFiles(cwd, (path, binary) => {
     if (!binary) {
       h.update(`${path}\0`); // the path too, so a rename is a change
-      h.update(readFileSync(join(cwd, path)));
+      hashFile(h, join(cwd, path));
       h.update("\0");
       return;
     }

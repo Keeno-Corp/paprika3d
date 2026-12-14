@@ -30,7 +30,7 @@ The report also lists image and `.glb` files under the project folder whose text
 
 ## Adding the runtime layer
 
-When the game does not import the runtime yet, `perf` with `optimize: true` puts the built runtime in the project root as `three-runtime.js` and says so. Import it (`import { install } from "./three-runtime.js"`, or `"../three-runtime.js"` from `src/`) and call `install()` at the top of the entry file, before the renderer is made. Never read, copy or edit that file: it is a 110 KB minified bundle the harness keeps current. It does nothing until switches are kept: `perf` with `optimize: true` tries them once the game, reopened with the `open` tool, imports the runtime.
+When the game does not import the runtime yet, `perf` with `optimize: true` puts the built runtime in the project root as `three-runtime.js` and says so. Import it (`import { install } from "./three-runtime.js"`, or `"../three-runtime.js"` from `src/`) and call `install()` at the top of the entry file, before the renderer is made. Never read, copy or edit that file: it is a minified bundle the harness keeps current. It does nothing until switches are kept: `perf` with `optimize: true` tries them once the game, reopened with the `open` tool, imports the runtime.
 
 The layer must be imported by the game itself (only the game's own copy of three can be patched):
 

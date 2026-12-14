@@ -1,5 +1,7 @@
 # Surfaces: shape, form, material
 
+> **Packaging note:** The upstream command examples in this reference are historical. This package does not ship the upstream browser capture, round, look, rigid, record, refkit, harness or server scripts, or upstream `source/`, `generated/`, upscaled and loop gallery assets. Use the paprika3d tools and two engine stills listed in [SKILL.md](../SKILL.md#0-in-paprika3d).
+
 **Read this when:** you paint anything into a layer; a mass reads as a flat fill, a low-poly mosaic, a sticker or the
 wrong material; a turned or sloping face is drawn face-on; a pattern reads as noise far away or as blobs up close; a
 row of things reads as one thing stamped; you need a surface that is glossy, lit through, mirroring or unlit.

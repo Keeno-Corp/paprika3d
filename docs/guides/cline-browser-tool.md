@@ -244,7 +244,7 @@ mouse down at (640, 268): over nothing in the scene
 draw: 0 → peak 1 at frame 60 → 0 at frame 62; first changed at frame 1
 arrow.z (in observe() from frame 62): -0.66 → -24.95 at frame 99; first changed at frame 63
 Expect: last.ring 1 ✓ · last.points 5 ✓
-Saved check "full-draw-into-the-gold" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "full-draw-into-the-gold" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 ```
 
 The arrow struck at a height of 1.42 against the gold's centre at 1.4: ring 1, five points. The mouse step said "over nothing in the scene" because the aim point is in the sky above the target, which is right for this shot.

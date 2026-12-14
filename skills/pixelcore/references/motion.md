@@ -1,5 +1,7 @@
 # Motion: animating any shape
 
+> **Packaging note:** The upstream command examples in this reference are historical. This package does not ship the upstream browser capture, round, look, rigid, record, refkit, harness or server scripts, or upstream `source/`, `generated/`, upscaled and loop gallery assets. Use the paprika3d tools and two engine stills listed in [SKILL.md](../SKILL.md#0-in-paprika3d).
+
 **Read this when:** something in the frame should move and no kit is named after it; a moving thing boils, pops,
 slides, tears or moves like a machine; five things sway with five different rhythms; you have a clip, a GIF or a
 sentence describing a motion and need it in the engine; a loop does not close; a far plane re-forms when the camera

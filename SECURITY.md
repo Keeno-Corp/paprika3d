@@ -61,8 +61,7 @@ a loop only in a folder you are happy for an agent to change.
 
 ### What leaves your machine
 
-Besides the pages you open, which make their own requests, only these three tools send data, and only when the agent
-calls them. The one other message is the install ping, below.
+Besides the pages you open, which make their own requests, the stable build sends the following tool requests and pings:
 
 - **`asset_search`** sends the search words and filters to `https://assets.keeno.dev`, and, with `image`, the cropped
   picture as a JPEG. Each request names the agent's model (`model`, when the agent gives it) or else the agent client's
@@ -74,7 +73,9 @@ calls them. The one other message is the install ping, below.
   (an option's value only when it is one of the tool's fixed choices), whether it failed and its error's first line with
   URLs and paths taken out (160 characters at most), a random install id, the paprika3d version, the OS and Node's major
   version. A copy is kept on your machine. At most 20 reports a session. `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` turns
-  it off. The stable build writes and sends no usage telemetry.
+  it off. The stable build does not log or send per-tool usage telemetry.
+- **`sheet`** sends the prompt and any reference pictures needed for generation to the configured provider (fal,
+  Gemini, OpenAI, Meshy, Tripo or Scenario, depending on the request). A local contact sheet does not send them.
 - **The install ping:** when the MCP server first starts after an install or an update, it sends the random install
   id, the paprika3d version, the OS, Node's major version and the MCP client's name and version (such as
   `claude-code/2.1.130`), so the team can count installs. Nothing about your project. The server adds a keyed hash of

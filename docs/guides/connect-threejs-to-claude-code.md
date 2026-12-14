@@ -28,7 +28,7 @@ Claude Code already writes three.js. What it cannot do on its own is see the res
 | **MCP server only** | The tools, no skills or hooks | Register `npx -y paprika3d serve` as a stdio MCP server |
 | **Skills only** | Instructions for writing and checking three.js, no tools to run the page | `npx skills add Keeno-Corp/paprika3d` |
 
-The plugin is the one to pick in Claude Code: it is the same server plus the parts that make Claude use it without being asked. The MCP-server-only setup is for other clients such as Cursor and Codex ([install](/install) has each client's line). Skills alone tell Claude how to write the scene but leave it unable to open the page; [three.js MCP server vs agent skills](/guides/threejs-mcp-server-vs-agent-skills) goes through the difference.
+The plugin is the one to pick in Claude Code: it is the same server plus the parts that make Claude use it without being asked. The MCP-server-only setup works with clients such as Cursor; Codex can also use the native plugin ([install](/install) has each client's line). Skills alone tell Claude how to write the scene but leave it unable to open the page; [three.js MCP server vs agent skills](/guides/threejs-mcp-server-vs-agent-skills) goes through the difference.
 
 ## What you need
 
@@ -54,7 +54,7 @@ Start a new Claude Code session afterwards. The tools' full names start `mcp__pl
 - **`interact`** holds keys, moves the mouse or touches for an exact number of frames, checks an expected state and can save the play as a check.
 - **`observe`** and **`eval`** read the scene graph or the game's own state; **`test`** reruns the saved checks; **`perf`** measures frame time and draw calls.
 
-The `threejs-game` skill, which Claude loads by itself, says when to call each one. The after-edit hook reruns the saved checks after each edit and speaks only when one starts or stops failing, and another hook reminds Claude before it stops if it never opened the page. The [tools page](/tools) lists every tool.
+The `threejs-game` skill, which Claude loads by itself, says when to call each one. The after-edit hook reruns the saved checks after each edit and speaks only when one starts or stops failing, and can note after the first page edit that Claude has not opened it. The stop hook reports unchecked changes or new faults on a page the session opened. The [tools page](/tools) lists every tool.
 
 ## The first request
 

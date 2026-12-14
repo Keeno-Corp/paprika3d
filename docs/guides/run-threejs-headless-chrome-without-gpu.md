@@ -186,7 +186,7 @@ Do not trust on SwiftShader: frame times, frames per second and anything tuned b
 
 Expect calls to be slower: the first frames of a large scene take seconds in software, and `look` with `sheet` reloads and replays the page for each cell.
 
-A `WebGPURenderer` page has no WebGPU in this headless Chrome: paprika3d passes no WebGPU flag, since headless Linux cannot present a WebGPU canvas, so three.js runs such a page on its WebGL 2 backend here.
+On Linux without `/dev/dri`, paprika3d enables WebGPU over SwiftShader by default. A page can draw with software WebGPU or fall back to WebGL 2; read `open`'s GPU line to see what it actually used.
 
 ## What paprika3d does not do
 

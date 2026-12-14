@@ -125,8 +125,8 @@ This is a separate question after style, not a hidden assumption or a confused �
 | creature battle, game scene, anime/movie fight | Research Before You Model → Field Notes: Two-Creature Combat → Creature Anatomy → System And Combat Animation → Combat Readability → Verification |
 | aquarium, pool, harbour | Cast → base rig → Water templates → Vehicles (boat) → Effects → Verification |
 | station, airport, hotel, transit | Service And Queue → Vehicles → Crowd Variation → Verification |
-| stage, festival, parade | Cast → Secondary Motion → Crowd Variation → System Grammar → Verification |
-| farm, garden, nature | Creature Anatomy → Ambient Loops → Effects → Verification |
+| stage, festival, parade | Cast → Secondary Motion → Crowd Variation → System And Combat Animation → Verification |
+| farm, garden, nature | Creature Anatomy → Ambient Loops (`templates/DESIGN.md`) → Effects → Verification |
 
 The narrative shape is place + repeated ritual + interruption + consequence.
 Educational scenes instead use mechanism + causal sequence + observable result;
@@ -237,6 +237,5 @@ Read only the topic the next step needs: `references/INDEX.md` routes them. Ever
 `references/research-before-you-model.md` and `references/the-detail-bar.md`; narrative builds add
 `references/one-prompt-one-build.md`, `references/the-animation-bar.md` and the chosen look's recipe
 (`references/palette-and-the-post-pass.md`, `references/optional-stroked-toon-preset.md` or
-`references/optional-pixel-stroke-hybrid.md`). Section names quoted above (`Verification`, `Detail Recipes`,
-`Night, Practicals And Headlights`, `Machine Grammar` and the rest) are headings in those files.
+`references/optional-pixel-stroke-hybrid.md`). Use the reference index to find the topics named above.
 `references/profile-boundary.md` holds the profile, occupied-space and asset-workflow rules and the execution index.

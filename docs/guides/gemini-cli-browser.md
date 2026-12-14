@@ -270,7 +270,7 @@ phase: "aim" until frame 1, "windup" until frame 41, "lane" until frame 107, "ai
 ball.z: 0 → -8.46 at frame 142; first changed at frame 41
 ball.y: 0.1 → peak 0.71 at frame 122 → 0.3 at frame 142; first changed at frame 100
 Expect: last.ring "50 ring" ✓
-Saved check "wind-up-40-frames-into-the-50" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "wind-up-40-frames-into-the-50" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 ```
 
 The score reads 50 with one ball because the replay started from a reload, not from the rolls before it.

@@ -23,6 +23,8 @@ Yes, Codex can use Playwright MCP and see a browser, in two ways depending on wh
 codex mcp add paprika -- npx -y paprika3d serve
 ```
 
+paprika3d needs Google Chrome and Node 20.11 or later. In Claude Code, the same tools come as a plugin: `claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d`. Cursor, VS Code, opencode and every other MCP client run `npx -y paprika3d serve`, step by step on the [install page](/install?ref=codexbr).
+
 That registers paprika3d, an MCP server whose tools open the page in a headless Chrome, picture it, name each object on screen with its box in pixels, and play it with the mouse and keys on exact frames. The rest of this page lists what each of Codex's own browser options gives you on a game drawn in a `<canvas>`, then runs paprika3d's tools on a small air hockey table.
 
 ## Codex's own browser options
@@ -216,7 +218,7 @@ puck.speed: 0 → peak 24 at frame 15 → 0 at frame 27; first changed at frame 
 puck.z: 0 → low -4.46 at frame 26 → -0.3 at frame 27; first changed at frame 15
 cpu.x: -1.95 → 0 at frame 39; first changed at frame 1
 Expect: score.you 1 ✓
-Saved check "straight-shot-scores" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "straight-shot-scores" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 ```
 
 The reply reads as the rules say it should. The mouse step names the object under the pointer. The mallet reached the puck on frame 15 and sent it off at 24 units per second, twice the mallet's speed, which is how a bounce off a moving wall works. On frame 27 the puck crossed the goal line, the score went to 1, and the puck went back to the centre spot, where your mallet, resting at 0.4, nudged it to -0.3. The computer's mallet was still on its way from the left.
@@ -251,7 +253,7 @@ test {}
 
 ## What paprika3d does not do
 
-It does not drive the ChatGPT desktop app's built-in browser, your signed-in tabs or the Chrome extension: it runs its own headless Chrome, so a page behind a login needs its own way in. It draws WebGL on the machine it runs on, which on a machine with no graphics card is a software renderer, so frame times there say nothing about a player's GPU. Codex gets its tools and skills but not the Claude Code plugin's hooks, which rerun saved checks after each edit, so ask Codex to run `test` after a change. And it reports positions, speeds and scores; whether the game is fun is still yours to judge.
+It does not drive the ChatGPT desktop app's built-in browser, your signed-in tabs or the Chrome extension: it runs its own headless Chrome, so a page behind a login needs its own way in. It draws WebGL on the machine it runs on, which on a machine with no graphics card is a software renderer, so frame times there say nothing about a player's GPU. The Codex plugin includes tools, skills and a hook that rechecks saved tests after Bash, `apply_patch` or `open` when project files have changed. And it reports positions, speeds and scores; whether the game is fun is still yours to judge.
 
 For pages with forms, links and logins, Codex's built-in browser and the browser MCP servers above read the page's elements directly, which paprika3d does not try to replace.
 
@@ -259,6 +261,7 @@ For pages with forms, links and logins, Codex's built-in browser and the browser
 
 - [Test a three.js game with Claude Code](/guides/test-threejs-game-claude-code): the same open, look and play loop, with keys.
 - [Screenshot a three.js scene headless from a coding agent](/guides/screenshot-threejs-scene-headless): every way `look` pictures a scene.
+- [Codex MCP server for three.js](/guides/threejs-mcp-server-codex): the Codex plugin, or `codex mcp add` and `config.toml` for the tools alone.
 - [How to make a game with Codex](/guides/make-a-game-with-codex): installing Codex, the `config.toml` entry and the skills.
 - [MCP server that screenshots a WebGL canvas](/guides/mcp-server-screenshot-webgl-canvas): the picture an agent reads in the tool result.
 - [A Playwright alternative for three.js and WebGL pages](/guides/playwright-alternative-threejs-webgl): writing these checks as a browser script instead.

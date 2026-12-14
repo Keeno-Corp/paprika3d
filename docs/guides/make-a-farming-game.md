@@ -231,7 +231,7 @@ interact {"steps":[{"state":{"day":4,"watered":true}},{"mouse":"click","x":423,"
 {"changed":{"day":4,"coins":6,"stage":[-1,3,3,3,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1]}}
 mouse click at (423, 516): over tile 0 (Mesh, 6.3 units)
 Expect: day 4 ✓ · coins 6 ✓ · stage.0 -1 ✓ · stage.1 3 ✓
-Saved check "harvest" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "harvest" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 ```
 
 These replies were captured on 2026-11-01 on a machine with no graphics card, where Chrome draws in software.

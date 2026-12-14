@@ -207,7 +207,7 @@ interact {"steps":[{"state":{"wind":350,"heading":350}},{"mouse":"click","x":496
 
 {"changed":{"wind":9,"heading":9}}
 Expect: wind 9 ✓ · heading 9 ✓
-Saved check "short-way-round" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "short-way-round" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 
 interact {"steps":[{"state":{"wind":90,"heading":90}},{"mouse":"click","x":784,"y":768},{"wait":120}],"trace":["heading"],"expect":{"heading":[340,355]},"save":"back-through-north"}
 

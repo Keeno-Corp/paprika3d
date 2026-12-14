@@ -259,7 +259,7 @@ interact {"steps":[{"mouse":"down","x":640,"y":400},{"wait":40},{"mouse":"up","x
 until: phase == "bite" held at frame 318
 mouse up at (640, 400): over line (Line, 8.3 units)
 Expect: fish 1 ✓ · phase "ready" ✓
-Saved check "catch" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "catch" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 ```
 
 A random wait would make such a check fail now and then, so paprika3d seeds the page's `Math.random`: every reload gets the same numbers, and the saved catch repeats. These replies were captured on 2026-11-01 on a machine with no graphics card, where Chrome draws in software.

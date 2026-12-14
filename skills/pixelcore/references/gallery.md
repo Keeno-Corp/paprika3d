@@ -1,11 +1,13 @@
 # Gallery: what each frame teaches, and how to use one as an anchor
 
-**Read this when:** you want a style anchor for one property (planes through haze, pools on big surfaces, form held
-in shade, many small emitters), you need the name `round.mjs --anchor` or `--key` takes, or you want to see what the
-renderer reaches. **An anchor is optional.** With the user's picture, that picture is the target; with words alone the
-plan and the frame spec are (`references/translate.md`). None of these frames is where a new work starts.
+> **Packaging note:** The upstream command examples in this reference are historical. This package does not ship the upstream browser capture, round, look, rigid, record, refkit, harness or server scripts, or upstream `source/`, `generated/`, upscaled and loop gallery assets. Use the paprika3d tools and two engine stills listed in [SKILL.md](../SKILL.md#0-in-paprika3d).
 
-`assets/gallery/` holds three kinds of image. Keep them apart: they prove different things.
+**Read this when:** you want a style anchor for one property (planes through haze, pools on big surfaces, form held
+in shade, many small emitters), or you want to see what the renderer reaches. **An anchor is optional.** With the
+user's picture, that picture is the target; otherwise use the plan and frame spec (`references/translate.md`).
+
+The upstream catalogue below documents three kinds of image. The paprika3d package includes
+`made-with-engine/clocktower-interior-dusk.png` and `made-with-engine/glasshouse-afternoon.png` only.
 
 | folder | kind | what it proves |
 |---|---|---|

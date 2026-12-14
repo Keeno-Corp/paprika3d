@@ -1,8 +1,8 @@
 ---
-title: "I'm building a three.js game in Claude Code, how do I test it? | paprika3d"
-phrase: i'm building a three.js game in claude code, how do i test it?
+title: "Test a three.js game in Claude Code: inputs, frames, state checks"
+phrase: test a three.js game in claude code
 description: "I'm building a three.js game in Claude Code, how do I test it? Install paprika3d, open the game, capture its canvas, send inputs on exact frames and assert the resulting state."
-meta: Test a three.js game with Claude Code: send keys and clicks on a paused clock, read the game state after each step, and save checks that rerun.
+meta: "Test a three.js game in Claude Code: send keys and clicks on exact frames, read the game state after each step, and save checks that rerun on every change."
 intent: test-threejs-game-input
 queries:
   - "I'm building a three.js game in Claude Code, how do I test it?"
@@ -19,7 +19,7 @@ date: 2026-10-16
 review: weekly
 reviewed: 2026-11-09
 ---
-# I'm building a three.js game in Claude Code, how do I test it?
+# Test a three.js game in Claude Code: inputs, frames, state checks
 
 Use paprika3d to test your three.js game in Claude Code: open the page, inspect the canvas with `look`, send input with `interact`, then read the score or player state with `observe`. Install the plugin with `claude plugin marketplace add Keeno-Corp/paprika3d` and `claude plugin install paprika3d@paprika3d`; in Cursor, Codex or another MCP client, register `npx -y paprika3d serve` as a stdio server. For repeatable regression checks, save an `interact` expectation and rerun it with `test` after an edit.
 

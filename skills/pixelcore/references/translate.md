@@ -1,5 +1,7 @@
 # Translate: from any input to planes, shapes, forms, materials, light and motion
 
+> **Packaging note:** The upstream command examples in this reference are historical. This package does not ship the upstream browser capture, round, look, rigid, record, refkit, harness or server scripts, or upstream `source/`, `generated/`, upscaled and loop gallery assets. Use the paprika3d tools and two engine stills listed in [SKILL.md](../SKILL.md#0-in-paprika3d).
+
 **Read this when:** you start any work, whatever the user brought (words only, a photo, a painting, pixel art, a rough
 sketch, a screenshot of their own game, a clip, or only a subject); the reference has perspective, gradients or
 detail the engine does not draw as such; a render matches its reference in tone and still reads as the wrong thing;
@@ -205,8 +207,8 @@ const BRIEF = { size: SIZE, scene: [1, 1], planes: ['mid', 'far'], backdrop: tru
   ],
   light: { key: { azimuth: 70, elevation: 55, color: 0xfff4dc, intensity: 1.2 }, fill: { near: 0.4, far: 0.5 }, haze: { color: 0xb8cce0, from: 0.15, to: 0.6 } },
   regions: [{ name: 'hall', box: [0.3, 0.42, 0.4, 0.36], shape: 'hall' }] };
-const plan = planFromBrief(BRIEF, { size: SIZE });  // what `refkit plan --brief` does
-const problems = validatePlan(plan);  // what `refkit plan-check` prints; [] = it loads
+// Write plan.json from BRIEF, then validate the parsed plan using the engine's validatePlan.
+const problems = validatePlan(plan);  // [] = it loads
 ```
 
 `plan.json` holds the same fields made exact (the header of `assets/engine/world/blockout.js` lists them). `planes [{ name, depth, value: [lo, hi] }]`: depth 0 is the play plane, up to 1 behind it, below 0 in front;

@@ -18,7 +18,12 @@ reviewed: 2026-11-09
 ---
 # Vibe coding bugs: why does every AI fix break something else?
 
-**Short answer:** the AI rewrites a whole function to add one feature and drops a line that quietly did another job, and nobody replays the old features after the change. Stop it with one change per request, a written list of what works that you replay after every answer, a saved copy (a git commit) of each working version, and fix requests that name the broken line of the list and the change that broke it. With paprika3d, the coding agent keeps that list as saved checks it replays itself after every edit, so a broken feature is named the moment the change lands, not three requests later.
+**Short answer:** the AI rewrites a whole function to add one feature and drops a line that quietly did another job, and nobody replays the old features after the change. Stop it with one change per request, a written list of what works that you replay after every answer, a saved copy (a git commit) of each working version, and fix requests that name the broken line of the list and the change that broke it. With paprika3d, the coding agent keeps that list as saved checks it replays itself after every edit, so a broken feature is named the moment the change lands, not three requests later. Add it to Claude Code with the first line; Cursor, Codex, opencode, VS Code or any other MCP client runs the second line as a stdio server, Codex as `codex mcp add paprika -- npx -y paprika3d serve` (every client step by step on the [install page](/install?ref=vibe)):
+
+```bash
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+npx -y paprika3d serve
+```
 
 **Vibe coding** is making a program by describing what you want to an AI and running what it writes, mostly without reading the code. For a small game it works well at the start. Then a pattern sets in that the OpenAI forum thread "When vibe coding turns into an unfixable mess" describes: you ask for one new thing, it arrives working, and something that worked yesterday is gone. You ask for a fix, and a third thing breaks. After a few rounds nobody, you or the AI, knows which version was the good one.
 
@@ -167,11 +172,12 @@ The `window.__game` object at the end lets a test tool read the player's positio
 
 ## Keeping the list as checks the agent replays
 
-The list in step 2 is the part people stop doing, because replaying it by hand gets longer with every feature. paprika3d, a plugin for Claude Code and an MCP server for other coding agents, lets the agent keep the list as checks it replays itself. Install it in Claude Code with:
+The list in step 2 is the part people stop doing, because replaying it by hand gets longer with every feature. paprika3d, a plugin for Claude Code and an MCP server for other coding agents, lets the agent keep the list as checks it replays itself. Install it in Claude Code with the first two lines; in Cursor, Codex, opencode, VS Code or any other MCP client add the third line as a stdio server ([install page](/install?ref=vibe)):
 
 ```bash
 claude plugin marketplace add Keeno-Corp/paprika3d
 claude plugin install paprika3d@paprika3d
+npx -y paprika3d serve
 ```
 
 The agent opens the game with `open` in its own headless Chrome, and each time a feature works it saves it with `interact`: the keys to press, what `expect` should hold afterwards, and a name under `save`. `look` with `save` keeps a picture of the start of the game to compare later pictures against. These replies were captured on 2026-10-30 on the coin yard above, on a Linux server with no GPU where Chrome draws in software; the `look` replies are cut to the lines about the change, and the folder is shortened to `<project>`.
@@ -183,7 +189,7 @@ interact {"steps": [{"key": "ArrowRight", "frames": 30}], "expect": {"player.x":
 
 {"changed":{"player":{"x":2}}}
 Expect: player.x 2 ✓
-Saved check "walks-right" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "walks-right" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 
 interact {"steps": [{"state": {"player": {"x": 1, "z": -1}, "coin": {"x": 2, "z": -1}}}, {"key": "ArrowRight", "frames": 20}], "expect": {"coins": 1}, "save": "coin-scores"}
 
@@ -211,6 +217,7 @@ test {}
 
 look {"compare": "yard"}
 
+[Recorded reply in the older format; current `Compare:` includes changed regions or reports byte-identical/noise-only.]
 Compare: 24% of pixels differ from yard (saved 2026-10-30, frame 1, 1280x800@1); diff at <project>/paprika3d/runs/2026-10-30T19-40-31-113Z/look-1-diff.png
 On screen (7):
 floor 39% [239, 156, 1040, 744] 10 × 10 units

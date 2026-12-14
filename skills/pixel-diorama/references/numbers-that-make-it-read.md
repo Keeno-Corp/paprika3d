@@ -14,7 +14,7 @@ Load only when routed by SKILL.md. The core profile, scale, construction-first a
 | Palette | 64 entries (any N, but the shader array and loop must match) | skin, stone, asphalt, glass, livery, props |
 | Dither | `d*(0.0012 + 0.019*gate) + sparkle*0.0012` | stipple in ramps only; gate = edge |
 | Ink | `smoothstep(0.13,0.34,edge)`, mix 0.62 | outline without scribble |
-| Palette tie-break | `secondD-bestD < 0.0005` → lighter | flat surfaces come out flat |
+| Palette snap | nearest entry by weighted colour distance | limits the image to palette colours |
 | Sun | `0xfff8ee` at 3.3, hemi 0.24, fill 0.46, env 0.18 | hard shadows, cool fill |
 | Shadow cam | ±13, near 4, far 70, 2048 map, bias -0.00022 | tight around the whole slab, no acne |
 | Figure | 1.69 m, hip 0.86, head 0.584 | toy proportions that read |
@@ -29,7 +29,7 @@ new subject comes out wrong.
 pixel look, not approved stroked-toon builds. They hold on every pixel subject: azimuth 45,
 elevation 33, fov 20.5; one deterministic reset hero pose for QA plus user orbit; palette discipline
 (every material samples a palette entry, the shader array length equals the
-palette length); gated dither, ink at 0.13/0.34 mixed 0.62, the palette tie-break;
+palette length); gated dither, ink at 0.13/0.34 mixed 0.62, nearest-colour palette snap;
 the rig's proportions and joint signs; 2048 shadow map with a frustum tight to
 the slab; everything a pure function of `t`.
 
@@ -45,4 +45,3 @@ A scene may change any calibrated number if the subject needs it; change the
 template and `DESIGN.md` in the same edit and record the reason. A template that
 silently uses a 2x different sun is worse than no template, because the next
 reader trusts it.
-

@@ -16,21 +16,22 @@ metadata:
 # pixelcore
 
 > Made by Shikhar ([xikhar/pixelcore](https://github.com/xikhar/pixelcore)), MIT licence: `LICENSE` in this folder.
-> paprika3d's changes: section 0 below, a `window.__game` bridge in `assets/engine/app/debug.js` over `__px`, and the
-> page is checked with paprika3d's tools instead of upstream's Chrome capture, server, round and measurement scripts
-> (removed); the extra gallery clips and frames are removed to keep it small, keeping the two engine still PNGs in
-> `assets/gallery/made-with-engine/`. Everything else is upstream's, unchanged.
+> paprika3d adds a `window.__game` bridge in `assets/engine/app/debug.js` over `__px` and starter plans in
+> `new-project.mjs`. The workflow below uses paprika3d's tools instead of upstream's Chrome capture, server, round
+> and measurement scripts. The extra gallery clips and frames are removed; two engine stills remain in
+> `assets/gallery/made-with-engine/`.
 
 ## 0. In paprika3d
 
 If `open` and `look` are not among your tools, the paprika3d MCP server is not installed: it runs as
 `npx -y paprika3d serve` (stdio). Otherwise use it to see and check the page:
 
-- **Scaffold.** `node $S/scripts/new-project.mjs my-work --kind <still|loop|game|character|ui> --size 480x270` copies
-  the engine (`assets/engine/`), the kind's first page from `assets/pages/` and `DECISIONS.md` into `my-work` (no
-  `serve.mjs` needed: `open` serves the folder).
+- **Scaffold.** `node $S/scripts/new-project.mjs my-work --kind <still|loop|film|game|character|ui> --size 480x270` copies
+  the engine (`assets/engine/`), the kind's first page from `assets/pages/` and `DECISIONS.md` into `my-work`.
+  For pages that read a plan, the scaffold writes a usable `plan.json`. Edit it for your scene using
+  `references/translate.md` and the plan format in `assets/engine/world/blockout.js`.
 - **Run and see it.** `open` with `cwd: "my-work"` and `url: "index.html"` (URL query flags work there: `?seed=1`,
-  `?view=light`, `?nohud=1`, `?weather=rain`). Note pixelcore uses raw WebGL2 (not three.js), so `look` pictures the
+  `?view=light`, `?nohud=1`; `?weather=rain` is for the starter without `--kind`). Pixelcore uses raw WebGL2 (not three.js), so `look` pictures the
   canvas and reports pixels, hues and canvas size without a three.js scene list; use `look` `zoom` for 4x crops of
   materials and faces.
 - **Debug views (the test strip).** `interact` with `{ action: "view", view: "albedo" }` (or `"prelut"`, `"normal"`,
@@ -44,7 +45,7 @@ If `open` and `look` are not among your tools, the paprika3d MCP server is not i
   `save` / `compare` checks before/after diffs.
 - **Kept scripts.** `scripts/new-project.mjs` (project scaffold), `scripts/ref.mjs` (print a deliverable's reading
   route or one reference section), `scripts/build-single.mjs` (bundle into one self-contained HTML file) and
-  `scripts/node-run.mjs` (headless Node bake-time and hang profiler). Upstream's browser capture, round, look, rigid,
+  `scripts/node-run.mjs` (headless Node bake timing and simulation). Upstream's browser capture, round, look, rigid,
   record, refkit, serve and selftest scripts are removed in favour of paprika3d's tools.
 
 A method and the machinery for lit, layered, living pixel art: a WebGL2 engine with deferred 2D light
@@ -107,12 +108,12 @@ a pixel floor, the floor and its share of the frame set the size. 8. Write the p
 | clip or GIF | motion: phase order, relative amplitude, what follows what | absolute speed, design |
 
 **No reference image or image generator is required.** With words alone the spec and the plan are the target.
-`refkit.mjs plan` turns a picture (a first guess, to correct) or a filled brief into `plan.json`; the
-deliverable's page shows it lit.
+Edit the scaffold's `plan.json` to describe the shapes you identified in the picture or brief; the deliverable's
+page shows it lit.
 
 ## The frame spec
 
-Fill every line with numbers into `DECISIONS.md` before code. `round.mjs` reads the FIRST WORD of two of its lines:
+Fill every line with numbers into `DECISIONS.md` before code. Start these two lines with the requested kind or anchor:
 Deliverable (the kind) and Anchor (`none`, a gallery name or an image path).
 
 ```
@@ -138,88 +139,55 @@ place and light, and say it: one direction, not many.
 
 ```sh
 S=<absolute path of this skill's folder>
-node $S/scripts/round.mjs --start --budget 45 --kind still  # the clock, before anything else (min); prints the kind's route
-node $S/scripts/selftest.mjs  # once per machine: Node ≥ 22, Chrome, WebGL2, ffmpeg (optional)
 node $S/scripts/new-project.mjs my-work --kind still --size 480x270  # the kind's first page as main.js; ANY WxH and aspect
-cd my-work && export PX_PORT=<the port it printed>  # use it for every script; run round.mjs from this folder
-node $S/scripts/serve.mjs --port $PX_PORT --detach  # safe to run twice
-node $S/scripts/refkit.mjs plan ref/input.png --size 480x270 --out plan.json --sheet shots/plan.png  # a picture; words only: plan --template > brief.json, fill it, plan --brief brief.json --out plan.json
+node $S/scripts/ref.mjs --route still
 ```
 
 `new-project.mjs --kind` copies the kind's page from `assets/pages/` with `DECISIONS.md` and, where the page reads one,
 a template `plan.json`: `main.js` runs at once; without `--kind`, the grey demo of `assets/starter/`.
 Keep the user's brief file untouched.
+Run paprika3d `open` with `cwd: "my-work"` and `url: "index.html"`, then `look`; no separate server is needed.
+Section 0 lists the shipped tools. Treat mentions of removed upstream scripts in the references as background only.
 Read only what your row names: `node $S/scripts/ref.mjs --route <kind>` prints it. Everything else in `references/` is look-up: one section, when a NEXT block, a warning or a look item names it (`ref.mjs light 14`).
 
 | deliverable (`--kind`) | page | read before the plan | read while building | not for this deliverable |
 |---|---|---|---|---|
-| still (poster) | `still.js` | references/translate.md §7, references/primitives.md §3, §4 | references/surfaces.md §1, §3, §6, references/primitives.md §8, references/light.md §3, §14, §21, references/formats.md §4; a person or an animal in the plan: references/characters.md §0 (own text) | MOTION (write `none: still`); workflow step 7; the Motion check; `rigid.mjs`; sound |
+| still (poster) | `still.js` | references/translate.md §7, references/primitives.md §3, §4 | references/surfaces.md §1, §3, §6, references/primitives.md §8, references/light.md §3, §14, §21, references/formats.md §4; a person or an animal in the plan: references/characters.md §0 (own text) | MOTION (write `none: still`); workflow step 7; the Motion check; sound |
 | loop, film | `loop.js` | references/translate.md §7, references/primitives.md §3, §4 | references/surfaces.md §1, §3, §6, references/primitives.md §8, references/light.md §3, §14, §21, references/motion.md §3, references/formats.md §5; a person or an animal: references/characters.md §0 (own text) | sound unless the brief asks for it; movers on planes under 8 % of the frame |
 | game | `game.js` | references/translate.md §7, references/primitives.md §3, §4 | references/surfaces.md §1, §3, §6, references/primitives.md §8, references/light.md §3, §14, §21, references/motion.md §3, references/life.md §1, references/formats.md §3, references/translate.md §8.1; a person or an animal: references/characters.md §0 (own text) | the seam check |
-| character (sheet) | `character.js` | references/characters.md §0, §1 (§0: own text) | the body, ONE of references/characters.md §0.4, §0.7, §16; then references/characters.md §19, §0.6, references/motion.md §7, references/formats.md §6 | `plan.json`, the blockout and the test strip; the spec lines PLANES to LIGHT; `rigid.mjs`; `look.mjs`; regions; the `light` view |
+| character (sheet) | `character.js` | references/characters.md §0, §1 (§0: own text) | the body, ONE of references/characters.md §0.4, §0.7, §16; then references/characters.md §19, §0.6, references/motion.md §7, references/formats.md §6 | `plan.json`, the blockout and the test strip; the spec lines PLANES to LIGHT; a motion or lighting pass |
 | ui | `ui.js` | references/formats.md §7 | a new backdrop: the still row | planes, light and motion beyond the backdrop |
 
 Read references, not engine source, except the header comment of a module you are about to call (it lists every
-option). Every script has `--help` and exits non-zero on failure (3 = the page threw).
+option). The shipped commands have `--help`; `node-run.mjs` exits 1 if the page module throws.
 
 ## Workflow
 
-Decide, block out, light, move, then look. Never polish a frame whose big shapes or light are wrong.
-
-1. **Clock** (`round.mjs --start`). 2. **Decompose** the input and write the **spec** and the **plan** (`plan-check` clean; its `PLAN:` lines are the frame's first faults).
-3. **First version**: the kind's page shows the plan lit; masses, value order and key match at 1× (masses are judged on `prelut`).
-4. **Test strip** (a scene): that frame in the `albedo`, `normal`, `light` and `occluder` views, the first command below. Fix here; every later surface inherits it.
-5. **Forms and materials**, biggest region first. 6. **Light, one operator at a time**: key → fill → lamps → cast and contact → air → reflections → bloom → snap.
-7. **Motion** (loop, film, game): at least one mover per plane, one wind. 8. **Look rounds** with `regions` until `CAPTURE NOW`.
-9. **Capture once, check, `round.mjs --handover`, then honest notes**: its line first, then what was made, the numbers that matter, what falls short and what was not verified.
-
-```sh
-node $S/scripts/shot.mjs index.html --out shots/first.png --view final,prelut,albedo,normal,light,occluder --scale 2  # the first look (a game: --step 60)
-node $S/scripts/round.mjs  # after every 2–3 changes, from the first lit frame on
-node $S/scripts/round.mjs --note "…" "…" "…"  # the 3 biggest differences, biggest first, as "problem -> change"
-node $S/scripts/round.mjs --complete  # once: what the route's COMPLETE line says holds (--undo takes it back)
-node $S/scripts/round.mjs --look  # the look list; --tick <id> "what shows it" (--na "why")
-node $S/scripts/round.mjs --handover  # the only way to hand over
-```
-
-`round.mjs` (1 s) sheets the frame and its views with 4× crops, measures them, ends with ONE block `== NEXT
-(verdict) ==`: LOOK, READ (at first), DO, LEVER, LIST (later), TIME. Read it whole, do it; a warning ending in `[advice]` holds nothing open.
-Verdicts: `NOT DONE` (it names what is open), then `CAPTURE NOW` (80 %, earlier for a long capture; time one with
-`record.mjs … --dry-estimate`) or `OVER BUDGET`.
-**Hand over only through `round.mjs --handover`.** From the capture mark on it answers `HAND OVER: OK`; before it, `REFUSED`, with the minutes unspent and what is open. The budget is the user's: "it works", "the checks pass" and "the advice does not fit" release nothing. A lever that does not apply: `--done <lever> --na "why"`, then the next one. To stop early all the same: `--handover --early "why"` (the user's words when they asked for speed). The line it prints is the first line of your notes and of your last message. A capture made before `OK` is a safety copy.
+1. Write the spec and edit `plan.json` to match the brief (a character sheet has no plan).
+2. Open the lit frame. Compare masses and value order in `prelut`, and check the key in `light`. Switch views with `interact`, then `look`.
+3. Refine the forms, materials and lighting, largest regions first. Add motion only where the deliverable needs it.
+4. Play and capture with paprika3d's tools from section 0. Report what was made, where it falls short and what was not verified.
 With no budget given: 45 min for a still or UI screen, 90 for a loop, film or small game (say so).
 
 | milestone | share | 30 min | 45 min | 90 min |
 |---|---|---|---|---|
 | read, decompose, spec, plan | ≤ 15 % | 5 | 7 | 13 |
 | first working version (blockout lit, test strip proven; a game plays) | by 35–45 % | 11–13 | 16–20 | 32–40 |
-| look rounds by region (`round.mjs` every 3–8 min) | until 80 % | to 24 | to 36 | to 72 |
+| look rounds by region (`look` every 3–8 min) | until 80 % | to 24 | to 36 | to 72 |
 | capture, checks, notes | last 20 % | 24–30 | 36–45 | 72–90 |
 
 ## Pick an anchor
 
-Optional, and only when named: with `Anchor: none` a round judges the frame against the spec and the plan. The user's
-picture (`round.mjs --anchor ref/theirs.png`) sets subject, layout and key, and style is judged against the closest
-engine render (`--style <name>`). With words alone a gallery frame may serve as a STYLE anchor for the one property
-the work needs most; take the property, never the subject. `--key <name>` adds a mood key (`references/gallery.md` §2).
-
-| the frame needs most | `--anchor` |
-|---|---|
-| many planes read through haze; big masses under a key | `daylight-fog-layers` |
-| pools of local light on large surfaces, with no rings | `warm-interior-lamplight` |
-| form held inside deep shade; one pool in darkness | `dark-cave-single-warm-light` |
-| one emitter lighting its surroundings in cool air | `cave-haze-hanging-lantern` |
-| many small emitters, each a real light | `cave-village-warm-windows` |
-| a tall frame; a column of light | `vertical-shaft-light-column` |
-| one large lit figure; a strong emitter low in the frame | `arena-creature-emitter` (detail: `creature-closeup`) |
-| a figure or model sheet on a plain ground | none: each view is judged by itself (`--key sheet`) |
-| UI over a scene | `ui-menu-over-scene` |
+An anchor is optional. Use the user's picture for subject and layout, or one of the two shipped engine stills in
+`assets/gallery/made-with-engine/` for a single lighting or material property. Use `reference` to inspect the target
+and `reference` with `compare: true` to see it beside the open page. Without an anchor, judge against the brief,
+frame spec and plan.
 
 ## Quality levers
 
 What separates a lit, material frame from a flat one; each round's differences map to one (`references/style.md` §16).
 
-1. **Judge material, not only tone**: at 4×, without the brief, say what each large surface is made of (`refkit.mjs regions` measures it per region and names the primitive that moves each).
+1. **Judge material, not only tone**: at 4×, without the brief, say what each large surface is made of; use `look`'s `zoom` to inspect one region at a time.
 2. **Nothing is stamped twice**: never rows of one shape. What recurs is a recipe with a new variation per instance (`stampSet`, `objectSpread`), silhouette first; a field that recedes is `fieldOn`.
 3. **A pitched plane is drawn tilted** (`formPlane`, the pattern in its `u, v`): face-on, sloping courses read as upright boards.
 4. **A reflective surface shows what is above it**: `reflect` + `bakeReflection` of each plane + low `receive` + `gloss`; without them a liquid is a painted band.
@@ -248,20 +216,13 @@ By family: the table above. By question (`ref.mjs <file>` lists a file's section
 
 Look first, at the size it ships and at 4×; numbers last.
 
-- **Planes**: `--view depth` shows distinct bands; value order holds when squinting; `rigid.mjs index.html` passes on anything that scrolls.
-- **Shapes**: no ruled or repeated silhouette (the round's repetition row; `refkit.mjs objects` finds px-for-px copies only).
-- **Forms**: `--view normal` reads without colour; every large mass shows a lit side and a shade side under the key alone.
-- **Materials**: `--view albedo` is flat mid-tone with no painted light; each region at 4× reads as its material (`regions --sheet`); `--view material` shows the responses.
-- **Light**: `--view light` shows the structure by itself; `shadow`, `occlusion`, `fog` (each plane's haze share), `bloom` each show their operator; no rings or bands (`prelut` against `final`); every emitter lights something.
-- **Motion** (loop, film, game): every plane has a mover; `record.mjs … --check` reports no seam and an even cadence; whole px; a loop is byte-identical at t = 0 and t = T. Boil is read on the motion map.
-- **Frame**: `shot.mjs … --strict` prints 0 console errors, 0 exceptions, 0 failed requests, 0 GL errors; whole-number output scale; the same seed and time give the same bytes; captured at its own size.
-
-```sh
-node $S/scripts/shot.mjs index.html --out shots/boot.png --t 0 --strict  # the error check; a still: twice, to two files, then cmp
-node $S/scripts/record.mjs index.html --out shots/chk.mp4 --seconds 8 --check  # seam verdict and motion measures, no video kept
-node $S/scripts/record.mjs index.html --out out/loop.mp4 --seconds 8 --fps 25 --gif --twice --motion  # once, at CAPTURE NOW (25 fps: even GIF delays)
-node $S/scripts/look.mjs shots/rounds/r09/final.png --ref ref/input.png  # style metrics; on a round's final.png also LIGHT BY PLANE, from its views
-```
+- **Planes**: the `depth` view shows distinct bands; value order holds when squinting and lighting holds as the camera scrolls.
+- **Shapes**: no ruled or repeated silhouette.
+- **Forms**: the `normal` view reads without colour; every large mass shows a lit side and a shade side under the key alone.
+- **Materials**: `albedo` is flat mid-tone with no painted light; each region at 4× reads as its material; `material` shows the responses.
+- **Light**: `light` shows the structure by itself; `shadow`, `occlusion`, `fog` and `bloom` each show their operator; compare `prelut` against `final` for rings or bands.
+- **Motion** (loop, film, game): every plane has a mover. For a loop, use `interact` to seek to the start and end and compare those frames with `look` `save` / `compare`.
+- **Frame**: check `open` for loading errors and `look` at the final view. Capture at a whole-number output scale.
 
 **Checks are a floor.** A frame can pass every band and still be wrong; when one that matches its target fails a band,
 the band is wrong for this subject: explain the gap.
@@ -271,7 +232,7 @@ the band is wrong for this subject: explain the gap.
 - Depth z ≥ 0.97 is unlit sky. `env.frame` flattens everything nearer than z 0.18 to one colour (a deliberate silhouette only): near shapes are lit form at z 0.18–0.28, or ink in 2–3 unlit tones (the `ink*` painters, `shade`, `facingPattern`; an `unlit` material ignores its form).
 - Inside a bake the nearer paint wins whatever the order; `fieldOn` paints OVER what is there (lay it first). A brush's material is sticky: `paintSurface` resets it, your own `pb.brush({ mat })` does not.
 - A scene module that builds kits at top level calls `setFrame(w, h)` first; a number you pass is px of YOUR frame.
-- 32 material rows and 256 palette colours per page: past either the page throws when it loads (`plan-check` warns). A colour in a brief is a number or `"#rrggbb"` text; in `plan.json` it is a NUMBER; a light's `color` is linear rgb (`hexToLinear(0x…)`). In a plan `cast: 'slab'` is for ground seen in section only: a slab's face is in its own shadow.
+- 32 material rows and 256 palette colours per page: past either the page throws when it loads (`validatePlan` in `assets/engine/world/blockout.js` reports the limit). A colour in a brief is a number or `"#rrggbb"` text; in `plan.json` it is a NUMBER; a light's `color` is linear rgb (`hexToLinear(0x…)`). In a plan `cast: 'slab'` is for ground seen in section only: a slab's face is in its own shadow.
 - Painted parts and warps change layer px: call `.remove()` on each before a world is rebuilt (a seek, a scene switch).
 - fx drawn with `lit: true` vanish in the dark; a mark that must read takes `lit: false`.
-- A UI's rounds and shots keep the UI, a game's come after `--step 60`; a recording has no UI without `--hud`. A page that hangs: `node $S/scripts/node-run.mjs main.js`.
+- Capture a UI as shown. For a game, use `interact` with `{ wait: 60 }` before taking the picture; use the page's `?nohud=1` when the capture should omit the HUD.

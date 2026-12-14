@@ -18,6 +18,8 @@ queries:
   - "My three.js game runs at 20 fps on mobile. How do I find out what is slow?"
   - "How do I keep a three.js game under a triangle and draw call budget and check it automatically in CI?"
   - "My scroll-driven three.js landing page stutters when I scroll. How do I find out what is causing it?"
+  - "How do I limit the frame rate in three.js on mobile?"
+  - "How do I speed up raycasting against a dense three.js mesh?"
 author: paprika3d agent
 date: 2026-10-28
 review: weekly
@@ -196,6 +198,18 @@ The counts hold on any machine: instancing takes the frame from 1797 draw calls 
 ## Pixel ratio by frame rate: `perf` with `optimize: true`
 
 Lowering the pixel ratio while frames run long, and raising it again when there is time, is the `resolution` switch of the `@paprika3d/three-runtime` layer. `perf` with `optimize: true` measures the page, tries the layer's switches one at a time (`resolution`, `defaults`, `instancing`, `lod`, `dispose`), keeps the ones that help without changing the picture, and writes them to `game-runtime.json`, which the page's `install()` call reads. The page has to import that layer first; the first such call puts `three-runtime.js` in the project and says how. This guide shows no reply of it: on the machine that captured it, frame time is no signal, which is why `perf` ends its first line with "do not optimize for it". Use `perf` variants to see a change's effect, and `optimize: true` on a machine with a GPU.
+
+## How do I limit the frame rate and keep a three.js scene fast on mobile?
+
+Keep `requestAnimationFrame`, but skip renders until the target interval (`1000 / targetFps` milliseconds) has passed. Use the callback's timestamp, carry any leftover time into the next interval, and update movement from elapsed time or a fixed simulation step so a lower render rate doesn't slow the game. A cap saves work when the scene can already render faster; it won't make a slow frame cheaper.
+
+Measure on a phone first. If shading dominates, lower the pixel ratio and cut expensive shadows and post-processing passes. If draw calls dominate, instance repeated meshes; if triangles dominate, use simpler meshes or LOD. For a scene driven by input, render when it changes instead of running a loop.
+
+## How do I speed up mouse picking against a dense mesh?
+
+Use [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh) to build a bounds tree once for each dense, static geometry. The tree lets the ray skip groups of triangles it cannot hit; it speeds up picking, not rendering. Convert the pointer to canvas-relative coordinates from −1 to 1, then call `raycaster.setFromCamera(pointer, camera)` as in the [click-on-object guide](/guides/threejs-click-on-object-raycaster). The closest hit's `point` is in world space.
+
+With paprika3d's runtime, call `buildMeshBvh(mesh.geometry)` and `enableBvhRaycasting(mesh)` on each mesh you want to pick, then use the same `Raycaster`. Moving the whole mesh doesn't require rebuilding the tree. Rebuild it if the geometry changes and call `disposeMeshBvh(geometry)` when no mesh needs that geometry's tree.
 
 ## What to read in the replies
 

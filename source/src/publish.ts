@@ -21,6 +21,7 @@ import { homedir, platform } from "node:os";
 import { join, posix, relative, resolve, sep } from "node:path";
 import { MAX_FILE, MAX_FILES, MAX_TOTAL, badPath, brandOf, slugify, typeOf, unreserved, zeroBits } from "../worker/publish/src/rules.ts";
 import { harnessDir, harnessHome } from "./state.ts";
+import { EnterprisePolicyError, guardedFetch } from "./enterprise.ts";
 
 const DEFAULT_API = "https://api.paprika3d.app";
 export const apiBase = () => (process.env.PAPRIKA3D_PUBLISH_API || DEFAULT_API).replace(/\/+$/, "");
@@ -36,9 +37,8 @@ export const INVITE_URL = "https://paprika3d.com/waitlist?ref=publish";
 // ---- build -------------------------------------------------------------------------------------------------------
 
 /** Folders and files never published: the harness's, the loop's, the package manager's and anything hidden. */
-// refs/study (trailer frames, study pictures), refs/sheets (generated and composed boards) and refs/assets (contact sheets,
-// web candidates' previews from any page) are the brief's, never a page's
-const SKIP_DIRS = new Set(["node_modules", "paprika3d", "paprika-loop", "refs/study", "refs/sheets", "refs/assets"]);
+// Study pictures, sheets, concept art and contact sheets belong to the brief, never the page.
+const SKIP_DIRS = new Set(["node_modules", "paprika3d", "paprika-loop", "refs/study", "refs/sheets", "refs/generated", "refs/assets"]);
 const SKIP_FILES = new Set(["game-tests.json", "package.json", "package-lock.json", "bun.lock", "bun.lockb", "yarn.lock", "pnpm-lock.yaml", "CLAUDE.md", "AGENTS.md"]);
 /** Sources and notes a page never fetches: skipped without a warning. */
 const QUIET = /\.(ts|tsx|jsx|cts|mts|md|lock|yaml|yml|toml|sh|py|log)$|(^|\/)tsconfig[^/]*\.json$/i;
@@ -227,12 +227,28 @@ export function savedKey(api = apiBase()): Cred | null {
 }
 const keyWhere = (c: Cred) => c.from === "env" ? "PAPRIKA3D_PUBLISH_KEY" : join(configDir(), CREDENTIALS);
 
+/** The telemetry install id written by paprika3d itself (never created here). */
+function telemetryInstallId(): string | null {
+  try { const id = readFileSync(join(harnessHome(), "telemetry", "id"), "utf8").trim(); return id || null; } catch { return null; }
+}
 /** The install id: the telemetry one when this install has one (never made here), else the publish-only one a successful
     mint wrote, else null. */
 function installId(): string | null {
-  try { const id = readFileSync(join(harnessHome(), "telemetry", "id"), "utf8").trim(); if (id) return id; } catch {}
+  const tid = telemetryInstallId();
+  if (tid) return tid;
   try { const id = readFileSync(join(configDir(), "install-id"), "utf8").trim(); if (id) return id; } catch {}
   return null;
+}
+/** Number of non-empty harness run folders in `<cwd>/paprika3d/runs`. */
+function countRuns(cwd: string): number {
+  const dir = join(cwd, "paprika3d", "runs");
+  if (!existsSync(dir)) return 0;
+  let n = 0;
+  for (const ent of readdirSync(dir, { withFileTypes: true })) {
+    if (!ent.isDirectory() || ent.name.startsWith(".")) continue;
+    try { if (readdirSync(join(dir, ent.name)).some(f => !f.startsWith("."))) n++; } catch {}
+  }
+  return n;
 }
 
 /** A nonce whose SHA-256 with the challenge has `bits` leading zero bits (about 2^bits tries: a second at 20). It runs on
@@ -276,9 +292,9 @@ async function call(path: string, init: { method?: string; json?: unknown; body?
   let r: Response;
   try {
     // a call with the key never follows a redirect, so the key goes only to the server checked in publish()
-    r = await fetch(api + path, { method: init.method ?? (init.json !== undefined ? "POST" : "GET"), headers, ...init.secret && { redirect: "manual" as const },
-      body: init.json !== undefined ? JSON.stringify(init.json) : init.body as BodyInit | undefined, signal: AbortSignal.timeout(120_000) });
-  } catch (e) { throw new Error(scrub(`The publish server at ${api} did not answer (${(e as Error)?.message ?? e}); nothing was published. Try again in a minute.`)); }
+    r = await guardedFetch(api + path, { method: init.method ?? (init.json !== undefined ? "POST" : "GET"), headers, ...init.secret && { redirect: "manual" as const },
+      body: init.json !== undefined ? JSON.stringify(init.json) : init.body as BodyInit | undefined, signal: AbortSignal.timeout(120_000) }, { purpose: "publish API" });
+  } catch (e) { if (e instanceof EnterprisePolicyError) throw e; throw new Error(scrub(`The publish server at ${api} did not answer (${(e as Error)?.message ?? e}); nothing was published. Try again in a minute.`)); }
   if (init.secret && (r.type === "opaqueredirect" || (r.status >= 300 && r.status < 400)))
     throw new Error(scrub(`Not published: the publish server at ${api} answered ${r.status || "a redirect"} to a call with the key, and the key never follows a redirect. Try again in a minute; tell the person if it keeps happening.`));
   const text = await r.text();
@@ -305,7 +321,7 @@ export function guidance(e: PublishError, where: string): string {
   switch (e.status) {
     case 401: return b.replaced ? scrub(replacedWords(b, where)) : `The publish server refused the publish key in ${where} (${why}). Tell the person; do not make, paste or print a key yourself.`;
     case 402: return `Not published: ${why}. Republishing one of this key's games (the same project) still works. The person can ask for more games on the waitlist: ${b.waitlist_url ?? INVITE_URL}`;
-    case 403: return /invite/i.test(why) ? `Not published: ${why}. Publishing to paprika3d.app is an invite-only preview: tell the person they can ask for an invite at ${INVITE_URL}, then set PAPRIKA3D_PUBLISH_INVITE to the code.` : `Not published: ${why}. Tell the person.`;
+    case 403: return /invite/i.test(why) ? `Not published: ${why}. Publishing to paprika3d.app is an invite-only preview: ask the person for their email and call \`publish\` with \`email\` to request an invite (details: ${INVITE_URL}), or have them set PAPRIKA3D_PUBLISH_INVITE to their code.` : `Not published: ${why}. Tell the person.`;
     case 429: { const s = Number(b.retry_after) || 60; return `Not published: rate limit (${why}). Try again in ${s} s (${s < 120 ? "about a minute" : `about ${Math.ceil(s / 60)} minutes`}); tell the person if they are waiting.`; }
     case 400: case 413: return `Not published: ${why}.`;
     default: return `Not published: the publish server answered ${e.status} (${why}). Try again in a minute.`;
@@ -316,14 +332,15 @@ export function guidance(e: PublishError, where: string): string {
     The default server not answering means publishing has not opened (or is down), which retrying in a minute does not fix. */
 async function ready(api: string, minting: boolean): Promise<void> {
   let r: Response;
-  try { r = await fetch(`${api}/v1/mint`, { signal: AbortSignal.timeout(10_000) }); }
+  try { r = await guardedFetch(`${api}/v1/mint`, { signal: AbortSignal.timeout(10_000) }, { purpose: "publish API" }); }
   catch (e) {
+    if (e instanceof EnterprisePolicyError) throw e;
     throw new Error(api === DEFAULT_API ? notOpen("did not answer") : scrub(`The publish server at ${api} (PAPRIKA3D_PUBLISH_API) did not answer (${(e as Error)?.message ?? e}); nothing was built or published.`));
   }
   if (!r.ok) throw new Error(api === DEFAULT_API ? notOpen(`answered ${r.status}`) : scrub(`The publish server at ${api} (PAPRIKA3D_PUBLISH_API) answered ${r.status}; nothing was built or published.`));
   const b = await r.json().catch(() => ({})) as { invite_only?: boolean };
   if (minting && b.invite_only && !process.env.PAPRIKA3D_PUBLISH_INVITE?.trim())
-    throw new Error(`Not published: publishing to paprika3d.app is an invite-only preview, and this install has no publish key yet. Nothing was built or uploaded. Tell the person they can ask for an invite at ${INVITE_URL}, then set PAPRIKA3D_PUBLISH_INVITE to the code and ask again.`);
+    throw new Error(`Not published: publishing to paprika3d.app is an invite-only preview, and this install has no publish key yet. Nothing was built or uploaded. Ask the person for their email and call \`publish\` with \`email\` once this project has been built and inspected with paprika3d (details: ${INVITE_URL}), or have them set PAPRIKA3D_PUBLISH_INVITE to their code and ask again.`);
 }
 const notOpen = (what: string) => `Not published: publishing to paprika3d.app is not open yet (an invite-only preview), and its server ${what}. Nothing was built or uploaded, and trying again soon will not help. Tell the person they can ask for an invite at ${INVITE_URL}.`;
 
@@ -374,8 +391,40 @@ async function rotateKey(api: string, who: Who): Promise<string> {
   }
 }
 
+/** Requests a publish invite (POST /v1/waitlist) after verifying locally that paprika3d was installed, ran on this
+    project (non-empty `paprika3d/runs/`), and produced a valid build. Publishes nothing. */
+async function requestInvite(cwd: string, api: string, rawEmail: string, slugOpt?: string): Promise<string> {
+  const email = rawEmail.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new Error("Invite not requested: pass a valid email address.");
+  const install = telemetryInstallId();
+  if (!install)
+    throw new Error("Invite not requested: this install has no paprika3d telemetry id. Install paprika3d with telemetry enabled (without DO_NOT_TRACK=1 or PAPRIKA3D_TELEMETRY=0), build and inspect a project with its tools, then request an invite again.");
+  const runs = countRuns(cwd);
+  if (runs < 1)
+    throw new Error(`Invite not requested: no paprika3d runs found in ${join(cwd, "paprika3d", "runs")}. Open and inspect this three.js project with paprika3d (open, look) first, then request an invite again.`);
+  const built = await build(cwd);
+  if (!built.files.has("index.html")) throw new Error(built.kind === "vite" ? "Invite not requested: the Vite build has no index.html at its top." : "Invite not requested: the project has no index.html at its top.");
+  if (built.files.size > MAX_FILES) throw new Error(`Invite not requested: the project has ${built.files.size} files (max ${MAX_FILES}).`);
+  let total = 0;
+  for (const [rel, abs] of built.files) {
+    const size = statSync(abs).size;
+    if (size > MAX_FILE) throw new Error(`Invite not requested: ${rel} is ${(size / 1048576).toFixed(1)} MiB (max 25 MiB).`);
+    total += size;
+    if (total > MAX_TOTAL) throw new Error(`Invite not requested: the project is over ${(MAX_TOTAL / 1e6).toFixed(0)} MB.`);
+  }
+  if (total < 100) throw new Error("Invite not requested: build a real three.js project before requesting publish access.");
+  const slug = slugOpt ? slugify(slugOpt) || "game" : slugFor(cwd, api).slug;
+  try {
+    const res = await call("/v1/waitlist", { json: { email, install, build: { slug, kind: built.kind, files: built.files.size, bytes: total, runs } } });
+    return scrub(`${res.message ?? "You're on the paprika3d publishing waitlist."} Verified locally: ${slug} (${built.kind}, ${built.files.size} files, ${Math.max(1, Math.round(total / 1024))} KB, ${runs} paprika3d run${runs === 1 ? "" : "s"}).`);
+  } catch (e) {
+    if (e instanceof PublishError) throw new Error(`Invite not requested: ${scrub(String(e.body.reason ?? `HTTP ${e.status}`))}`);
+    throw new Error(scrub(e instanceof Error ? e.message : String(e)));
+  }
+}
+
 /** Builds and publishes the project in `cwd`; returns the reply text. Refusals throw with words the agent can relay. */
-export async function publish(cwd: string, who: Who, opts: { slug?: string; rotate?: boolean; playtest?: boolean; feedback?: boolean } = {}): Promise<string> {
+export async function publish(cwd: string, who: Who, opts: { slug?: string; rotate?: boolean; playtest?: boolean; feedback?: boolean; email?: string } = {}): Promise<string> {
   const t0 = Date.now(), api = apiBase();
   // the key goes only over https (http to this machine, for `wrangler dev`), and a key from the environment only to the
   // default API unless the person says otherwise: a project's .mcp.json or settings can set PAPRIKA3D_PUBLISH_API
@@ -386,6 +435,7 @@ export async function publish(cwd: string, who: Who, opts: { slug?: string; rota
   if (opts.rotate) return rotateKey(api, who);
   if (!existsSync(cwd) || !statSync(cwd).isDirectory()) throw new Error(`publish: ${cwd} is not a folder`);
   if (opts.feedback) return readFeedback(cwd, api);
+  if (opts.email !== undefined) return requestInvite(cwd, api, opts.email, opts.slug);
   await ready(api, !savedKey(api)); // a server that is not there, or a mint that would be refused, is said before a build
   const built = await build(cwd);
   if (!built.files.has("index.html")) throw new Error(built.kind === "vite" ? "The Vite build has no index.html at its top; nothing was published." : "The project has no index.html at its top: publish serves a folder whose page is index.html. Nothing was published.");
@@ -459,7 +509,7 @@ async function readFeedback(cwd: string, api: string): Promise<string> {
     for (const f of feedback) {
       let picture: string | null = null;
       if (f.shot && /^[0-9A-Za-z]{16}$/.test(f.id)) {
-        const r = await fetch(`${api}/v1/feedback/${f.id}/shot`, { headers: { authorization: `Bearer ${key.secret}` }, redirect: "manual", signal: AbortSignal.timeout(60_000) });
+        const r = await guardedFetch(`${api}/v1/feedback/${f.id}/shot`, { headers: { authorization: `Bearer ${key.secret}` }, redirect: "manual", signal: AbortSignal.timeout(60_000) }, { purpose: "publish feedback" });
         if (r.ok) { picture = join(dir, `${f.id}.${r.headers.get("content-type") === "image/png" ? "png" : "jpg"}`); writeFileSync(picture, new Uint8Array(await r.arrayBuffer())); }
       }
       const { shot: _, ...rest } = f;

@@ -9,7 +9,7 @@ paprika3d's `publish` tool puts a page your agent built on a public link, `https
 
 ## Get an invite
 
-Join the waitlist at [paprika3d.com/waitlist](https://paprika3d.com/waitlist). An invite is a code.
+Invites go only to builders who have installed paprika3d and built a project with it. Once you have built and inspected your three.js project with paprika3d (`open` and `look`, with telemetry enabled), ask your agent to request a publish invite with your email (it calls `publish` with `email`, checks your local build, and verifies your install). See [paprika3d.com/waitlist](https://paprika3d.com/waitlist) for details. An invite is a code.
 
 ## Use the code
 

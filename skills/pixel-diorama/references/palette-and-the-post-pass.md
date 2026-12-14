@@ -24,9 +24,8 @@ shader turns it into pixel art. Order matters; each stage assumes the last.
    `c += (d*(0.0012 + 0.019*gate) + sparkle*0.0012) * uDither`. Keep `uDither` as a
    uniform: it is the fastest way to prove whether a speckle is the dither.
 7. **Palette snap.** Nearest entry with channel weighting `(1.0, 1.12, 0.93)` so
-   greens do not beat skin. Keep the runner-up and break near-ties toward the
-   lighter entry, or a surface halfway between two entries flips entry per pixel
-   on the dither noise and stipples a whole pavement.
+   greens do not beat skin. A surface halfway between two entries can flip per
+   pixel under the dither, so check broad flat surfaces for unwanted stippling.
 8. **Rim dither.** Where coverage is 0.78 to 0.995, threshold against Bayer so the
    cut-out edge is stippled, not anti-aliased.
 
@@ -79,4 +78,3 @@ box filter, not a change to the art. Keep the CSS size as the layout size so the
 camera solve and the 1:1 QA crops stay comparable. Re-run the portraits after
 any resolution change: raising the buffer exposes hats, stripes and noses that
 hid at the old grid.
-

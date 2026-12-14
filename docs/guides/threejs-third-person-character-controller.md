@@ -34,13 +34,19 @@ paprika3d is a Claude Code plugin and MCP server that opens the page in its own 
 
 ## Install
 
-paprika3d needs Google Chrome and Node 20.11 or later, and the Claude Code plugin needs Claude Code 2.1.118 or later.
+paprika3d needs Google Chrome and Node 20.11 or later, and the Claude Code plugin needs Claude Code 2.1.118 or later. In Claude Code, the plugin:
 
 ```bash
-claude plugin marketplace add Keeno-Corp/paprika3d
-claude plugin install paprika3d@paprika3d
-npm install three @react-three/fiber @react-three/rapier react react-dom
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
 ```
+
+In Cursor, Codex, Gemini CLI, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=tpc)):
+
+```bash
+npx -y paprika3d serve
+```
+
+The course below also needs its packages in the project folder: `npm install three @react-three/fiber @react-three/rapier react react-dom`.
 
 ## A course with a ramp, a steep slope and stairs
 

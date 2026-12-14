@@ -1,0 +1,40 @@
+import { nature } from './catalog.js'
+import { makeBrush } from './brush.js'
+import { cactus, succulent } from './arid.js'
+import { bamboo, tropical, climbers } from './canopy.js'
+import { fungi, timber, litter, moss } from './forest-floor.js'
+import { herbs, plantations, landscaping } from './garden.js'
+import { water, carnivores } from './water.js'
+import { berries, kitchen } from './edible.js'
+import { epiphytes } from './epiphytes.js'
+import { carpets } from './carpets.js'
+import { woodlandFungi } from './woodland-fungi.js'
+import { marshes } from './marsh.js'
+import { tideline } from './tideline.js'
+import { reef } from './reef.js'
+const special = { reef, tideline, marshes, woodlandFungi, carpets, epiphytes, berries, kitchen }
+const generators = {
+  cactus,
+  succulent,
+  bamboo,
+  tropical,
+  climber: climbers,
+  fungus: fungi,
+  moss,
+  debris: (b) => (b.m.traits.startsWith('deadwood') ? timber(b) : litter(b)),
+  herb: herbs,
+  ornamental: herbs,
+  scrub: herbs,
+  plantation: plantations,
+  landscaping,
+  marine: water,
+  aquatic: water,
+  carnivorous: carnivores,
+}
+export function growNature(p, batch, rng) {
+  const m = nature[p.species]
+  const brush = makeBrush(batch, p, m, rng)
+  const generate = special[m.collection] ?? generators[m.kind]
+  generate(brush)
+  return brush.finish()
+}

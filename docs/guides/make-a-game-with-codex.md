@@ -283,7 +283,7 @@ interact {"steps":[{"state":{"dog":{"x":0,"z":2},"sheep":[{"x":-3,"z":2},{"x":5,
 sheep.0.x: -3.07 → -12 at frame 119; first changed at frame 1
 dog.x: 0 → -12 at frame 120; first changed at frame 1
 Expect: sheep.0.x -12 ✓
-Saved check "sheep-stay-on-the-field" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "sheep-stay-on-the-field" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 ```
 
 Then the point of the game. With the dog below a sheep that stands in line with the gate, an `until` step holds the up arrow until a sheep is in the pen; and with the dog driving a sheep into the side of the pen, the fence must hold:

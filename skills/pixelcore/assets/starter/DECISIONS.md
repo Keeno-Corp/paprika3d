@@ -29,10 +29,7 @@ of it. Places are shares of the frame, sizes shares of its shorter side (or px w
 - **Palette:** the ramps (dark → light) and where each is used, the mixed ramps the light needs, the count (≤ 256),
   the accent colour and how rare it is.
 - **Sound:** synth placeholders or files; what plays when.
-- **Anchor:** `none`, a gallery name (`round.mjs --anchors`) or the path of an image, and nothing else first. With
-  `none` a look round judges the frame against this page and the plan. The user's picture, or the plan made from it
-  or from the brief (`refkit.mjs plan`), is the target; name a second image only for the one property you need from
-  it, box-resized to the internal size.
+- **Anchor:** `none` or the path of an image. Without one, judge the result against this page and the plan. The user's picture is the target when supplied; name a second image only for the one property you need from it.
 - **A character or a model sheet** has these four lines in place of Planes to Light (delete them otherwise):
   **Views:** which views, in order, and what each must show (front: both eyes, both legs, the feet; back: no face).
   **Cells:** columns × rows, the figure's height in px, what each row holds.

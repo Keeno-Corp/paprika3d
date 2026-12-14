@@ -60,7 +60,7 @@ Fix: `model_audit` { path: "models/vase.glb", shrink: { textures: 2048 } } write
 
 models/statue-scan.glb · 16.48 MB · 614,400 triangles · 1 material · no textures · Draco no, meshopt no, KTX2 no
 site: fails, 16.48 MB over 4 MB (the site budget for all assets); 614,400 triangles over 200,000
-Fix: `model_audit` { path: "models/statue-scan.glb", shrink: { textures: 2048 } } writes models/statue-scan-opt.glb with each texture at most 2048 px (WebP; textures: false drops them); then `look` compare against a look saved before (save). Shrink keeps every triangle: for fewer, pick a lower-poly model.
+Fix: `model_audit` { path: "models/statue-scan.glb", shrink: { textures: 2048 } } writes models/statue-scan-opt.glb with each texture at most 2048 px (WebP; textures: false drops them); then `look` compare against a look saved before (save). This texture-only call keeps every triangle. To simplify the mesh, use `shrink.triangles` or pick a lower-poly model.
 
 models/crate-draco.glb · 2 KB · 12 triangles · 1 material · no textures · Draco yes, meshopt no, KTX2 no
 site: passes
@@ -113,6 +113,7 @@ Point the page at the new file (`const MODEL = 'models/vase-opt.glb'`), and comp
 ```text
 look {"compare": "original"}
 
+[Recorded reply in the older format; current `Compare:` includes changed regions or reports byte-identical/noise-only.]
 Compare: 0.0058% of pixels differ from original (saved 2026-10-28, frame 1, 1280x800@1); diff at <project>/paprika3d/runs/2026-10-28T06-11-40-214Z/look-1-diff.png
 ```
 
@@ -121,6 +122,7 @@ And with `models/vase-1k.glb`:
 ```text
 look {"compare": "original"}
 
+[Recorded reply in the older format; current `Compare:` includes changed regions or reports byte-identical/noise-only.]
 Compare: 0.039% of pixels differ from original (saved 2026-10-28, frame 1, 1280x800@1); diff at <project>/paprika3d/runs/2026-10-28T06-11-49-615Z/look-1-diff.png
 ```
 
@@ -200,7 +202,7 @@ renderer.setAnimationLoop(() => renderer.render(scene, camera));
 
 ## What shrink does not do
 
-`shrink` changes textures and nothing else. The statue shows its limit: the audit offered it the same shrink call, and on a file with no textures it writes a copy of the same size.
+The texture-only call cannot reduce a file with no textures. `shrink` can also simplify meshes with `triangles` or remove leaf mesh nodes by name with `drop`.
 
 ```text
 model_audit {"cwd": "<project>", "path": "models/statue-scan.glb", "shrink": {"textures": false}}
@@ -221,7 +223,7 @@ model_audit: crate-draco.glb is Draco-compressed, which shrink cannot decode; sh
 So paprika3d does not:
 
 - compress geometry with Draco or meshopt, or quantize it (a meshopt file it reads stays meshopt when shrink writes it);
-- reduce the triangle count: for the statue, that takes a simplifier or a lower-poly model;
+- reduce the triangle count with the texture-only settings above; for that, set `shrink.triangles`;
 - write KTX2 textures, the format that saves GPU memory as well as download, or resize ones already in KTX2, which no canvas decodes.
 
 ## Pitfalls

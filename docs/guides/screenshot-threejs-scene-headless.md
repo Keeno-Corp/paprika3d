@@ -38,9 +38,16 @@ This guide uses paprika3d, a Claude Code plugin that opens three.js, React Three
 
 paprika3d needs Google Chrome and Node 20.11 or later, and the Claude Code plugin needs Claude Code 2.1.118 or later.
 
+In Claude Code, the plugin:
+
 ```bash
-claude plugin marketplace add Keeno-Corp/paprika3d
-claude plugin install paprika3d@paprika3d
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+```
+
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=shot)):
+
+```bash
+npx -y paprika3d serve
 ```
 
 Install three.js into the project folder, since the page below loads it through an import map:
@@ -159,12 +166,10 @@ crate 2.0% [405, 331, 555, 468]
 Never visible: none
 ```
 
-**5. Move time forward, then look again.** The clock stays paused until something steps it, so an animation is pictured at an exact frame. `clock` steps it:
+**5. Move time forward, then look again.** The clock stays paused until something steps it, so an animation is pictured at an exact frame. Use `interact` with a wait step:
 
 ```text
-clock {"step": 60}
-
-Clock at 61.017 s, frame 61.
+interact {"steps": [{"wait": 60}]}
 
 look {}
 
@@ -201,7 +206,7 @@ Each cell gets a line with the camera's position, the direction it looks along a
 - `Never visible`: named objects that no look has seen yet, with their size and whether they are behind the camera or in view. An object in view that draws no pixel is usually far too small for the scene, hidden behind something, or not drawn at all. The guide on finding an invisible three.js model covers this line.
 - `Canvas`: the drawing buffer's size for the canvas's CSS size at the page's DPR, the renderer's pixel ratio, and whether a resize handler ran when the page shrank. A buffer smaller than CSS size × DPR draws a blurry picture on that screen; a page whose resize handler did not run keeps its first size when a phone turns. Boxes stay in CSS pixels at any DPR.
 - `Behind the canvas` (shown for a transparent canvas: a WebGL context with alpha, a clear alpha under 1 and no scene background): the share of the canvas where the scene draws nothing and the page shows through, the page background there, and for each text behind the canvas the share of its box the scene leaves uncovered.
-- `HTML labels` (shown when a CSS2DRenderer or drei `Html` places elements over the canvas): how many, how many overlap another, how many are off-screen, and each label's box in picture pixels.
+- `HTML over the canvas:` (shown when a CSS2DRenderer or drei `Html` places elements over the canvas): how many, how many overlap another, how many are off-screen, and each label's box in picture pixels.
 - `Picture`: open the PNG to judge colour, lighting and composition, which the list does not describe.
 - `Errors so far` and `Failed to load` lines in the reply to opening the page (step 1): a page with console errors or a model that returned 404 shows them there.
 - `Dev server`, `Canvas: 0 px tall on the page` and `Page text outside the canvas` lines in the reply to opening the page (step 1): what a dev command printed as an error or warning after its URL (a server-side `window is not defined` behind a black page), a canvas with no height and the element above it that has none, and the headings and words a crawler reads.

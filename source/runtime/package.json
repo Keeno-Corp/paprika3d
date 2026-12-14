@@ -42,7 +42,8 @@
     "build": "bun build.ts"
   },
   "dependencies": {
-    "@three.ez/instanced-mesh": "^0.3.16"
+    "@three.ez/instanced-mesh": "^0.3.16",
+    "three-mesh-bvh": "0.10.1"
   },
   "peerDependencies": {
     "three": ">=0.159"

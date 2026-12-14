@@ -14,8 +14,27 @@
         "PAPRIKA3D_FIREFOX",
         "PAPRIKA3D_IMAGE_PROVIDER",
         "PAPRIKA3D_IMAGE_KEY",
+        "FAL_KEY",
+        "FAL_API_KEY",
+        "SCENARIO_API_KEY",
+        "SCENARIO_API_SECRET",
+        "SCENARIO_PROJECT_ID",
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
+        "OPENAI_API_KEY",
+        "MESHY_API_KEY",
+        "TRIPO_API_KEY",
         "PAPRIKA3D_PUBLISH_KEY",
-        "PAPRIKA3D_HOME"
+        "PAPRIKA3D_HOME",
+        "PAPRIKA3D_ENTERPRISE",
+        "PAPRIKA3D_ASSET_API",
+        "PAPRIKA3D_ASSET_MANIFEST",
+        "PAPRIKA3D_CONTRACT_PATH",
+        "PAPRIKA3D_PRIVATE",
+        "PAPRIKA3D_THREE_DIR",
+        "PAPRIKA3D_GPU",
+        "PAPRIKA3D_RUNS_DIR",
+        "PAPRIKA3D_ALLOWED_HOSTS"
       ]
     }
   }

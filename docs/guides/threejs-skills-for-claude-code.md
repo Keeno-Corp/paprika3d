@@ -57,7 +57,7 @@ npx skills add Keeno-Corp/paprika3d --list
 
 ```text
 .claude/skills/threejs-game/SKILL.md
-.claude/skills/threejs-game/references/   assets.md configurator.md fx.md geometry.md lighting.md optimize.md state.md tools.md
+.claude/skills/threejs-game/references/   assets.md configurator.md fx.md geometry.md libraries.md lighting.md optimize.md state.md tools.md
 .claude/skills/threejs-game/templates/    plain.html r3f.tsx rapier.ts viewer.html
 skills-lock.json
 ```
@@ -248,7 +248,7 @@ interact {"steps": [{"mouse": "click", "x": 593, "y": 305}], "expect": {"branche
 
 {"changed":{"branches":8,"leaves":4,"pruned":["branch-1"]}}
 Expect: branches 8 ✓ · leaves 4 ✓
-Saved check "prune-branch-1" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "prune-branch-1" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 
 test {}
 
@@ -256,7 +256,7 @@ test {}
 1 of 1 saved checks passed in 0.2 s
 ```
 
-Pruning `branch-1` took it and the six branches it carried (7 of 15) and their 4 leaf clusters. In Claude Code the plugin's after-edit hook reruns the check after each edit; in other agents, `test` does it when called.
+Pruning `branch-1` took it and the six branches it carried (7 of 15) and their 4 leaf clusters. The Claude Code, Codex and Antigravity plugins have after-edit hooks. With an MCP-only install, call `test` to rerun the check.
 
 ## Which other three.js agent skills are there?
 
@@ -273,7 +273,7 @@ Other repositories of three.js skills turn up for the same search, and they work
 ## What paprika3d does not do here
 
 - Its skills are text, like any skill: without the MCP server they tell the agent which tools to call and the agent has none to call. `npx skills add` alone does not install the server.
-- `paprika-make`, `paprika-loop` and `paprika-publish`, and the after-edit hook, are Claude Code features; in other agents the tools and the `threejs-*` skills work and those do not.
+- The slash commands shown here use Claude Code syntax. Codex also ships the paprika skills and hooks, and Antigravity ships hooks.
 - It does not judge whether a bonsai is well shaped. `look` returns the picture and what is in it; taste stays with you.
 - Without a GPU, Chrome draws WebGL in software (SwiftShader), and frame times there say nothing of a real GPU. It does not run the page on a phone or another real device.
 

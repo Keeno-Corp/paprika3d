@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.5.0
+
+- **Generative asset pipeline & subscription providers:** `sheet` now supports bring-your-own-key Scenario and fal.ai
+  image/3D asset generation, Nano Banana 3 and `gpt-image-2`, Ultra/ChatGPT subscription agents and provider API billing.
+- **Core harness hardening & multi-agent adapters:** added `PAPRIKA3D_ENTERPRISE=1` lockdown mode, native GPU flags,
+  strict external contracts, multi-agent adapters (`claude`, `codex`, `agy`), renderer dispose tracking and static
+  server hardening.
+- **Playtesting, diagnostics & R3F parity:**
+  - `open` reports known API migrations for the three.js revision actually loaded, falling back to project metadata. It
+    suggests `HDRLoader` only from r180 onward and checks React Three Fiber types against the project's major version.
+  - `interact` supports frame-exact gamepad steps.
+  - In Chrome, save a visual check with `interact`'s `expectVisual` to assert that named meshes are visible, optionally
+    with minimum canvas coverage. Replay uses the saved viewport and runs only the checks for the selected page.
+  - Saved checks distinguish missing observations from failed assertions and preserve concurrent saves to the same project.
+  - `eval` journals structured scene edits so live tweaks can be turned back into source code.
+  - `perf` measures cold-visit playable readiness separately from first draw. `interact` with `resources: true`
+    reports renderer resource count changes after play to help spot GPU leaks.
+  - `asset_search` shows CC BY model source pages before picking and offers a React Three Fiber loader component for
+    picked GLBs. Picks reuse identical files and refuse to overwrite differing project files.
+  - `runtime` adds `three-mesh-bvh` accelerated picking (`bvh.ts`).
+- **Procedural trees & skill routing:** added `ProcThreeTree` (MIT) to the `ez-tree` procedural trees skill, repaired
+  `pixelcore` scaffolding, fixed `dither-1bit` false triggers, routed timed loops, screenshots, named bundled libraries
+  and plain-language game features/art styles by default.
+- **`paprika-loop` & Astra 6.3:** added Astra 6.3 long thinking loop support in Codex, cross-session judge lessons
+  (`LESSONS.md` / `LATEST.md`) and `send_feedback` harness snag prompts that honor telemetry opt-outs.
+- **Leaner npm package:** excluded `source/` and repository metadata from the npm tarball and compressed bundled skill
+  reference images, cutting the npm package from 11.95 MB to 7.64 MB (-36%).
+
 ## 0.4.7 (2026-12-10)
 
 Thirteen MIT-licensed art-style and procedural 3D asset-building skills join the plugin, each adapted with zero-install

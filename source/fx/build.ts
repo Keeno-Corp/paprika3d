@@ -10,6 +10,16 @@ import { dirname, join } from "node:path";
 export const header = (name: string, version = JSON.parse(readFileSync(join(import.meta.dir, "../package.json"), "utf8")).version) =>
   `// ${name} ${version}, written by paprika3d's open tool: ship it with the page; each open rewrites it unless it is newer\n`;
 
+/** Adds the files Bun resolved into a bundle (its metafile's inputs, which the build asked for with `metafile: !!into`)
+    to `into`: scripts/build-plugin.ts checks that none of them is private, since the bundle's text names no module.
+    Does nothing without `into`; throws when the bundler returned no list. */
+export function noteInputs(r: { metafile?: unknown }, into?: Set<string>) {
+  if (!into) return;
+  const meta = (typeof r.metafile === "string" ? JSON.parse(r.metafile) : r.metafile) as { inputs?: Record<string, unknown> } | undefined;
+  if (!meta?.inputs) throw new Error("the bundler returned no metafile, so what it bundled is not known");
+  for (const path of Object.keys(meta.inputs)) into.add(path);
+}
+
 /** Code fx adapts from other projects, with its licence in third-party/: fx.js is copied into each game on its own, so
     it carries their notices itself (the bundler drops source comments), and THIRD_PARTY_NOTICES.md lists them too. */
 export const ADAPTED = [
@@ -20,18 +30,21 @@ export const adaptedText = (a: (typeof ADAPTED)[number]) => readFileSync(join(im
 const adaptedNotices = () => ADAPTED.map(a =>
   `/*! ${a.what} follow ${a.name} (${a.url}), under this licence:\n\n${adaptedText(a)}\n*/\n`).join("");
 
-/** The fx bundle's text; `entry` builds one module alone (to measure what it adds); `version` is the plugin's, package.json's by default. */
-export async function buildFx(entry = "index.ts", version?: string): Promise<string> {
+/** The fx bundle's text; `entry` builds one module alone (to measure what it adds); `version` is the plugin's, package.json's by default;
+    `inputs` collects the files it was made from (noteInputs). */
+export async function buildFx(entry = "index.ts", version?: string, inputs?: Set<string>): Promise<string> {
   const r = await Bun.build({
     entrypoints: [join(import.meta.dir, "src", entry)],
     format: "esm",
     target: "browser",
+    metafile: !!inputs,
     // names and statements kept, so a session that reads fx.js finds `function picture(` and its options: the 2026-10-24
     // scene loops dug the signatures out of the minified bundle (22 KB minified, 36 KB as is)
     minify: false,
     plugins: [{ name: "bare-three", setup(b) { b.onResolve({ filter: /^three(\/.*)?$/ }, a => ({ path: a.path, external: true })); } }],
   });
   if (!r.success) throw new AggregateError(r.logs, "fx build failed");
+  noteInputs(r, inputs);
   // unminified output starts each module with a `// <its path from the shell's folder>` line, which can name the build
   // machine's folders and changes with the folder the build ran in
   return header("@paprika3d/game-fx", version) + "// every export's signature and docs: fx.d.ts beside this file\n" + adaptedNotices()
@@ -64,13 +77,13 @@ export function bundledPackages(): { name: string; version: string; license: str
 
 /** navmesh.js, its own bundle beside fx.js (navcat adds ~90 KB that most games never use): navcat and mathcat minified
     into one function scope, then navmesh.ts unminified, so a session reading it finds `function navmesh(` and its options. */
-export async function buildNavmesh(version?: string): Promise<string> {
+export async function buildNavmesh(version?: string, inputs?: Set<string>): Promise<string> {
   const external = { name: "external", setup(b: Bun.PluginBuilder) { b.onResolve({ filter: /^three(\/.*)?$|\/navcat\.ts$/ }, a => ({ path: a.path, external: true })); } };
   const [vendor, wrapper] = await Promise.all([
-    Bun.build({ entrypoints: [join(import.meta.dir, "src/navcat.ts")], format: "esm", target: "browser", minify: true }),
-    Bun.build({ entrypoints: [join(import.meta.dir, "src/navmesh.ts")], format: "esm", target: "browser", minify: false, plugins: [external] }),
+    Bun.build({ entrypoints: [join(import.meta.dir, "src/navcat.ts")], format: "esm", target: "browser", minify: true, metafile: !!inputs }),
+    Bun.build({ entrypoints: [join(import.meta.dir, "src/navmesh.ts")], format: "esm", target: "browser", minify: false, plugins: [external], metafile: !!inputs }),
   ]);
-  for (const r of [vendor, wrapper]) if (!r.success) throw new AggregateError(r.logs, "navmesh build failed");
+  for (const r of [vendor, wrapper]) { if (!r.success) throw new AggregateError(r.logs, "navmesh build failed"); noteInputs(r, inputs); }
   // the vendor bundle's one export clause becomes the scope's return value, and the wrapper's import of it a const
   const code = await vendor.outputs[0]!.text(), ex = code.match(/export\s*\{([^}]*)\};?\s*$/);
   if (!ex || /\bimport\b[^(]/.test(code.slice(0, 200))) throw new Error("navmesh build: navcat's bundle did not end in one export clause");

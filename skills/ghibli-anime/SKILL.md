@@ -162,7 +162,7 @@ Pitfalls:
 - **Meadow grass** (`templates/ghibli/grass.js`): V-folded blades (midrib raised `w*.45`, pointed tip, real normals) in
   tussocks of 2-5, lean at most .33 rad, about 8.6 cm wide at the base, instanced per 16 m cell, radial density falloff
   (no box edge), patchy by noise. Per-blade droop and dry tips from the instance position, veins, a darker foot, SSS
-  `0xd9f07c`, normals blended .18 toward the sky (at .5 the meadow goes flat pale lime). 10 triangles a blade.
+  `0xd9f07c`, normals blended .18 toward the sky (at .5 the meadow goes flat pale lime). 14 triangles a blade.
 - **Painted land**: vertex colours in broad patches (deep and fresh greens, sunny ochre, a worn path), `toon` and
   `paint` on, so brush-shaped strokes run along the terminator of every hill.
 

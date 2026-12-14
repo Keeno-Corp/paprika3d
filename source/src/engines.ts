@@ -22,6 +22,10 @@ export const inSharedChrome = (browser?: BrowserWord): boolean => browser === un
 /** Whether a play's motion probes (pacing, response) can replay it: they run on the shared Chrome, so a page in another
  *  engine would be measured in a different one. */
 export const probesReplay = (e: { name: "chromium" | EngineName }): boolean => e.name === "chromium";
+/** Whether a saved visual check (`interact` `expectVisual`) is saved and replayed in this engine: Chrome alone until the
+ *  browser cases of test/feedback/visual-replay.test.ts have passed in Firefox on a GPU, since a count one pixel apart
+ *  turns a threshold. Then this is the one place to open it. */
+export const visualReplay = (e: { name: "chromium" | EngineName }): boolean => e.name === "chromium";
 
 /** Firefox reports `Apple M1, or similar` as the WebGL renderer by default; with the first two it names the real GPU (T1).
     layout.frame_rate 0 draws as fast as it can, not at the display's rate, as Chrome's --disable-frame-rate-limit does,

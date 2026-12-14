@@ -1,8 +1,8 @@
 ---
-title: three.js click on object with a Raycaster, and why the click hits the wrong one
+title: three.js click on object: Raycaster setup and wrong-hit fixes
 phrase: three.js click on object
 description: How to click an object in three.js with a Raycaster and read the clicked point's 3D coordinate, and how to find why a click hits nothing or the neighbour (a canvas offset from the page's corner, a glTF whose child mesh is what the ray meets, a hidden mesh in front), shown with the paprika3d plugin's look and interact replies.
-meta: three.js click on object with a Raycaster: pointer coordinates from the canvas, and why a click hits the wrong object or a hidden mesh.
+meta: "three.js click on object with a Raycaster: pointer coords from the canvas rect, clicking glTF child meshes, and why a click hits the wrong or a hidden mesh."
 intent: threejs-click-object-raycast
 queries:
   - "Click event on object"
@@ -21,7 +21,7 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# three.js click on object with a Raycaster, and why the click hits the wrong one
+# three.js click on object: Raycaster setup and wrong-hit fixes
 
 ## How a click finds an object
 
@@ -336,7 +336,7 @@ interact {"steps": [{"wait": 1}, {"mouse": "click", "x": 1086, "y": 312}], "expe
 {"changed":{"selected":"lamp","point":[2.3,1.39,0.28],"distance":8.13,"clicks":1}}
 mouse click at (1086, 312): over lamp_shade (Mesh, 8.1 units)
 Expect: selected "lamp" ✓
-Saved check "click-lamp" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "click-lamp" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 
 interact {"steps": [{"wait": 1}, {"mouse": "click", "x": 800, "y": 388}], "expect": {"selected": "ball", "point.1": [0.8, 0.9]}, "save": "click-ball"}
 

@@ -270,7 +270,7 @@ score: 0 → 264 at frame 168; first changed at frame 37
 
 Up on frame 1, onto the rail on frame 36, grinding until frame 168 for 264 points, off the end and down on frame 189. The same jump started at 45 degrees to the rail came down across it and fell on frame 36.
 
-paprika3d does not judge whether a trick feels good to land or whether the park is fun to ride; it shows what each number does. It presses keys, not a gamepad, and the headless browser plays no sound, so the clack of the board is yours to listen for.
+paprika3d does not judge whether a trick feels good to land or whether the park is fun to ride; it shows what each number does. `interact` can replay keyboard or emulated gamepad input, but the headless browser plays no sound, so the clack of the board is yours to listen for.
 
 ## What to do next
 

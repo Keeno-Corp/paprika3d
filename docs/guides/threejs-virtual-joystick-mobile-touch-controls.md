@@ -253,7 +253,7 @@ fingers: 0 → peak 2 at frame 4 → 0 at frame 39; first changed at frame 3
 z: 9 → 6.93 at frame 35; first changed at frame 5
 yaw: 0 → -34 at frame 39; first changed at frame 38
 Expect: z 6.93 ✓ · yaw -34 ✓
-Saved check "two-fingers" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "two-fingers" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 
 test {}
 
@@ -372,15 +372,13 @@ In the picture, the joystick and the Jump button sit in the bottom corners in bo
 
 ## What paprika3d does not do
 
-It runs Chrome and sends Chrome's touch events at the phone's size and pixel ratio; it is not iOS Safari or an Android phone, and what Safari does with the same page stays on the device. Its phone size does not make the page a touch device:
+It runs Chrome and sends Chrome's touch events at the phone's size and pixel ratio; it is not iOS Safari or an Android phone, and what Safari does with the same page stays on the device. `size` alone does not enable touch detection. For a page that detects touch before showing its joystick, open it in Chrome with `device: "phone"`. One way to check the signals is:
 
 ```text
 eval {"code": "return { maxTouchPoints: navigator.maxTouchPoints, coarse: matchMedia(\"(pointer: coarse)\").matches, size: [innerWidth, innerHeight, devicePixelRatio] };"}
-
-{"maxTouchPoints":0,"coarse":false,"size":[844,390,3]}
 ```
 
-A page that shows its joystick when those say "touch" hides it under paprika3d, although the touch steps still reach the page. Two fingers can be down at once, but a `move` acts on the oldest finger still down, so two fingers moving in the same frame (a pinch) is not something it sends.
+With `device: "phone"`, check for a positive `maxTouchPoints` and `coarse: true`. Set size and DPR separately if needed. Two fingers can be down at once, but a `move` acts on the oldest finger still down, so two fingers moving in the same frame (a pinch) is not something it sends.
 
 ## Without paprika3d
 

@@ -24,6 +24,12 @@ paprika3d is a Claude Code plugin for making browser games in three.js. `/paprik
 claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
 ```
 
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=ccplug)):
+
+```bash
+npx -y paprika3d serve
+```
+
 It needs Google Chrome, Node 20.11 or later and Claude Code 2.1.118 or later. This page says what a game plugin for Claude Code holds, walks through what `paprika-make` and `paprika-loop` do from their skill files, and checks a small balloon race with the same tools the build uses.
 
 ## What a Claude Code plugin holds
@@ -42,16 +48,16 @@ paprika3d's plugin has all three. Its MCP server runs the game in a headless Chr
 
 `paprika-make` runs in your Claude Code session with you answering, and it calls a model throughout, so it was not run for this page. The stages below are what its skill file says it does, in its order; the game further down was written by hand for this page in the shape the build uses and checked with the same tools.
 
-1. **A key check.** One `sheet` call with `check: true` names the image and 3D model keys the machine has, never their values. On the machine these replies came from:
+1. **A key check.** One `sheet` call with `check: true` names the image and 3D model keys the machine has, never their values. An example:
 
 ```text
 sheet {"cwd": "<project>", "check": true}
 
-Image keys found: fal (FAL_API_KEY). Not found: gemini, openai.
+Image keys found: fal (FAL_API_KEY). Not found: gemini, openai, scenario.
 Picture sheets: recommended fal (nano-banana edit keeps a reference's character and palette, no waiting, $0.04 an image); one look board and up to four turnarounds is about $0.20 a game.
-3D keys found: fal (FAL_API_KEY). Not found: meshy, tripo.
-3D models: recommended fal (fal-ai/hunyuan3d-v21, $0.05 and 1 to 4 min a model); a job runs in the background while the build goes on.
-Sources on this machine: the library (57,732 free models, textures and skies, searched by your pictures), web search for free assets (with the session's web tools), generation with your fal key ($0.05 and 1 to 4 min a model), and building in code (model_run with Manifold, checked with model_look).
+Scenario needs SCENARIO_API_KEY and SCENARIO_API_SECRET, or API_KEY:API_SECRET in the plugin option.
+3D keys found: fal (FAL_API_KEY). Not found: meshy, tripo, scenario.
+3D models: recommended fal (fal-ai/trellis, $0.02 and 1 to 4 min a model); a job runs in the background while the build goes on.
 ```
 
 2. **A few questions**, multiple choice, one batch at a time: what it is, whether to search the web for study references and free models, whether to make picture sheets with your own image key, and the asset style (low-poly, stylized or toon, realistic, voxel). For a game it then asks the mechanics, the controls, how it is won and lost and what inspires it, and up to two design decisions the request leaves open and that change what the game is: the tone, the progression, the win condition. Those calls stay yours. A request that already decides everything, or "just build it", gets no questions.
@@ -252,7 +258,7 @@ Other projects bring game development to Claude Code with skills and agents. [Cl
 ## What paprika3d does not do
 
 - It makes browser games in three.js (and React Three Fiber). It does not drive the Unity, Godot or Unreal editors, or build for consoles or app stores.
-- `paprika-make`, `paprika-loop`, `paprika-publish` and the after-edit hook are Claude Code features. Cursor, Codex and other MCP clients get the tools and the `threejs-*` skills.
+- Claude Code provides the paprika slash commands. The Codex plugin ships the paprika skills and hooks, and the Antigravity plugin ships hooks too. Other MCP clients can use the tools and install the `threejs-*` skills.
 - Picture sheets and generated models use your own image or 3D model key, billed to you; without one, LOOK.png and the free sources still work.
 - It does not judge whether the game is fun, and it leaves the design calls to you. Multiplayer, real phones and real GPU timings are outside it: without a GPU, Chrome draws WebGL in software.
 

@@ -1,5 +1,7 @@
 # References: get them, make them, measure them
 
+> **Packaging note:** The upstream command examples in this reference are historical. This package does not ship the upstream browser capture, round, look, rigid, record, refkit, harness or server scripts, or upstream `source/`, `generated/`, upscaled and loop gallery assets. Use the paprika3d tools and two engine stills listed in [SKILL.md](../SKILL.md#0-in-paprika3d).
+
 **Read this when:** the user brought pictures or clips and you must measure them; you have an image or video
 generator and want a target or a motion reference; you need to know what to ignore in a generated picture.
 
@@ -95,7 +97,7 @@ Any MCP or API that runs image and video models works; the fal MCP is one. Model
 
 | kind | use for | what worked |
 |---|---|---|
-| image edit that takes several reference images | style-locked stills, sheets, UI screens, scene concepts | `google/nano-banana-2.1/edit`: every gallery image under `assets/gallery/generated/` was made with it |
+| image edit that takes several reference images | style-locked stills, sheets, UI screens, scene concepts | `google/nano-banana-2.1/edit` was used for the original upstream examples |
 | image-to-video | motion references from a still | a locked-camera environment model for sway, flicker and particles; a character model for actions, which drifts on design |
 | music / sound effects | scores, ambience, sfx | `sound.md` |
 
@@ -104,7 +106,7 @@ Any MCP or API that runs image and video models works; the fal MCP is one. Model
 Words alone drift off style. "Pixel art" pulls in the model's average pixel art: soft glows, airbrushed gradients,
 the wrong pixel size. Always attach images that show the style, and say they are for style only:
 - **Use 4× nearest crops, not whole frames.** Take 320×180 crops of engine renders, enlarged 4× with nearest
-  neighbour to 1280×720. Use your own renders or `assets/gallery/source/` and `assets/gallery/made-with-engine/`.
+  neighbour to 1280×720. Use your own renders or one of the shipped stills in `assets/gallery/made-with-engine/`.
   With whole 2× frames, 5 of 12 first-pass images came out soft (grid weak, 2.1–2.9 px). With 4× crops, every
   second-pass image locked to a 4.3 px grid (strength .72–.82).
   ```sh

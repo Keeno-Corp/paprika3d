@@ -247,7 +247,7 @@ renderer.setAnimationLoop(() => renderer.render(scene, camera));
 open {"url": "index.html", "cwd": "<project>"}
 
 {"three":"186","scenes":1,"entities":["wall"]}
-Wrote geo.js and fx.js here, rewritten on each open (each starts with the plugin version that wrote it): they are the plugin's, part of the project like node_modules: leave them in place.
+geo.js, fx.js, fx.d.ts and navmesh.js are here, written on the first open and replaced when the plugin's copy changes, never by an older version.
 
 eval {"code": "return stats('wall')"}
 

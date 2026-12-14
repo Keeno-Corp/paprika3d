@@ -2,14 +2,16 @@
 // external, as runtime/build.ts does, and dist/physics-worker.js with the engine bundled. The client loads the worker
 // as `new URL("./physics-worker.js", import.meta.url)`, so the two files must sit side by side.
 import { join } from "node:path";
+import { noteInputs } from "../fx/build.ts";
 
 const plugins = [{ name: "bare-three", setup(b: Bun.PluginBuilder) { b.onResolve({ filter: /^three$/ }, () => ({ path: "three", external: true })); } }];
 
-/** The two bundles' text, by output file name. */
-export async function buildState(): Promise<Record<"game-state.js" | "physics-worker.js", string>> {
+/** The two bundles' text, by output file name; `inputs` collects the files they were made from (noteInputs). */
+export async function buildState(inputs?: Set<string>): Promise<Record<"game-state.js" | "physics-worker.js", string>> {
   const one = async (entry: string) => {
-    const r = await Bun.build({ entrypoints: [join(import.meta.dir, "src", entry)], format: "esm", minify: true, plugins });
+    const r = await Bun.build({ entrypoints: [join(import.meta.dir, "src", entry)], format: "esm", minify: true, plugins, metafile: !!inputs });
     if (!r.success) throw new AggregateError(r.logs, `store build failed: ${entry}`);
+    noteInputs(r, inputs);
     return r.outputs[0].text();
   };
   return { "game-state.js": await one("index.ts"), "physics-worker.js": await one("physics-worker.ts") };

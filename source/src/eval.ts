@@ -179,6 +179,72 @@ const INSTEAD = "The code keeps running in the page. To let the game run, use `i
     or the game's frame): a stopped script runs no `finally`, so the clock would stay mid-step and frames undrawn. */
 export const AFTER_STOP = "window.__harness?.stopEval?.(), window.__clock.paused()";
 
+export async function sceneEdit(game: Game, edit: Record<string, unknown>): Promise<string> {
+  const { op, target, name, property, value } = edit;
+  if (op !== "set" && op !== "list" && op !== "undo") throw new Error("edit.op: use set, list, or undo");
+  const fields = op === "set" ? ["op", "target", "name", "property", "value"] : ["op"];
+  if (Object.keys(edit).some(k => !fields.includes(k))) throw new Error(`edit: ${op} takes ${fields.join(", ")}`);
+  const options = target === "camera" ? ["position", "fov", "zoom"] : target === "light" ? ["position", "intensity", "color"]
+    : target === "material" ? ["color", "roughness", "metalness"] : [];
+  if (op === "set") {
+    if (!options.length) throw new Error("edit.target: use camera, light, or material");
+    if (target === "camera" ? name !== undefined : typeof name !== "string" || !name)
+      throw new Error("edit.name: give the light or mesh name; omit for the active camera");
+    if (typeof property !== "string" || !options.includes(property)) throw new Error(`edit.property: ${options.join(", ")}`);
+    if (property === "position" ? !(Array.isArray(value) && value.length === 3 && value.every(Number.isFinite))
+      : property === "color" ? !(typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value))
+      : typeof value !== "number" || !Number.isFinite(value) || value < 0 ||
+        (property === "roughness" || property === "metalness") && value > 1 ||
+        (property === "zoom" || property === "fov") && value === 0 || property === "fov" && value >= 180)
+      throw new Error(`edit.value: invalid ${property}; use a finite value in range, a three-number position, or a #rrggbb color`);
+  }
+  return game.queue(async () => {
+    if (op === "set" && !await game.page.evaluate("!!__harness.main()?.[1].screen")) await game.page.evaluate(FIRST);
+    return await game.page.evaluate(({ op, target, name, property: key, value }: any) => {
+      const h = (window as any).__harness;
+      const entries = h.sceneEdits ??= [] as { line: string; undo: () => void }[];
+      if (op === "list") return entries.length ? entries.map((e: { line: string }) => e.line).join("\n") : "No pending scene edits.";
+      if (op === "undo") {
+        const entry = entries.at(-1);
+        if (!entry) return "No pending scene edits.";
+        entry.undo(); entries.pop();
+        return `Undid ${entry.line}`;
+      }
+      if (entries.length >= 20) throw new Error("edit: journal holds 20 edits; undo or reload before adding more");
+      const scene = h.mainScene();
+      let object: any;
+      if (target === "camera") object = h.views.get(scene)?.camera;
+      else {
+        const matches = scene?.getObjectsByProperty("name", name) ?? [];
+        if (matches.length !== 1) throw new Error(`edit: expected one scene object named ${JSON.stringify(name)}, found ${matches.length}`);
+        const match = matches[0];
+        object = target === "light" ? match.isLight && match : match.isMesh && match.material?.isMaterial && match.material;
+      }
+      const current = object?.[key];
+      const vector = key === "position", color = key === "color";
+      if (vector ? !current?.isVector3 : color ? !current?.isColor : typeof current !== "number")
+        throw new Error(`edit: ${target} has no supported ${key}`);
+      const before = vector || color ? current.clone() : current;
+      const print = (v: any) => JSON.stringify(vector ? v.toArray() : color ? `#${v.getHexString()}` : v);
+      const expr = target === "camera" ? "camera" : `scene.getObjectByName(${JSON.stringify(name)})${target === "material" ? ".material" : ""}`;
+      const prefix = target === "camera" && !vector ? ` ${expr}.updateProjectionMatrix();` : "";
+      const code = vector ? `${expr}.${key}.set(${value.join(", ")});` : color ? `${expr}.${key}.set(${JSON.stringify(value)});` : `${expr}.${key} = ${value};`;
+      const update = () => { if (prefix) object.updateProjectionMatrix(); };
+      if (vector) current.fromArray(value);
+      else if (color) current.set(value);
+      else object[key] = value;
+      update();
+      const line = `${expr}.${key}: ${print(before)} → ${print(object[key])}; ${code}${prefix}`;
+      entries.push({ line, undo: () => {
+        if (vector || color) object[key].copy(before);
+        else object[key] = before;
+        update();
+      } });
+      return line;
+    }, { op, target, name, property, value }) as string;
+  });
+}
+
 /** Runs `code` as an async function body in the page and returns its value as text under 2 KB (the full text spills to
     the run folder), followed by up to 5 console log/warn/info lines the code printed and up to 5 console errors raised
     during the call. With `save` (a path under `cwd`), the value is written there as bytes and the reply gives its size. */

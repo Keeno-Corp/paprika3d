@@ -187,8 +187,8 @@ They suit different parts of the work. Blender has sculpting, UV unwrapping, rig
 ## What paprika3d does not do
 
 - **It does not drive Blender, Unity or another 3D application,** and it does not open `.blend` files. It works with three.js and GLB.
-- **It does not generate a model from a sentence or a picture.** The agent writes the code that builds it. For an existing model, `asset_search` finds one in a hosted library of CC0 and CC BY models, and `load` brings a `.glb` from the project into the modelling scene to measure or combine.
-- **It does not sculpt, unwrap UVs or rig.** three.js's own primitives come with texture coordinates; geometry from Manifold's booleans has none.
+- **`model_run` builds from code, not from a sentence or picture.** To generate a GLB from a prompt or picture, use `sheet` with `kind: "model"` and a configured provider. For an existing model, `asset_search` finds one in a hosted library of CC0 and CC BY models, and `load` brings a `.glb` from the project into the modelling scene to measure or combine.
+- **`model_run` does not sculpt, unwrap UVs or rig.** three.js's own primitives come with texture coordinates; geometry from Manifold's booleans has none. To rig a generated model, use `sheet` with Meshy and `rig: true` to bind a skeleton and add walk and run clips.
 - **Its pictures use a studio light of its own.** `model_look` shows shape and arrangement, not how the page lights the model; `look` on the page shows that.
 - **It does not change the page.** The page changes when the agent writes the loading code into it.
 

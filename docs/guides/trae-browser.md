@@ -241,7 +241,7 @@ mouse click at (640, 150): over canopy (Mesh, 5.7 units)
 turns: 0 → 0.125 at frame 30; first changed at frame 1
 heights.Bramble: 1.1 → 1.45 at frame 27; first changed at frame 1
 Expect: running false ✓ · turns 0.125 ✓ · heights.Bramble 1.45 ✓
-Saved check "stopped-horses-stay-put" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "stopped-horses-stay-put" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 
 test {}
 

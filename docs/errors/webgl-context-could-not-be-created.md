@@ -1,8 +1,8 @@
 ---
-title: three.js A WebGL context could not be created: read the Reason that follows
+title: 'three.js "A WebGL context could not be created": causes and fix'
 phrase: a webgl context could not be created
 description: What three.js means by "THREE.WebGLRenderer: A WebGL context could not be created. Reason:", the event listener in WebGLRenderer.js that prints the browser's reason, what each kind of reason points to, and how a coding agent catches a second context request on three's canvas with the paprika3d plugin.
-meta: three.js "THREE.WebGLRenderer: A WebGL context could not be created. Reason:  Canvas has an existing context of a...": what triggers it and how to fix it.
+meta: 'three.js "A WebGL context could not be created. Reason:" what each reason means (a 2D context already on the canvas, GPU or driver) and the fix.'
 intent: error-webgl-context-could-not-be-created
 message: THREE.WebGLRenderer: A WebGL context could not be created. Reason:  Canvas has an existing context of a different type
 queries:

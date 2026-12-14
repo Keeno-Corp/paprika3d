@@ -134,7 +134,7 @@ export function sourceHint(cwd: string, code: string, searched?: string): string
   const s = readSourcing(cwd);
   const proc = proceduralSkillHint(`${searched ?? ""} ${code}`);
   const procLine = proc ? `${proc}\n` : "";
-  if (s.hinted || searchedBefore(cwd, s)) return procLine;
+  if (s.hinted || searchedBefore(cwd, s)) return "";
   const names = [...new Set([...code.matchAll(/\.name\s*=\s*["'`]([^"'`\n]{1,40})["'`]/g)].map(m => m[1]!))].slice(0, 4);
   logSourcing(cwd, x => { x.hinted = new Date().toISOString(); }, s);
   return `No asset search on record for ${names.length ? `"${names.join(", ")}"` : "this model"}: asset_search (${MODELS} free models, searched by a reference crop) usually looks better than a model built in code.\n${procLine}`;

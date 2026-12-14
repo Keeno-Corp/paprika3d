@@ -249,7 +249,7 @@ interact {"steps":[{"state":{"lanterns":[{"word":"sun","x":-3,"y":0},{"word":"st
 
 {"changed":{"lanterns":[{"word":"sun","x":-3,"y":0.07},{"word":"moon","x":0,"y":-1.93}],"popped":1}}
 Expect: popped 1 ✓ · target null ✓ · lanterns.0.word "sun" ✓ · lanterns.1.word "moon" ✓
-Saved check "type-star-pops-the-highest-s" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "type-star-pops-the-highest-s" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 ```
 
 `star` popped and `sun` and `moon` are still rising. Then rule 3, with an x that no word starts with, an s, and an o where `sun` needs a u:

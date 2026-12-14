@@ -22,8 +22,9 @@ import { tmpdir } from "node:os";
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { json } from "node:stream/consumers";
-import { fingerprint } from "../src/fingerprint.ts";
-import { readState, type GameEntry } from "../src/state.ts";
+import { checksDigest, fingerprint } from "../src/fingerprint.ts";
+import { forgetCheck, readState, type Checks, type GameEntry } from "../src/state.ts";
+import { checkTarget, recordedGames } from "../src/contract.ts";
 import { askServer, type CheckReply } from "../src/control.ts";
 import { codexRuns, recordCodexOpen, invocationCalls, normalizeAgyCall, sessionBegan, sessionRuns, sourcesSince, type HookCall } from "./session.ts";
 
@@ -69,11 +70,13 @@ if (!edits.length && !shell.length) quiet();
 
 // only the bench's contract arm runs contracts (its hooks.json passes --contract); the plugin reruns the saved checks
 const CONTRACT = process.argv.includes("--contract"), FILE = CONTRACT ? "game-contract.json" : "game-tests.json";
-/** The nearest folder at or above `from` that holds FILE or, without --contract, the paprika3d/state.json `open` writes
-    (a fresh install's project, with no check saved), or null. */
+/** The nearest folder at or above `from` that holds FILE or the paprika3d/state.json `open` writes (a fresh install's
+    project, with no check saved), or null. With --contract a state.json counts only while its last check is the
+    contract's: the contract was removed since, and that check is to be forgotten (below), never taken for the same
+    contract put back. */
 function project(from: string): string | null {
   for (let d = resolve(from); ; d = dirname(d)) {
-    if (existsSync(join(d, FILE)) || !CONTRACT && existsSync(join(d, "paprika3d", "state.json"))) return d;
+    if (existsSync(join(d, FILE)) || existsSync(join(d, "paprika3d", "state.json")) && (!CONTRACT || readState(d).lastCheck?.checks?.file === FILE)) return d;
     if (dirname(d) === d) return null;
   }
 }
@@ -196,13 +199,20 @@ if (!dir) remind();
 // session never opened, since another session opened its page and a reload would reset that session's game; with no
 // transcript to read (null), it asks
 const state = readState(dir), saved = existsSync(join(dir, FILE));
+// the checks the last result ran were removed: it is no result for the project as it is, with or without a server to
+// say so, and the same file put back is checked again
+if (!saved && state.lastCheck?.checks?.file === FILE) {
+  // asked again under the lock: a check that finished meanwhile on the file put back is kept, never erased by this late
+  // look; the one read above is forgotten even with its bytes back by then, since none ran after the removal (forgetCheck)
+  const now = await forgetCheck(dir, FILE, state).catch(() => null);
+  state.lastCheck = now?.lastCheck ?? null;
+  if (CONTRACT) remind(); // found by its state alone: with no contract there is nothing to run, as before
+}
 // every game `open` recorded here, by name, the newest first: only "main" was recorded once, so a game opened under a name
 // (2,332 of 2,337 opens on the Studio) was never checked, and the main game's leftover state from another session
-// was (a dead dev server's url woke a session that only read files with ERR_CONNECTION_REFUSED). A state.json from
-// before `games` has the main game's top-level fields only
-const legacy: Record<string, GameEntry> = state.url || state.command || state.server ? { main: { url: state.url, command: state.command, server: state.server } } : {};
-const games = Object.entries({ ...legacy, ...state.games }).map(([name, g]) => ({ name, ...g }))
-  .sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
+// was (a dead dev server's url woke a session that only read files with ERR_CONNECTION_REFUSED). The one list
+// `paprika3d check` chooses from too (contract.ts recordedGames)
+const games = recordedGames(state);
 // this session's games: the run folder `open` recorded is one its own calls named (a game recorded with none, by the
 // project); with no transcript to read, every one
 const own = (g: GameEntry) => { const mine = ownRuns(); return !mine || (g.run ? mine.some(r => real(r) === real(g.run!)) : opened()!.includes(real(dir))); };
@@ -213,8 +223,21 @@ if (!saved && !ours.some(g => g.server)) remind();
 const ready = ours.filter(g => g.url || g.command);
 if (!ready.length) quiet();
 // only a shortcut past sources already checked; whether to speak is decided when the result is written (below)
-const print = fingerprint(dir);
-if (state.lastCheck?.fingerprint === print) quiet();
+// and past checks already run: game-tests.json is no source (a saved check reloads nothing), so the last check names
+// the check file it ran with a digest of its bytes, and a threshold edited there, or a file put back, is checked again;
+// a last check that ran none (the fault recheck alone) covers these sources only while there are none to run.
+// The file must be the one this hook reruns (a `check` of the contract says nothing of game-tests.json edited since), and
+// the page the one of the game asked below, where both are recorded: one page's check ran none of another page's
+// The one game this batch checks, through a server or in the CLI's own Chrome: the newest a server is recorded for, else
+// the newest, read as `paprika3d check` reads the --url and --command it is given below (contract.ts checkTarget), over
+// this session's games alone. Each of `ready` was asked in turn, so a newer game's dead server passed the check to an
+// older, unrelated game's, which ran none of its checks, while the CLI with no server opened the newer one.
+// Exact: a game recorded with a command and no url is that game alone, never a newer one on the same command with a url
+const chosen = ready.find(g => g.server) ?? ready[0]!;
+const { mine, target } = checkTarget({ url: null, command: null, server: null, games: Object.fromEntries(ready.map(g => [g.name, g])) }, chosen.url ?? undefined, chosen.command ?? undefined, true);
+const print = fingerprint(dir), last = state.lastCheck, page = (mine[0] ?? chosen).page;
+const ran = (c: Checks) => c.file === FILE && checksDigest(dir, FILE) === c.digest && (!c.page || !page || c.page === page);
+if (last?.fingerprint === print && (last.checks ? ran(last.checks) : !saved)) quiet();
 
 const edit = edits.at(-1) ?? { ref: shell.at(-1)!.tool_use_id ?? "", file: "" };
 const ref = { ref: edit.ref, file: edit.file ? resolve(inputCwd, edit.file) : "", time: new Date().toISOString(), session };
@@ -223,18 +246,19 @@ const ref = { ref: edit.ref, file: edit.file ? resolve(inputCwd, edit.file) : ""
 // after-batch.js)
 let out = "", err = "", status: number | null = 0;
 try {
-  for (const g of ready) { // the newest game whose server still has it open
+  for (const g of mine) { // that game's server, or one that has the same page open under another name
     const r = g.server && await askServer(dir, { game: g.name, edit: ref, ...(!CONTRACT && { tests: saved, faults: true }) }, g.server);
     if (r) { out = JSON.stringify(r); break; }
   }
 } catch (e) { err = `paprika3d check: ${(e as Error).message}`; status = 1; } // the same line cli.ts prints for it
 if (!out && !err) {
   if (!saved) remind(); // no server answered for this project, and the fault lines are never rechecked in a second Chrome
-  const g = ready[0]!;
+  const g = target; // the game the servers were asked for, both named so the CLI reads the same one
   // a page served from elsewhere that no longer answers (a dev server since stopped) has nothing to check
   if (g.url && !g.command && /^https?:\/\//.test(g.url) && !await fetch(g.url, { signal: AbortSignal.timeout(3000) }).then(() => true, () => false)) quiet();
   const cli = join(import.meta.dirname, "../src", `cli${extname(import.meta.filename)}`);
-  const p = spawnSync(process.execPath, [cli, "check", "--cwd", dir, "--json", ...(g.url ? ["--url", g.url] : []), ...(g.command ? ["--command", g.command] : []),
+  // --tests: the saved checks, as the server was asked for above, even in a project that also holds a contract
+  const p = spawnSync(process.execPath, [cli, "check", "--cwd", dir, "--json", ...(CONTRACT ? [] : ["--tests"]), ...(g.url ? ["--url", g.url] : []), ...(g.command ? ["--command", g.command] : []),
     "--edit-ref", ref.ref, ...(ref.file ? ["--edit-file", ref.file] : []), "--edit-time", ref.time, "--session", session],
     // Claude Code kills this hook at its 180 s timeout (hooks.json) but not the check under it, which ran on in its own Chrome;
     // SIGKILL ends Chrome (its pipe closes) and a dev command (its watcher) with it
@@ -271,7 +295,7 @@ const f = (faults?.closed.length || faults?.opened.length) ? faults : undefined;
 if (!changed && !f) quiet();
 
 // the saved checks' ✓ and ✗ lines, each said against the check before: `jump now fails (player.y 1.4, expected ≥ 2); pickup still passes`
-// (the CLI's own check, with no server, picks the saved checks only when the project has no game-contract.json)
+// (the CLI's own check, with no server, is asked for the saved checks with --tests, as the server is)
 const was = new Set(state.lastCheck?.failing ?? []);
 const said = CONTRACT ? [] : report.split("\n").flatMap(l => { const m = /^([✓✗]) ([\w-]+)(?:: (.*))?$/.exec(l);
   return !m ? [] : m[1] === "✗" ? [`${m[2]} ${was.has(m[2]!) ? "still fails" : "now fails"} (${m[3]})`] : [`${m[2]} ${was.has(m[2]!) ? "now passes" : "still passes"}`]; });

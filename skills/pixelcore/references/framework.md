@@ -1,5 +1,7 @@
 # Framework - engine and app API
 
+> **Packaging note:** The upstream command examples in this reference are historical. This package does not ship the upstream browser capture, round, look, rigid, record, refkit, harness or server scripts, or upstream `source/`, `generated/`, upscaled and loop gallery assets. Use the paprika3d tools and two engine stills listed in [SKILL.md](../SKILL.md#0-in-paprika3d).
+
 **Read this when:** you need the API by module, the page contract the scripts drive (`window.__px`), URL parameters,
 per-frame drawing (batch, fx, ui, lights), input, a level with rides and an autopilot, how to extend the engine, or
 how to debug a page that hangs.
@@ -1052,8 +1054,8 @@ of one full bake per probe; `--until <expr>` (`s` = `__px.state()`) stops at the
 the page lacks is exit 2); `--json <file>` holds the `--trace` rows as `trace: [{ tick, …fields }]`.
 
 It loads the page's own module with a small DOM stand-in; `createApp` gets a null renderer (`app/headless.js`), so
-`enter` bakes, `update` simulates and `render` / `drawUi` draw nothing. A hang is paused after `--timeout` seconds
-(default 20) with the same stack. It needs the bake and the scene code free of DOM / WebGL calls (keep those in the
+`enter` bakes, `update` simulates and `render` / `drawUi` draw nothing. The shipped script does not capture a stack
+on a hang. It needs the bake and the scene code free of DOM / WebGL calls (keep those in the
 page's last lines, as the starter does).
 
 **Per-stage bake times in the page.** Pass the whole bake result: `app.setLayers(baked)`. Then `?baketime=1` prints

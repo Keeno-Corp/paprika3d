@@ -301,7 +301,7 @@ mouse move at (340, 420): over ground (Mesh, 15.5 units)
 knights.0.x: -5.5 → 3.5 at frame 254; first changed at frame 4
 knights.0.z: -1.5 → low -4.5 at frame 170 → -0.95 at frame 329; first changed at frame 109
 Expect: selected 3 ✓ · arrived 3 ✓
-Saved check "three-knights-reach-flag" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "three-knights-reach-flag" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 ```
 
 The trace is the path: the first knight's `z` dropped to -4.5, the top row of the map, before coming back down, so it went around the top of the rock wall instead of into it. The Motion line says the same in distance: 15.6 units walked for 9.02 units of straight-line progress. From then on `test` replays the drag and the order after every change to the game, so a later edit that breaks selection or pathing is caught by name.

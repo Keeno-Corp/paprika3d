@@ -207,7 +207,7 @@ drone.x: 0 → 4.97 at frame 209; first changed at frame 103
 drone.y: 3 → 4.93 at frame 154; first changed at frame 103
 next: 1 → 3 at frame 241; first changed at frame 101
 Expect: next 3 ✓
-Saved check "through-gates-1-and-2" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "through-gates-1-and-2" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 ```
 
 Gate 2 is centred at x 5 and y 5. The drone crossed its plane at x 4.97 and y 4.93, within a few centimetres of the centre, on frame 241. The climb ended on frame 154, when the nose had levelled, and the sideways drift on frame 209, after the left turn. These steps were found by trying: change a number, rerun, read where the drone crossed. That is how an agent tunes a route or a difficulty, and each try is one call.
@@ -229,10 +229,11 @@ test {}
 
 ## What paprika3d does not do
 
-It does not drive Antigravity's built-in browser or your own Chrome, and it makes no WebM recording for you to watch: its pictures are PNG screenshots of its own headless page. With no graphics card, that page draws WebGL in software, so its frame times are no guide to a player's machine. It reports where the drone went and on which frame; whether the course is fun to fly is for you to decide. And the slash commands and hooks of the Claude Code plugin stay in Claude Code; Antigravity gets the tools and the skills.
+It does not drive Antigravity's built-in browser or your own Chrome, and it makes no WebM recording for you to watch: its pictures are PNG screenshots of its own headless page. With no graphics card, that page draws WebGL in software, so its frame times are no guide to a player's machine. It reports where the drone went and on which frame; whether the course is fun to fly is for you to decide. Antigravity gets tools, skills and hooks that recheck the page after edits and report unchecked changes at the first stop; the Claude Code slash commands are separate.
 
 ## Related
 
+- [Antigravity MCP server for three.js](/guides/threejs-mcp-server-antigravity): install paprika3d in Antigravity with one `agy` command or an `mcp_config.json` entry.
 - [Test a three.js game with Claude Code](/guides/test-threejs-game-claude-code): keys on exact frames, state as JSON, saved checks.
 - [Screenshot a three.js scene headless from a coding agent](/guides/screenshot-threejs-scene-headless): what `look` returns and its other modes.
 - [Chrome DevTools MCP vs Playwright MCP](/guides/chrome-devtools-mcp-vs-playwright-mcp): the server under the `/browser` subagent, next to Playwright's.

@@ -9,31 +9,32 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { BunPlugin } from "bun";
 
-import { header } from "../fx/build.ts";
+import { header, noteInputs } from "../fx/build.ts";
 
 const WASM_URL = 'new URL("manifold.wasm",import.meta.url).href';
 
-/** The geo bundle's text. */
-export async function buildGeo(version?: string): Promise<string> {
-  return header("@paprika3d/game-geo", version) + await bundle("src/index.ts", [{ name: "bare-three", setup(b) { b.onResolve({ filter: /^three$/ }, () => ({ path: "three", external: true })); } }]);
+/** The geo bundle's text. `inputs`, here and below, collects the files a bundle was made from (noteInputs). */
+export async function buildGeo(version?: string, inputs?: Set<string>): Promise<string> {
+  return header("@paprika3d/game-geo", version) + await bundle("src/index.ts", [{ name: "bare-three", setup(b) { b.onResolve({ filter: /^three$/ }, () => ({ path: "three", external: true })); } }], "esm", inputs);
 }
 
 /** The modelling page's script, three included. */
-export async function buildStudio(): Promise<string> {
-  return `// paprika3d's modelling page (model_run, model_look): three, geo and the scene's helpers\n${await bundle("src/studio.ts", [])}`;
+export async function buildStudio(inputs?: Set<string>): Promise<string> {
+  return `// paprika3d's modelling page (model_run, model_look): three, geo and the scene's helpers\n${await bundle("src/studio.ts", [], "esm", inputs)}`;
 }
 
 /** `unity_export`'s script for the game's page, three included: a classic script, since the page evaluates its text. */
-export async function buildUnity(): Promise<string> {
-  return `// paprika3d's unity_export: the page's scene as a GLB, and what Unity cannot take from it\n${await bundle("src/unity.ts", [], "iife")}`;
+export async function buildUnity(inputs?: Set<string>): Promise<string> {
+  return `// paprika3d's unity_export: the page's scene as a GLB, and what Unity cannot take from it\n${await bundle("src/unity.ts", [], "iife", inputs)}`;
 }
 
-async function bundle(entry: string, plugins: BunPlugin[], format: "esm" | "iife" = "esm"): Promise<string> {
+async function bundle(entry: string, plugins: BunPlugin[], format: "esm" | "iife" = "esm", inputs?: Set<string>): Promise<string> {
   const r = await Bun.build({
     entrypoints: [join(import.meta.dir, entry)],
     format,
     target: "browser",
     minify: true,
+    metafile: !!inputs,
     plugins: [
       ...plugins,
       { name: "manifold-wasm", setup(b) {
@@ -48,6 +49,7 @@ async function bundle(entry: string, plugins: BunPlugin[], format: "esm" | "iife
     ],
   });
   if (!r.success) throw new AggregateError(r.logs, "geo build failed");
+  noteInputs(r, inputs);
   return await r.outputs[0]!.text();
 }
 

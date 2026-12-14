@@ -282,7 +282,7 @@ interact {"steps":[{"state":{"saved":{"version":1,"room":3},"menu":true}},{"key"
 
 {"changed":{"room":3,"keys":["red","blue"],"doorsOpen":2,"menu":false,"saved":{"room":3,"keys":["red","blue"]},"player":{"x":21.5}}}
 Expect: room 3 ✓ · keys.1 "blue" ✓ · menu false ✓
-Saved check "old-save-continues" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "old-save-continues" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 ```
 
 The version 1 save loaded as room 3 with both keys, so a player from last week keeps their progress. Because this check writes the save it needs in its first step, it does not depend on what an earlier call left in storage.

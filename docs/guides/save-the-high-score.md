@@ -217,7 +217,7 @@ interact {"steps": [{"state": {"score": 4, "highScore": 2, "hurdles": [{"x": 0.3
 
 {"changed":{"score":4,"highScore":4,"newHigh":true,"over":true,"hurdles":[{"x":0.2},{"x":15}]}}
 Expect: over true ✓ · highScore 4 ✓ · newHigh true ✓
-Saved check "beats-high-score" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "beats-high-score" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 
 eval {"code": "return localStorage.getItem(\"hurdle-run.highScore\")"}
 

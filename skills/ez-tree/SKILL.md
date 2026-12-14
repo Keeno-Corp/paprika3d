@@ -1,6 +1,6 @@
 ---
 name: ez-tree
-description: "Procedural multi-species 3D trees and foliage in three.js (oak, pine, aspen, willow, bush) with canvas bark/leaf maps, wind sway, LODs and .glb export. Use when building trees or forests in code."
+description: "Procedural 3D trees and forests in three.js. Use EZ-Tree for five presets and .glb export, or ProcThreeTree for a wider species catalog and LODs."
 license: MIT
 compatibility: >-
   Runs in any browser with WebGL2 (three.js r187 from jsDelivr through an import map). Zero packages or image assets
@@ -11,7 +11,7 @@ metadata:
   sources: "https://github.com/dgreenheck/ez-tree (commit dcf309b, 2026-07-16)"
 ---
 
-# EZ-Tree Procedural Trees
+# Procedural Trees
 
 > Built on **ez-tree** by Daniel Greenheck ([dgreenheck/ez-tree](https://github.com/dgreenheck/ez-tree), MIT),
 > licence `LICENSE`.
@@ -23,6 +23,9 @@ metadata:
 > an `exportTreeGLB()` helper via `GLTFExporter`. `templates/index.html` adds a sunlit multi-species grove showcase
 > with `event.code` keyboard controls and a `window.__game` bridge. Section 0, procedural textures, `templates/index.html`
 > and `quality-bar.jpg` are paprika3d's.
+
+Choose EZ-Tree for the ready-to-run grove and direct GLB export. Choose [ProcThreeTree](#4-procthreetree) for more species,
+TreeGen Studio recipes, or depth impostors.
 
 ![EZ-Tree multi-species procedural grove on a sunlit meadow hill](quality-bar.jpg)
 
@@ -87,3 +90,29 @@ at lower polygon budgets.
   than flat intersecting cards.
 - **Large canopy index overflow:** `#buildBufferGeometry()` automatically promotes the index buffer to `Uint32Array`
   whenever vertex count exceeds 65,535.
+
+## 4. ProcThreeTree
+
+[ProcThreeTree v2.4.0](https://github.com/SamG-Coder/ProcThreeTree/tree/0aaa342b00cbe9ac9fd698a60811272d1f5fe778)
+by SamG-Coder and contributors ships its runtime source and original MIT licence in `templates/proc-three-tree`.
+The editor is not bundled; use [TreeGen Studio](https://samg-coder.github.io/ProcThreeTree/) to design a tree or
+save a JSON recipe.
+
+Copy the entire `templates/proc-three-tree` directory, including its `LICENSE`, into your project. Use three.js r187
+as specified by upstream. Resolve both `three` and `three/addons/` to the same installation (or the same release in
+a browser import map).
+
+```js
+import { createTree } from './proc-three-tree/src/index.js';
+
+const tree = createTree({ species: 'English Oak', seed: 334, height: 10, detail: 'balanced', resolution: 256 });
+scene.add(tree);
+// Each frame:
+tree.updateWind(elapsedSeconds, 0.5);
+// When permanently removing the tree: scene.remove(tree); tree.dispose();
+```
+
+Pass a saved recipe to `createTree` in place of the example object. In your lit WebGL scene, use `look` to check the
+silhouette and foliage, and check `tree.stats.triangles` before placing many trees. See the upstream
+[Three.js integration guide](https://github.com/SamG-Coder/ProcThreeTree/blob/v2.4.0/docs/rendering.md) for LODs,
+impostors and instanced forests.

@@ -234,11 +234,18 @@ last suffix.
 
 ## Let the agent play it
 
-A clicker needs long play to test, and nobody clicks and waits by hand after every change. paprika3d is a plugin for Claude Code, and an MCP server (the standard way to give tools to other coding agents), that opens the game in a hidden Chrome browser so the agent can click it, let time pass and read the numbers. Install it in Claude Code with these two lines in a terminal (the window where you type commands):
+A clicker needs long play to test, and nobody clicks and waits by hand after every change. paprika3d is a plugin for Claude Code, and an MCP server (the standard way to give tools to other coding agents), that opens the game in a hidden Chrome browser so the agent can click it, let time pass and read the numbers. It needs Google Chrome and Node 20.11 or later, and the Claude Code plugin needs Claude Code 2.1.118 or later.
+
+In Claude Code, paste the plugin into a terminal (the window where you type commands):
 
 ```bash
-claude plugin marketplace add Keeno-Corp/paprika3d
-claude plugin install paprika3d@paprika3d
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+```
+
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=clicker)):
+
+```bash
+npx -y paprika3d serve
 ```
 
 `interact` plays steps frame by frame on the harness's own clock, so a thousand frames of game time take as long as the computer needs to draw them, not sixteen seconds of waiting. Here it clicks the rock ten times, clicks the Drill button and waits a thousand frames; `expect` checks the drill, the gold and the next price:

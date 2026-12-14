@@ -222,7 +222,7 @@ These rules made a dense paper world bearable. Constant popping was tiring; "a s
 
 **Output peaks.** At the kit's defaults a flap leaves the synth at about -17.5 dBFS (`gain` 0.13) before distance and
 the room, and footsteps sit 16 dB under it; the 3D template's opening measures a paper peak of about -24.5 dBFS in
-the captured MP4, a walk's footsteps about -37 (`tests/browser.py` holds the first to a range). With music,
+the captured MP4, a walk's footsteps about -37. With music,
 set the paper 18 dB under the music's peak (section 9). The source game first shipped louder
 paper (piano bass about -8.5 dBFS, melody -10 to -14, rising flap about -19, closing flap about -28, footsteps -35 to
 -38, room tone about -63 dBFS RMS); its listener then asked for the paper further down, which is the 16-20 dB rule

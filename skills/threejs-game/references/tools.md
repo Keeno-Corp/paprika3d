@@ -10,12 +10,21 @@ The folder is served over HTTP: a page opened from disk, file://, cannot import 
 
 One open is enough: after each edit the next tool call reloads the page by itself. `browser: "firefox"` runs it in Firefox, for a bug reported there or a page that must work there. There is no Safari engine here: a fault only Safari or a phone shows still needs the device.
 
+`open` points to known removed or renamed APIs by file and line, for the three.js revision the page loads (or the installed, declared or import-map version if the page cannot report it). For example, `RGBELoader` is replaced by `HDRLoader` from r180. This is a short list of migration hints, not a full API reference.
+
+## `asset_search`
+
+With a GLB model `pick`, set `snippet: "r3f"` for a React Three Fiber loader component. See [asset picks](assets.md#ready-made-assets-asset_search).
+
 ## `interact`
 
 Plays inputs and returns the state (with `look: true`, the picture too).
 
+For suspected resource retention, warm up the page first, then play the same restart or level-change sequence repeatedly with `resources: true`. The reply compares the active three.js renderer's geometry and texture counts before and after each call (after any leading state setup). Growth across equivalent plays is a clue, not proof of a leak or a byte measurement; counts aren't compared across page reloads or renderer changes.
+
 - A `{ state: {...} }` step sets a moment up (it calls `window.__game.setState`, then draws a frame) before the keys, as `{ state: { player: { x: 2, z: 0 } } }`. A key step `{ key, frames }` holds the key that many frames and releases it; `{ key, down: true }` holds it across steps until `{ key, down: false }`.
 - A step's frames run without drawing except its last; `draw: true` on a step draws every frame, for a picture that builds up over frames (trails, progressive rendering). `frames: 0` sends a step on the same frame as the next: two keys down at once, for a diagonal.
+- `{ pad: { axes: [0.5, 0], buttons: [true] }, frames: 12 }` sets a synthetic standard-mapped controller at index 0 for a game polling `navigator.getGamepads()`. Supply up to four axes (−1 to 1) and 17 buttons (booleans or 0 to 1, pressed from 0.5); omitted entries are neutral. The state holds across steps and calls until replaced. Use `{ pad: {} }` for neutral, `{ pad: null }` to restore native polling, or reload to reset. No connection events or physical-controller input are simulated.
 - `trace: ["player.y"]` gives one line per path, as `player.y: 0 → peak 2.04 at frame 22 → 0 at frame 44; first changed at frame 2`, read every frame of the steps after the leading state steps (the first 600 frames): jump height and airtime, stopping distance, frames from key to motion. `{ until: { "player.grounded": true }, max: 120 }` steps one frame at a time, drawing none, until the state holds and says the frame, or what it saw.
 - `{ scroll }` scrolls the window; the reply says where, and the progress of Lenis, ScrollTrigger or drei ScrollControls when it finds one. `{ mouse: "move", relative: [dx, dy] }` is mouse look under pointer lock. A mouse step takes `button: "right"` (or `"middle"`; `"left"` by default), for a right-click order or a camera drag.
 - `{ clock: { timescale } }` sets the clock's speed, and `paused: false` plays in real time until `paused: true`. The clock reads 60 s at frame 0 on purpose, past any boot, so a page's own time starts there.
@@ -49,9 +58,15 @@ Its `Skinned scale:` line groups characters under uneven world scaling; `Lightin
 
 Inspects the scene or tries a change before it goes into the source; what it changes vanishes on reload. Code in it that awaits a frame steps the paused clock, so a loop that presses a key with `window.__game.act`, awaits `requestAnimationFrame` and keeps `observe()` each frame returns a per-frame trace in one call. With `save: "assets/rock.glb"` it writes what the code returns (an ArrayBuffer, typed array, Blob, canvas or data URL; for a .json, .txt, .md or .csv path also text or any JSON value) into the project and replies with its size: a geo.js solid baked to a GLB with `bake` from `fx.js`, a painted canvas as a PNG, a measured table.
 
+For a journaled preview instead of arbitrary code, call `eval` with `edit: { op: "set", target: "camera", property: "fov", value: 45 }`. Use `target: "light"` with the light's name or `target: "material"` with the name of a mesh with one material (all meshes sharing that material show the edit). The tool schema lists the supported properties. `edit: { op: "list" }` gives before/after values and plain three.js statements to adapt to the source; `edit: { op: "undo" }` restores the last edit's value. The journal holds up to 20 edits on the current page and clears on reload. Ordinary `eval` writes are not tracked.
+
 ## `feel`
 
 Plays the inputs that cause an event (set the state up first with a `{ state }` step) and says what reacted: pops, flashes, shakes, particles, HUD ticks, sounds, smooth moves and teleports. It is how to check an event the request says should feel like something.
+
+## `perf`
+
+Set `ready: "window.gameReady === true"` to report a separate first playable time on a cold visit in Chrome. Use a synchronous, side-effect-free expression that returns true only when the page can accept input. When it never returns true, the reply says so without changing the first-scene measurement. See [the perf skill](../../threejs-perf/SKILL.md).
 
 ## Subagents
 

@@ -70,7 +70,7 @@ compact does not cost you the work:
 - **Write the rule down when you learn it.** A fix found at 3 a.m. is worthless if
   it only exists in the transcript; put it in the skill or a comment next to the
   code, with the reason.
-- **Name the shots.** `look` `save` baselines (`t-12.40`) and saved `interact` checks are
+- **Name the shots.** `look` `save` baselines (`t-12_40`) and saved `interact` checks are
   stable handles a post-compact agent can re-read without rerunning anything.
 - **Re-derive, do not remember.** After a compact, re-run `test` and
   `look` rather than trusting your summary of what the last frame looked

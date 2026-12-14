@@ -182,7 +182,7 @@ interact {"steps": [{"state": {"player": {"x": -6.25, "z": 0.3}}}], "expect": {"
 
 {"changed":{"player":{"x":-6.25,"y":5.57,"z":0.3}}}
 Expect: player.y 5.57 ✓ · gap 0 ✓
-Saved check "hilltop" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "hilltop" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 
 test {}
 

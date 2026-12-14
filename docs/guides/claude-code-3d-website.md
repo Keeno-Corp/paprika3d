@@ -15,7 +15,17 @@ review: weekly
 ---
 # Claude Code 3D website: a three.js landing page checked at every screen size and scroll stop
 
-Claude Code can build a 3D website with three.js: a landing page whose 3D object turns, opens or moves as the visitor scrolls, in one HTML file or a Vite project. What it cannot do on its own is look at the page on a phone, at each scroll position, or on a slow connection. Install the paprika3d plugin in Claude Code with `claude plugin marketplace add Keeno-Corp/paprika3d`, then `claude plugin install paprika3d@paprika3d`, and Claude checks the page at phone to desktop sizes, at each scroll stop and against a website's load budget before it says the page is done.
+Claude Code can build a 3D website with three.js: a landing page whose 3D object turns, opens or moves as the visitor scrolls, in one HTML file or a Vite project. What it cannot do on its own is look at the page on a phone, at each scroll position, or on a slow connection. Install paprika3d and Claude checks the page at phone to desktop sizes, at each scroll stop and against a website's load budget before it says the page is done. In Claude Code, the plugin:
+
+```bash
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+```
+
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=3dweb)):
+
+```bash
+npx -y paprika3d serve
+```
 
 This page builds one small example, a landing page for a hand-wound music box that turns once as the page scrolls and opens its lid by halfway, and shows the three checks on it with the replies they gave. The first check found the box cut off at the edge of a phone screen. The camera path itself is covered in [three.js change camera position on scroll](/guides/threejs-camera-position-on-scroll) and the load time in [three.js page speed](/guides/threejs-page-speed-lighthouse); this page is about checking a finished page at every size and stop.
 
@@ -228,7 +238,7 @@ The first scene frame came at 2.7 s, inside the 3 s limit, but the script is 2.0
 
 ## Lovable, Cursor and other agents
 
-The page and the checks are the same whichever agent writes the code. paprika3d's tools run Chrome on your own machine, so they need an agent that runs there too. Cursor, Codex and other MCP clients run the same server with `npx -y paprika3d serve` ([install](/install) has each one's line), and get every tool on this page. Lovable builds and previews in its own cloud, where its preview is the check; the tools here apply to that code once it is in a folder on your machine with a local agent. The plugin's hooks and the `/paprika3d:paprika-make` command are Claude Code's.
+The page and the checks are the same whichever agent writes the code. paprika3d's tools run Chrome on your own machine, so they need an agent that runs there too. Cursor, Codex and other MCP clients run the same server with `npx -y paprika3d serve` ([install](/install) has each one's line), and get every tool on this page. Lovable builds and previews in its own cloud, where its preview is the check; the tools here apply to that code once it is in a folder on your machine with a local agent. The slash command shown is for Claude Code. The Codex plugin also ships the paprika skills and hooks, and the Antigravity plugin ships hooks.
 
 ## What paprika3d does not check here
 

@@ -1,5 +1,7 @@
 # Checks: what can be measured
 
+> **Packaging note:** The upstream command examples in this reference are historical. This package does not ship the upstream browser capture, round, look, rigid, record, refkit, harness or server scripts, or upstream `source/`, `generated/`, upscaled and loop gallery assets. Use the paprika3d tools and two engine stills listed in [SKILL.md](../SKILL.md#0-in-paprika3d).
+
 **Read this when:** a frame is ready to be measured; you need the threshold of a row `round.mjs` or `look.mjs`
 printed; you want to see ONE light operator, one region or one motion alone; a check fails and you must decide
 whether the frame or the band is wrong.
@@ -68,7 +70,7 @@ prints the port). Every script prints a one-line summary and exits non-zero on f
 | load / memory / size | harness `eval` + `build-single.mjs` | ready, heap, GPU bytes, file size within the budget you set | shareable builds |
 
 **The measured look items** gate while they fail and take no tick then. A failing one prints
-`WARNING: <id> - <measure>: <rule> (ref.mjs <file> <§>)`; the limits are `LOOK_LIMITS` in `scripts/lib/measure.mjs`.
+`WARNING: <id> - <measure>: <rule> (ref.mjs <file> <§>)`; the shorthand below is upstream's, not a message or threshold emitted by paprika3d.
 
 | item | measured as |
 |---|---|

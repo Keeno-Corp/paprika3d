@@ -1,3 +1,7 @@
 .github/
 docs/
+source/
 Dockerfile
+CONTRIBUTING.md
+context7.json
+glama.json

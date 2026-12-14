@@ -308,7 +308,7 @@ ball 0.13% [408, 695, 447, 735]
 
 The click line names the object under the pointer. The trace says the ball first hit a pin on frame 25, bounced as far left as x = -2.3 (against the left wall, which stops it at 2.5 less its radius) on frame 109, and landed in the left cup on frame 206 after 5 pin hits; the picture after the steps puts the ball's box over `cup-left`.
 
-**Why the cups differ.** The same click at (590, 300) gave the centre cup in the real-time run and the left cup here. The board moves the ball by the time each frame took (capped at 0.1 s), so the path depends on the frame rate the browser happened to run at, and this machine draws WebGL in software. On paprika3d's clock every frame is 1/60 s, so this drop lands in the left cup on every run, and the same steps can be kept as a check: add `"expect": {"cup": "left"}` and `"save": "drop at 590"`, and `test` reruns it after each edit.
+**Why the cups differ.** The same click at (590, 300) gave the centre cup in the real-time run and the left cup here. The board moves the ball by the time each frame took (capped at 0.1 s), so the path depends on the frame rate the browser happened to run at, and this machine draws WebGL in software. On paprika3d's clock every frame is 1/60 s, so this drop lands in the left cup on every run, and the same steps can be kept as a check: add `"expect": {"cup": "left"}` and `"save": "drop-at-590"`. Call `test` to rerun it; the Claude Code plugin's after-edit hook does that automatically.
 
 ## What to read in each reply
 

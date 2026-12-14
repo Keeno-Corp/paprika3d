@@ -525,8 +525,16 @@ export function networkText(n: Network): string {
     script MB downloaded, and the reply line. */
 export interface FirstFrame { ms: number | null; scriptMB: number; line: string; /** the largest three, for an over-budget script */ scripts: { name: string; MB: number }[] }
 
-const FIRST_POLL = `(() => { const h = window.__harness; return h ? { now: Performance.prototype.now.call(performance), first: h.firstFrameAt ?? null,
-  covers: h.covers().filter(c => c.over).map(c => c.what) } : null; })()`;
+const firstPoll = (ready?: string) => `(() => {
+  const h = window.__harness;
+  if (!h) return null;
+  ${ready === undefined ? "" : `let ready = false, error = "";
+  if (h.firstFrameAt != null) try { ready = (${ready}\n) === true; }
+  catch (e) { error = String(e).slice(0, 200); }`}
+  return { now: Performance.prototype.now.call(performance), first: h.firstFrameAt ?? null,
+    covers: h.covers().filter(c => c.over).map(c => c.what)${ready === undefined ? "" : ", origin: performance.timeOrigin, ready, error"} };
+})()`;
+const FIRST_POLL = firstPoll();
 
 /** How long the sample waits for an overlay to go: real ms from the clock's start, the warm-up included (2026-10-25). */
 const OVERLAY_MS = 15_000;
@@ -553,11 +561,13 @@ const CDP_KIND: Record<string, string> = { Script: "scripts", Image: "textures",
     (`covers()`, sampled every 100 ms) stops showing, from navigation. Bytes per kind are CDP's encoded (on the wire)
     lengths. The game is left reloaded, paused at frame 0, with neither. A page served from this host is otherwise instant,
     and the paused clock would put the first frame at the first step, so both are lifted for this load only. */
-export function firstFrame(game: Game, network: Network): Promise<FirstFrame> {
+export function firstFrame(game: Game, network: Network, ready?: string): Promise<FirstFrame> {
   return game.queue(async () => {
     const cdp = await game.page.createCDPSession(), n = conditions(network);
     const reqs = new Map<string, { url: string; type: string }>(), got: { url: string; type: string; bytes: number; at: number }[] = [];
     let t0: number | undefined, first: number | null = null, now = 0, start = Date.now();
+    let playable: number | null = null, readinessError = "";
+    const poll = ready === undefined ? FIRST_POLL : firstPoll(ready);
     const loadMs = game.loadMs; // the open's own load time, which the reload below would replace
     const covered = new Map<string, number | null>(); // what showed over the canvas → when it stopped (page ms), null while it shows
     cdp.on("Network.requestWillBeSent", e => { reqs.set(e.requestId, { url: e.request.url, type: e.type ?? "" }); if (e.type === "Document") t0 ??= e.timestamp; });
@@ -567,18 +577,21 @@ export function firstFrame(game: Game, network: Network): Promise<FirstFrame> {
       await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
       await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: n.latency, downloadThroughput: n.download, uploadThroughput: n.upload });
       await game.configure({ paused: false });
+      const prior = ready === undefined ? undefined : await game.page.evaluate("performance.timeOrigin");
       game.page.reload({ timeout: 0 }).catch(() => {}); // not awaited: boot's 10 s limit and the load event are too soon on 3g
       start = Date.now();
       for (;;) {
         await sleep(100);
-        const s = await game.page.evaluate(FIRST_POLL).catch(() => null) as { now: number; first: number | null; covers: string[] } | null;
-        if (s) {
+        const s = await game.page.evaluate(poll).catch(() => null) as { now: number; first: number | null; covers: string[]; origin?: number; ready?: boolean; error?: string } | null;
+        if (s && (ready === undefined || s.origin !== prior)) {
           now = s.now; first ??= s.first;
+          if (s.ready && playable === null && first !== null && now - first <= 10_000) playable = s.now;
+          readinessError = s.error ?? "";
           for (const c of s.covers) covered.set(c, null);
           for (const [c, gone] of covered) if (gone === null && !s.covers.includes(c)) covered.set(c, s.now);
         }
         // a frame and nothing over it, or 10 s of an overlay after the frame, or a minute with no frame
-        if (first !== null && ([...covered.values()].every(g => g !== null) || now - first > 10_000)) break;
+        if (first !== null && (([...covered.values()].every(g => g !== null) && (ready === undefined || playable !== null)) || now - first > 10_000)) break;
         if (Date.now() - start > 60_000) break;
       }
     } finally {
@@ -598,10 +611,12 @@ export function firstFrame(game: Game, network: Network): Promise<FirstFrame> {
         `${l.length === 1 ? decodeURIComponent(l[0]!.url.split(/[?#]/)[0]!.split("/").pop()!) : `${kind}`} ${mb(total)} by ${s((at - (t0 ?? at)) * 1000)}`);
     const covers = [...covered].map(([c, gone]) => gone === null ? `${c} still over the canvas at ${s(now)}` : `${c} over the canvas gone at ${s(gone)}`);
     const head = first === null ? `No scene frame within ${s(Date.now() - start)} after navigation` : `First scene frame: ${s(first)} after navigation`;
+    const readiness = ready === undefined ? "" : playable !== null ? `\nFirst playable frame: ${s(playable)} after navigation (readiness predicate first sampled true).`
+      : `\nFirst playable frame not observed: ${first === null ? "no scene frame" : "readiness predicate did not return true before the cold-visit timeout"}${readinessError ? ` (last error: ${readinessError})` : ""}.`;
     return {
       ms: first, scriptMB: round((kinds.get("scripts") ?? []).reduce((a, g) => a + g.bytes, 0) / 2 ** 20),
       scripts: [...kinds.get("scripts") ?? []].sort((a, b) => b.bytes - a.bytes).slice(0, 3).map(g => ({ name: decodeURIComponent(g.url.split(/[?#]/)[0]!.split("/").pop()!), MB: round(g.bytes / 2 ** 20) })),
-      line: `${head} on ${networkText(network)}, a first visit with no cache ${game.software ? "on a software renderer (no GPU: its shader compiles and first frame take far longer than a GPU's)" : "on a GPU"}${bytes.length ? ` (${bytes.join(", ")})` : ""}${covers.length ? `; ${covers.join("; ")}` : ""}.`,
+      line: `${head} on ${networkText(network)}, a first visit with no cache ${game.software ? "on a software renderer (no GPU: its shader compiles and first frame take far longer than a GPU's)" : "on a GPU"}${bytes.length ? ` (${bytes.join(", ")})` : ""}${covers.length ? `; ${covers.join("; ")}` : ""}.${readiness}`,
     };
   });
 }
@@ -671,7 +686,7 @@ export function variantSetup(v: Variant): string {
     the budget's firstSceneFrameMs is judged only on fast-4g, the network it is set for. After the warm-up, the sample
     waits for an element over the canvas to go (overlayOf()), at most `overlayMs` from the clock's start (0: no wait);
     `costs` reads the scene's content by named group after the sample (COSTS). */
-export function perf(game: Game, budget: Budget, { seconds = 2, warmMs = 1000, state, clock, setup, url, passes = false, work = false, throttle, network, costs = false, overlayMs = OVERLAY_MS }: { seconds?: number; warmMs?: number; state?: object; clock?: string; setup?: string; url?: string; passes?: boolean; work?: boolean; throttle?: number; network?: Network; costs?: boolean; overlayMs?: number } = {}): Promise<PerfResult> {
+export function perf(game: Game, budget: Budget, { seconds = 2, warmMs = 1000, state, clock, setup, url, passes = false, work = false, throttle, network, ready, costs = false, overlayMs = OVERLAY_MS }: { seconds?: number; warmMs?: number; state?: object; clock?: string; setup?: string; url?: string; passes?: boolean; work?: boolean; throttle?: number; network?: Network; ready?: string; costs?: boolean; overlayMs?: number } = {}): Promise<PerfResult> {
   return game.queue(async () => {
     if (!throttle || throttle <= 1) return measure();
     const cdp = await game.page.createCDPSession();
@@ -679,7 +694,7 @@ export function perf(game: Game, budget: Budget, { seconds = 2, warmMs = 1000, s
     finally { await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 }).catch(() => {}); await cdp.detach().catch(() => {}); }
   });
   async function measure(): Promise<PerfResult> {
-    const first = network ? await firstFrame(game, network) : undefined;
+    const first = network ? await firstFrame(game, network, ready) : undefined;
     await game.reload(undefined, url);
     if (state) await game.page.evaluate(s => (window as any).__game.setState(s), state);
     await game.page.evaluate(START);

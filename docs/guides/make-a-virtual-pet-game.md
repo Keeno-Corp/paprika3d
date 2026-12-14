@@ -1,8 +1,8 @@
 ---
-title: How to make a virtual pet game in three.js: hunger, sleep and play
+title: How to make a virtual pet game in three.js, Tamagotchi-style
 phrase: how to make a virtual pet game
 description: How to make a virtual pet game like a Tamagotchi as a beginner: needs that fall with real time, buttons that feed, play and put the pet to bed, a face that shows its mood, and the hours the page was closed counted when it opens again, on a small three.js pet you can paste, with the prompt to give an AI agent and paprika3d checking a hungry pet, a night away and what was saved.
-meta: How to make a virtual pet game in three.js: hunger, energy and fun that fall over real time, feed, play and sleep buttons, and time away counted.
+meta: How to make a virtual pet game like a Tamagotchi in three.js: hunger, energy and fun that fall in real time, feed, play and sleep buttons, code to paste.
 intent: make-a-virtual-pet-game
 queries:
   - "how to make a virtual pet game"
@@ -14,7 +14,7 @@ date: 2026-11-01
 review: weekly
 reviewed: 2026-11-09
 ---
-# How to make a virtual pet game in three.js: hunger, sleep and play
+# How to make a virtual pet game in three.js, Tamagotchi-style
 
 A virtual pet, the kind a Tamagotchi made famous, is a handful of numbers that go down as time passes, a few buttons that push them back up, and a face that shows how the pet feels about them. What makes it feel alive is that it keeps living while you are away: close the page at night, open it in the morning, and the pet is hungry. Many people make one as a first game for a child, and it is a good first game, because every part is small.
 

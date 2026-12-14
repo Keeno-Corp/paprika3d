@@ -234,7 +234,7 @@ interact {"steps": [{"state": {"lives": 1, "player": {"x": 0}, "rocks": [{"x": 0
 
 {"changed":{"lives":0,"over":true,"rocks":[{"x":-2.06,"y":11.18},{"x":-4,"y":8.33},{"x":4,"y":11.33}]}}
 Expect: over true ✓ · lives 0 ✓
-Saved check "last-hit-ends-round" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "last-hit-ends-round" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 
 look {}
 

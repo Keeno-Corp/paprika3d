@@ -44,14 +44,21 @@ Building three.js models in Blender through its MCP server has [a guide of its o
 
 ## Install
 
-paprika3d needs Google Chrome and Node 20.11 or later; the Claude Code plugin needs Claude Code 2.1.118 or later.
+paprika3d needs Google Chrome and Node 20.11 or later, and the Claude Code plugin needs Claude Code 2.1.118 or later.
+
+In Claude Code, the plugin:
 
 ```bash
-claude plugin marketplace add Keeno-Corp/paprika3d
-claude plugin install paprika3d@paprika3d
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
 ```
 
-In Cursor, Codex, Gemini CLI or another MCP client, register `npx -y paprika3d serve` as a stdio server; the [install page](/install) gives each client's command. `npx skills add Keeno-Corp/paprika3d` adds the skills that tell the agent when to call each tool.
+In Cursor, Codex, Gemini CLI, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=gamedev)):
+
+```bash
+npx -y paprika3d serve
+```
+
+`npx skills add Keeno-Corp/paprika3d` adds the skills that tell the agent when to call each tool.
 
 ## A block-stacking tower
 

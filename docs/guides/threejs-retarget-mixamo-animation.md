@@ -19,7 +19,7 @@ reviewed: 2026-11-09
 ---
 # Can you put a Mixamo animation on another rig in three.js? Retarget it without twisted arms or flipped legs
 
-Yes. Renaming the clip's tracks to your bones is not enough: when the two rigs' bones rest on different axes, as a Mixamo rig and a Blender rig do, the arms twist and the feet point up. `SkeletonUtils.retargetClip()` from three's addons fixes both with a names map (your bone -> the Mixamo bone) and one rest offset per bone, and [the fix in code](#the-fix-in-code) below is the whole call. To check the result rather than eyeball it, a coding agent with paprika3d (`npx -y paprika3d serve` in any MCP client, or the Claude Code plugin from [install](/install)) reads both rigs' bone names and rest turns in one call and measures the pose frame by frame.
+Yes. Renaming the clip's tracks to your bones is not enough: when the two rigs' bones rest on different axes, as a Mixamo rig and a Blender rig do, the arms twist and the feet point up. `SkeletonUtils.retargetClip()` from three's addons fixes both with a names map (your bone -> the Mixamo bone) and one rest offset per bone, and [the fix in code](#the-fix-in-code) below is the whole call. To check the result rather than eyeball it, a coding agent with paprika3d (install below for Claude Code, Cursor, Codex and any MCP client) reads both rigs' bone names and rest turns in one call and measures the pose frame by frame.
 
 ## Two things a clip assumes about its rig
 
@@ -36,11 +36,19 @@ paprika3d is a Claude Code plugin and MCP server that opens the page in its own 
 
 paprika3d needs Google Chrome and Node 20.11 or later, and the Claude Code plugin needs Claude Code 2.1.118 or later.
 
+In Claude Code, the plugin:
+
 ```bash
-claude plugin marketplace add Keeno-Corp/paprika3d
-claude plugin install paprika3d@paprika3d
-npm install three
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
 ```
+
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=mixamo)):
+
+```bash
+npx -y paprika3d serve
+```
+
+The example scene below imports three from npm (`npm install three`).
 
 ## One clip, four robots
 

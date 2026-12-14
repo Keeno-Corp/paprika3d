@@ -26,7 +26,7 @@ A jump of a few dozen three.js releases rarely breaks a page outright. It change
 
 The way to separate them is a picture of the old version kept from before the upgrade, compared with the new one at the same frame, with one change fixed at a time and the comparison run again after each.
 
-paprika3d is a Claude Code plugin and MCP server that opens a three.js page in its own headless Chrome, on a paused clock. `look` with `save` keeps a picture as a named baseline at its frame, `look` with `compare` reloads the page, steps to that frame and replies with the share of pixels that differ and a diff picture, and `look` with `sample` reads colours at points. `open` names removed three.js API by file and line and says which release is installed. The general use of baselines is in the [visual regression guide](/guides/visual-regression-test-threejs); this one is about crossing versions.
+paprika3d is a Claude Code plugin and MCP server that opens a three.js page in its own headless Chrome, on a paused clock. `look` with `save` keeps a picture as a named baseline at its frame, `look` with `compare` reloads the page, steps to that frame and replies with the share of pixels that differ and a diff picture, and `look` with `sample` reads colours at points. `open` names known removed and renamed APIs by file and line, using the revision the page loads when available. The general use of baselines is in the [visual regression guide](/guides/visual-regression-test-threejs); this one is about crossing versions.
 
 ## Install
 
@@ -80,6 +80,8 @@ The baseline is a file in the project, so it outlives the old `node_modules`. On
 ## 2. Upgrade and compare
 
 With r186 installed and no line of the page changed:
+
+The comparison excerpts below use the recorded reply format. Current `Compare:` replies report significant cells and changed regions, or say that the page is unchanged apart from noise.
 
 ```text
 open {"url":"index.html","cwd":"<project>"}

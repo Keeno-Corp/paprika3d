@@ -116,7 +116,7 @@ The poster has `toneMapped: false` on purpose: flat graphics and interface colou
 
 These replies were captured on 2026-10-28 on a Linux server with no GPU, which is what the `GPU:` line says; colour spaces do not depend on it. Run folder paths are shortened to `<project>`, and replies are cut to the lines this guide discusses, with nothing reworded.
 
-**1. Open the page.** Before any picture, `open` reads the project's source for removed three.js API and the live scene's textures for their colour space:
+**1. Open the page.** Before any picture, `open` reads the project's source for removed three.js API and the live scene's textures for their colour space. The excerpts below are from the recorded run; current `Lighting:` replies also name the affected objects.
 
 ```text
 open {"url": "index.html", "cwd": "<project>"}

@@ -264,7 +264,7 @@ interact {"steps":[{"mouse":"click","x":640,"y":375}],"expect":{"state":"playing
 
 {"changed":{"state":"playing","opened":12,"mines":[[4,1],[8,0],[5,6],[2,4],[6,4],[1,3],[5,7],[6,3],[2,8],[5,0]]}}
 Expect: state "playing" ✓ · opened 12 ✓
-Saved check "first-click-opens-an-area" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "first-click-opens-an-area" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 ```
 
 12 tiles opened, and none of the mines is next to the clicked tile, 4,4. To test the flood fill itself, the agent sets up a meadow it can predict with a `{ state }` step: a wall of 9 mines down column 4 and one in the far corner. A click on the corner tile 0,0 should open the three empty columns on the left and the column of numbers beside the wall, 36 tiles, and nothing past the wall:

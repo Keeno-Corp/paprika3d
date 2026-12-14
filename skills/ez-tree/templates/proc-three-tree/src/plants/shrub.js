@@ -1,0 +1,319 @@
+import { Vector3 } from 'three'
+import { shrubs } from './catalog.js'
+
+const radial = (a) => new Vector3(Math.cos(a), 0, Math.sin(a))
+const up = new Vector3(0, 1, 0)
+
+// Hang bells from one arching spray or spread long trumpets from a
+// common terminal bud. Each tube has two intersecting silhouettes.
+function floweringSpray(kind, tip, a, scale, light, blade, j) {
+  const bells = kind === 'bells'
+  const count = bells ? 10 : 6
+  const outward = radial(a)
+  let last = tip
+  for (let i = 0; i < count; i++) {
+    const t = (i + 1) / count
+    const bearing = a + 2.4 * i
+    const point = tip.clone()
+    const dir = radial(bearing)
+    if (bells) {
+      point.addScaledVector(outward, scale * 1.8 * t)
+      point.y += scale * (0.48 * Math.sin(Math.PI * t) - 0.98 * t * t)
+      const stalk = point.clone().sub(last)
+      const length = stalk.length()
+      blade(last, stalk.normalize(), radial(a + Math.PI / 2), length * 1.1, tip, light, 0.086, true, 1)
+      last = point
+      dir.y = -1.8
+    } else {
+      dir.y = 0.2 + 0.93 * t
+      dir.addScaledVector(outward, 0.65)
+    }
+    dir.normalize()
+    const cross = dir.clone().cross(up).normalize()
+    const length = scale * (bells ? 0.84 - 0.28 * t : 1.6 + 0.32 * j())
+    for (let plane = 0; plane < 2; plane++) {
+      const side = cross.clone().applyAxisAngle(dir, (plane * Math.PI) / 2)
+      blade(point, dir, side, length, tip, light * 1.26, bells ? 0.34 : 0.24, true, bells ? 0 : plane)
+    }
+  }
+}
+// Several woody canes emerge from the same root collar. The outer canes
+// spread and arch, while the inner ones fill in the top of the mound.
+export function shrubStem(p, trunk, i, a, { at, limb, spray, blade, r, j, leafRand }) {
+  const h = p.height,
+    profile = shrubs[p.species],
+    kind = profile.bloom
+  const pendant = kind === 'pendant'
+  const u = (i + 0.45) / p.branches
+  const hedge = p.variant === 'hedge'
+  const box = p.species === 'Common Box' && !hedge
+  const mound = box || kind === 'rays' || kind === 'single' || kind === 'flat' || kind === 'panicle'
+  const spread = p.spread * (p.variant === 'compact' ? 0.7 : p.variant === 'spreading' ? 1.26 : 1)
+  const radialDistance = Math.sqrt(u) * h * spread
+  const origin = radial(a).multiplyScalar(radialDistance * (hedge ? 0.53 : 0.28))
+  origin.y = -0.008 * h
+  origin.x += p.lean * h * 0.12
+  if (hedge) origin.z *= 0.46
+  const step = radial(a).multiplyScalar(radialDistance * (0.58 + p.irregularity * r() * 0.17))
+  step.y = h * (0.72 - (1 - p.lift) * u * 0.94 + 0.064 * r()) - origin.y
+  if (mound) step.y = h * (0.74 - 0.41 * u + 0.035 * r())
+  if (hedge) {
+    step.x = 1.56 * radialDistance * Math.cos(a)
+    step.z = 0.41 * radialDistance * Math.sin(a)
+    step.y = h * (0.68 + 0.04 * r()) - origin.y
+  }
+  const radius = p.radius * (0.3 + 0.18 * r())
+  if (u > 0.24)
+    limb(at(trunk, 0.16), origin.clone().sub(at(trunk, 0.16)), radius * 1.3, 4, 5, 1, 0.03, 0.6)
+  const cane = limb(origin, step, radius, 10, 7, 1, -0.046)
+  for (let k = 0; k < p.forks; k++) {
+    const v = (k + 0.72 + 0.2 * r()) / p.forks
+    const start = at(cane, p.start + (1 - p.start) * v)
+    const angle = a + (k % 2 ? 1 : -1) * (1.38 - 0.83 * v + 0.43 * r())
+    const branch = radial(angle).multiplyScalar(h * spread * (0.67 - 0.5 * v + 0.15 * r()))
+    if (hedge) branch.z *= 0.46
+    branch.y = h * (0.012 + 0.23 * p.lift + 0.074 * r() - 0.115 * u + 0.08 * v)
+    if (box) {
+      // Clip the lateral tips to a rounded envelope, retaining the stem structure.
+      const y = 0.5 + 0.39 * Math.cos(Math.PI * u) + 0.105 * (v - 0.5)
+      const reach = spread * 0.86 * Math.sqrt(1 - ((y - 0.5) / 0.5) ** 2)
+      const end = radial(a + (k % 2 ? 1 : -1) * (0.21 + 0.32 * u)).multiplyScalar(h * reach)
+      end.y = y * h
+      branch.copy(end).sub(start)
+    }
+    const fork = limb(start, branch, radius * (0.56 - 0.35 * v), 6, 5, 2, pendant ? 0.29 : 0.11)
+    for (let m = 0; m < 5; m++) {
+      const base = at(fork, 0.18 + 0.18 * m)
+      const twig = radial(angle + m * 2.4).multiplyScalar(h * (0.092 + 0.048 * r()))
+      twig.y = h * (0.066 + 0.082 * p.lift + 0.076 * r() - 0.063 * u)
+      if (pendant) twig.y *= 1 - (1.75 * m) / 4
+      if (profile.berries && m >= 3) twig.multiplyScalar(1.33)
+      if (box) twig.multiplyScalar(0.58)
+      if (hedge) twig.z *= 0.55
+      const shoot = limb(base, twig, Math.max(0.0004, radius * 0.14), 3, 3, 3, 0.04)
+      const light = 0.68 + 0.3 * v + 0.15 * r()
+      const sparse = p.variant === 'sparse'
+      spray(shoot, base, light, (sparse ? 0.43 : 1) * (kind === 'globe' ? 0.6 : 1.26))
+      if (m === 0) spray(fork, start, light, 0.97)
+      const tip = shoot.at(-1)
+      const unit = h * p.leafSize * 0.1
+      if (kind === 'rings' || kind === 'cylinder') {
+        // Always grow the flower stalk on the same shoots. Foliage edits
+        // must not advance the wood RNG or move subsequent branches.
+        if (m < 3 || (i + 2 * k + m) % 4 === 0) continue
+        const ring = kind === 'rings'
+        const axis = radial(angle)
+          .multiplyScalar(ring ? 0.22 : 0.79)
+          .add(up)
+          .normalize()
+        const side = radial(angle + Math.PI / 2)
+        const length = h * profile.leafSize * 0.1 * (ring ? 5.3 : 3.8)
+        const spike = limb(tip, axis.clone().multiplyScalar(length), radius * 0.094, 4, 3, 3, 0)
+        if (p.shape !== 'bloom' || !p.density || leafRand() > 0.83 * p.density * (sparse ? 0.46 : 1))
+          continue
+        for (let k = 0; k < (ring ? 36 : 64); k++) {
+          const t = ring ? 0.2 + 0.34 * Math.floor(k / 12) : 0.09 + (0.9 * k) / 64
+          const joint = at(spike, t)
+          const ray = side
+            .clone()
+            .applyAxisAngle(axis, 2.4 * k)
+            .addScaledVector(axis, ring ? 0.43 : 0.13)
+            .normalize()
+          blade(
+            joint,
+            ray,
+            ray.clone().cross(axis).normalize(),
+            unit * (ring ? 1.36 : 0.89) * (1 + 0.14 * j()),
+            tip,
+            1.38 * light,
+            ring ? 0.16 : 0.096,
+            true,
+            0,
+          )
+        }
+        continue
+      }
+      if (!kind || p.shape !== 'bloom' || !p.density) continue
+      if (profile.berries) {
+        // Axillary whorls for beautyberries, or a single terminal corymb.
+        if (m < 3 || leafRand() > 0.81 * p.density * (sparse ? 0.45 : 1)) continue
+        for (let n = 0; n < profile.nodes; n++) {
+          const joint = at(shoot, 1 - n * 0.205)
+          for (let k = 0; k < profile.berries; k++) {
+            const bearing = angle + 2.4 * k + n
+            const dir = radial(bearing)
+            dir.y = profile.nodes === 1 ? 0.78 - 0.087 * k : -0.36 + 0.22 * (k % 3)
+            dir.normalize()
+            const size = unit * (profile.berries < 4 ? 1.04 : 0.676) * (1 + 0.12 * j())
+            const side = radial(bearing + Math.PI / 2)
+            for (let plane = 0; plane < 2; plane++)
+              blade(
+                joint,
+                dir,
+                side.clone().applyAxisAngle(dir, (plane * Math.PI) / 2),
+                size,
+                tip,
+                light * 1.29,
+                0.415,
+                true,
+                k % 2,
+              )
+          }
+        }
+        continue
+      }
+      if (kind === 'bells' || kind === 'trumpets') {
+        if (m >= 3 && leafRand() < 0.48 * p.density * (sparse ? 0.48 : 1))
+          floweringSpray(kind, tip, angle, unit, light, blade, j)
+        continue
+      }
+      if (kind === 'lantern') {
+        if (m < 3 || leafRand() > 0.32 * p.density * (sparse ? 0.48 : 1)) continue
+        // Pendant pink filaments above a shorter, yellow fertile half.
+        const down = radial(angle).multiplyScalar(0.23).sub(up).normalize()
+        for (let n = 0; n < 24; n++) {
+          const t = n / 24
+          const point = tip.clone().addScaledVector(down, unit * (0.44 + 2.5 * t))
+          const dir = radial(n * 2.4 + angle)
+            .addScaledVector(down, 0.46)
+            .normalize()
+          const side = dir.clone().cross(down).normalize()
+          blade(
+            point,
+            dir,
+            side,
+            unit * (t < 0.62 ? 0.96 : 0.64),
+            tip,
+            light * 1.4,
+            0.29,
+            true,
+            t < 0.62 ? 0 : 1,
+          )
+        }
+        continue
+      }
+      if (kind === 'rays') {
+        if (m >= 2 && leafRand() < 0.55 * p.density * (sparse ? 0.48 : 1)) {
+          // Hold a single composite head above the silvery mound.
+          const dir = radial(angle + j())
+            .addScaledVector(up, 0.33 + j() * 0.6)
+            .normalize()
+          const side = dir.clone().cross(up).normalize()
+          blade(tip, up, side, unit * 2.75, tip, light, 0.05, true, 1)
+          const end = tip.clone().addScaledVector(up, unit * 2.39)
+          blade(end, dir, side, unit * 1.57, tip, light * 1.44, 0.53, true, 0)
+        }
+        continue
+      }
+      const odds = pendant
+        ? 0.78
+        : kind === 'sphere'
+          ? 0.18
+          : kind === 'protea'
+            ? 0.1
+            : kind === 'candle'
+              ? 0.085
+              : kind === 'single'
+                ? 0.87
+                : kind === 'spire'
+                  ? 0.88
+                  : 0.26
+      if (leafRand() > odds * (0.34 + v) * p.density * (sparse ? 0.48 : 1)) continue
+      const scale =
+        unit * (kind === 'single' ? 1.56 : kind === 'spire' ? 1.84 : kind === 'panicle' ? 1.32 : 1)
+      // Flower heads use the second atlas row. Spiral florets make domes,
+      // upright spikes, flat cymes and rings of bracts on the same stems.
+      if (pendant) {
+        const down = new Vector3(0.09 * j(), -1, 0.09 * j()).normalize()
+        const side = radial(a + j())
+        const base = tip.clone().addScaledVector(down, 1.08 * scale)
+        blade(tip, down, side, scale * 1.15, tip, light, 0.07, true, 0)
+        for (let q = 0; q < 4; q++) {
+          const out = radial(a + (q * Math.PI) / 2)
+          const tangent = radial(a + ((q + 1) * Math.PI) / 2)
+          blade(
+            base,
+            out.addScaledVector(down, 0.68).normalize(),
+            tangent,
+            scale * 1.17,
+            tip,
+            light * 1.42,
+            0.22,
+            true,
+            0,
+          )
+          blade(
+            base,
+            down.clone().addScaledVector(out, 0.29).normalize(),
+            tangent,
+            scale * 1.25,
+            tip,
+            light * 1.58,
+            0.32,
+            true,
+            1,
+          )
+        }
+        continue
+      }
+      const spike = ['spire', 'panicle', 'candle'].includes(kind)
+      const count = {
+        sphere: 58,
+        spire: 13,
+        panicle: 14,
+        candle: 34,
+        globe: 23,
+        flat: 21,
+        protea: 56,
+        single: 3,
+        cluster: 5,
+      }[kind]
+      for (let f = 0; f < count; f++) {
+        const t = (f + 0.5) / count,
+          bearing = f * 2.4 + a + j() * 0.18
+        const direction = radial(bearing),
+          point = tip.clone()
+        let size = 0.92
+        let width = 0.55,
+          tile
+        if (kind === 'sphere') {
+          const y = 2 * t - 1
+          direction.multiplyScalar(Math.sqrt(1 - y * y))
+          direction.y = y
+          point.addScaledVector(up, 0.88 * scale)
+          size = 1.12
+          width = 0.226
+        } else if (spike) {
+          point.y += scale * t * (kind === 'candle' ? 3.3 : 2.1)
+          size = kind === 'candle' ? 1.04 : kind === 'spire' ? 0.62 : 1.45 - 0.68 * t
+          direction.y = 0.34
+        } else if (kind === 'protea') {
+          // A pale domed brush inside a ring of overlapping pink bracts.
+          const core = f < 30
+          const radius = core ? Math.sqrt(f / 30) * 0.88 : 0.86 + (0.38 * (f - 30)) / 26
+          point.addScaledVector(direction, scale * radius)
+          direction.multiplyScalar(core ? 0.09 : 0.15 + (0.5 * (f - 30)) / 26)
+          direction.y = 1
+          size = core ? 2.1 - 0.52 * radius * radius : 1.83
+          width = core ? 0.112 : 0.234
+          tile = core ? 1 : 0
+        } else {
+          direction.y = kind === 'flat' ? 2 : 1.5 - t * 1.4
+          if (kind !== 'single') {
+            point.addScaledVector(
+              direction,
+              scale * Math.sqrt(t) * (kind === 'globe' || kind === 'flat' ? 1.37 : 0.96),
+            )
+            point.y += scale * (kind === 'flat' ? 0.69 - 0.34 * t : 1.16 * (1 - t))
+          }
+          size = kind === 'globe' ? 0.98 : kind === 'flat' ? 1.01 : kind === 'single' ? 1.42 : 1.24
+        }
+        const dir = direction.normalize()
+        const side = radial(bearing + Math.PI / 2).applyAxisAngle(dir, 0.46 * j())
+        const length = scale * size * (1 + 0.19 * j())
+        point.addScaledVector(up, 0.08 * scale)
+        blade(point, dir, side, length, tip, light * 1.24, width, true, tile)
+      }
+    }
+  }
+}

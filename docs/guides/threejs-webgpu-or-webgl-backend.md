@@ -69,7 +69,7 @@ three.js warned: THREE.WebGPURenderer: WebGPU is not available, running under We
 {"three":"186","renderer":"WebGPURenderer on its WebGL 2 backend (this browser has no WebGPU)","scenes":3,"entities":[]}
 ```
 
-The machine these replies come from has no GPU, and its headless Chrome offers no WebGPU, so every capture on this page is the WebGL 2 backend. Nothing here shows the WebGPU backend drawing, and nothing here compares the speed of the two: frame times on SwiftShader say nothing of a real GPU.
+Every capture shown here used the WebGL 2 backend on a machine without a GPU. Current Linux builds can also run WebGPU through SwiftShader when there is no `/dev/dri`. Nothing here shows the WebGPU backend drawing, and nothing here compares the speed of the two: frame times on SwiftShader say nothing of a real GPU.
 
 In the page's own code the answer is `renderer.backend.isWebGPUBackend`, read after `await renderer.init()`. Read earlier, it is wrong on a machine without WebGPU, because the renderer starts with a WebGPU backend and swaps it during `init()`:
 
@@ -105,6 +105,8 @@ Then two lines changed, and the page reopened on `WebGPURenderer`:
 +const renderer = new THREE.WebGPURenderer({ antialias: true });
 +await renderer.init(); // picks the backend: WebGPU if the browser gives an adapter, else WebGL 2
 ```
+
+This and the next comparison use the recorded reply format. Current `Compare:` replies report significant cells and changed regions, or say that the page is unchanged apart from noise.
 
 ```text
 look {"compare":"webgl"}

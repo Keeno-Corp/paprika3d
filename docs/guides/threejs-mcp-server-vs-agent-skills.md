@@ -62,7 +62,7 @@ For a one-off scene you will look at yourself, a skill is enough. When the agent
 
 - It does not judge taste. `look` returns the picture and what is in it; whether it looks good stays with you or the agent's reading of the reference.
 - Without a GPU, Chrome draws WebGL in software, so frame times there say nothing of a real GPU.
-- Its Claude Code commands (`paprika-make`, `paprika-loop`, `paprika-publish`) and the after-edit hook are Claude Code features; in other agents the tools and the `threejs-*` skills work and those do not.
+- The Claude Code slash commands use Claude Code syntax. Codex also ships the paprika skills and hooks; Antigravity ships hooks. MCP-only clients can use the tools and install the skills separately.
 
 ## Related
 

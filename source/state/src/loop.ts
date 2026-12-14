@@ -14,7 +14,13 @@
 // physics. Frames stay pipelined: the worker steps while the page renders. Time spent in back() is not owed.
 // setState applies at once (a body's `x/y/z` through teleport) and is logged as an input, so a replay applies it again
 // at the same point.
-import { bridge, type Game } from "./bridge.ts";
+// stop() ends an instance, for a remount or a hot reload: its scheduled frame is cancelled, its two key listeners go,
+// `window.__game` is released when it is still this loop's, and a tick still waiting on its physics reply or its
+// snapshot does not run. Called from inside a tick, that tick is the last thing the loop runs: no pose is read and
+// nothing is rendered after it. The physics client stays the caller's to close, before or after, in a tick too: left
+// open, the step its last tick scheduled is still sent, so the client is ready for the loop mounted on it next; closed
+// with a rewind snapshot of it still pending, that snapshot's cancellation is no error and reaches nobody as one.
+import { bridge, release, type Game } from "./bridge.ts";
 import { rewind, type Rewind } from "./rewind.ts";
 import type { Physics } from "./physics.ts";
 import type { Shape, State } from "./state.ts";
@@ -29,6 +35,9 @@ export type Loop = {
   /** A pose to draw: call the result in `render` each frame for `read()`'s numbers where they are at this frame's time,
       between their last two ticks; on the harness's clock, in step with the ticks, exactly the newest. */
   between(read: () => number[]): () => number[];
+  /** Ends this loop: no frame, tick or key event reaches it again, and `window.__game` is released if it is still this
+      loop's. Call it before mounting the game again; a second call does nothing. */
+  stop(): void;
   readonly game: Game;
   readonly rewind: Rewind<unknown>;
 };
@@ -49,18 +58,30 @@ export function loop<S extends Shape>({ state, physics, tick, render, describe, 
 }): Loop {
   const queue: unknown[] = [];
   let replaying = false, running: Promise<void> | null = null, last: number | null = null, owed = 0;
+  let stopped = false, raf = 0;
   let alpha = 1; // where this frame draws, from the tick before the newest (0) to the newest (1); `between` reads it
   const poses: (() => void)[] = []; // `between`'s, read at every tick: a frame's later ticks run after its render
-  const game = bridge(state, { describe, act: i => { queue.push(i); }, physics });
+  const push = (i: unknown) => { if (!stopped) queue.push(i); };
+  const game = bridge(state, { describe, act: push, physics });
   const setState = game.setState;
-  game.setState = partial => { setState(partial); queue.push({ [SET]: structuredClone(partial) }); };
+  game.setState = partial => { setState(partial); push({ [SET]: structuredClone(partial) }); };
 
   const rw = rewind<any>(state, {
-    capBytes, extra: physics,
+    capBytes,
+    // rewind hands its frame's promise to the harness clock, which reports a rejection as an error: a snapshot cancelled
+    // by stop() and close() is none, so it resolves to nothing (a stopped loop reads no snapshot); any other rejects
+    extra: physics && {
+      snapshot: () => physics!.snapshot().catch((e: unknown) => { if (!stopped) throw e; }),
+      restore: (s: any) => physics!.restore(s),
+      settle: () => physics!.settle(),
+    },
     step(inputs) {
+      if (stopped) return; // a tick whose snapshot or physics reply came back after stop()
       if (replaying) for (const i of inputs) if (i?.[SET]) setState(i[SET]); // live, it was applied when called
       if (physics && !physics.step()) throw new Error("a frame ran before its physics step came back");
-      tick(inputs.filter(i => !i?.[SET]));
+      // the game's own error is reported even from the tick that stopped the loop, whose frame reports nothing else
+      try { tick(inputs.filter(i => !i?.[SET])); } catch (e) { if (stopped && !replaying) reportError(e); throw e; }
+      if (stopped) return; // stopped from inside the tick: its pose readers may read what the game has just disposed of
       for (const note of poses) note();
     },
   });
@@ -68,11 +89,15 @@ export function loop<S extends Shape>({ state, physics, tick, render, describe, 
   // already run by then, so the worker still steps while the page draws. A paused clock holds the whole of it: holds made
   // after a frame's first await (a snapshot tick's step) would otherwise land after the clock moved on.
   const run = async (n: number) => {
-    // an error ends the frame's ticks: its catch-up ticks would only report it again
-    try { for (let i = 0; i < n; i++) { await rw.frame(i ? [] : queue.splice(0)); await physics?.settle(); } } catch (e) { reportError(e); } finally { running = null; }
+    // an error ends the frame's ticks: its catch-up ticks would only report it again. The tick that stopped the loop
+    // settles its physics step too: off the harness's clock nothing else sends the step it scheduled, and the client,
+    // left open, was never ready again for the loop mounted on it next (a closed client has dropped that step: nothing
+    // is sent). What a stopped loop's cancelled work rejects with is no error
+    try { for (let i = 0; i < n && !stopped; i++) { await rw.frame(i ? [] : queue.splice(0)); await physics?.settle(); } } catch (e) { if (!stopped) reportError(e); } finally { running = null; }
   };
   const frame = (now: number) => {
-    requestAnimationFrame(frame);
+    if (stopped) return; // a frame the browser had already taken off its queue
+    raf = requestAnimationFrame(frame);
     const elapsed = last === null ? STEP : now - last;
     owed = replaying ? 0 : Math.min(owed + elapsed, 100); last = now;
     const clock = (globalThis as { __clock?: { hold?(p: Promise<unknown>): void } }).__clock;
@@ -82,21 +107,33 @@ export function loop<S extends Shape>({ state, physics, tick, render, describe, 
       running = run(n);
       clock?.hold?.(running);
     }
+    if (stopped) return; // stopped by this frame's own tick: the renderer may be disposed of
     // on the harness's clock the state as it is, so a look shows what observe says; else past 1 for the ticks still to run
     alpha = clock && n === 1 && Math.abs(elapsed - STEP) <= 0.5 ? 1 : Math.max(n - 1, 0) + Math.min(Math.max(owed / STEP, 0), 1);
     render?.();
   };
-  requestAnimationFrame(frame);
+  raf = requestAnimationFrame(frame);
   // keys by event.code (`KeyW`, `Space`), which Shift and the layout leave alone; a held key's repeats are no new press
   type Key = Event & { key?: string; code?: string; repeat?: boolean };
-  addEventListener("keydown", (e: Key) => { if (!e.repeat) game.act({ key: e.code || e.key }); });
-  addEventListener("keyup", (e: Key) => game.act({ key: e.code || e.key, down: false }));
+  const down = (e: Key) => { if (!e.repeat) game.act({ key: e.code || e.key }); };
+  const up = (e: Key) => game.act({ key: e.code || e.key, down: false });
+  addEventListener("keydown", down);
+  addEventListener("keyup", up);
 
   return {
     act: game.act,
     async back(n) {
       replaying = true;
-      try { await running; queue.length = 0; return await rw.back(n); } finally { replaying = false; }
+      try { await running; if (stopped) return rw.now; queue.length = 0; return await rw.back(n); } finally { replaying = false; }
+    },
+    stop() {
+      if (stopped) return;
+      stopped = true;
+      (globalThis as { cancelAnimationFrame?(id: number): void }).cancelAnimationFrame?.(raf); // absent off a browser: the frame's own check ends it
+      removeEventListener("keydown", down);
+      removeEventListener("keyup", up);
+      queue.length = 0;
+      release(game);
     },
     get now() { return rw.now; },
     between(read) {

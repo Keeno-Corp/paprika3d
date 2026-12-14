@@ -315,7 +315,7 @@ The slime died to two fast presses without ever acting. With the lock, the same 
 ```text
 {"changed":{"phase":"fight","turn":"slime","foe":{"hp":4}}}
 Expect: foe.hp 4 ✓ · turn "slime" ✓
-Saved check "one-press-one-action" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "one-press-one-action" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 ```
 
 The level-up, with the hero set to 9 XP before a fight; `until` waits for the slime's turn to pass and for the fight to end:

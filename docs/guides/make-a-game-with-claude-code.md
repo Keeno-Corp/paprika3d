@@ -91,7 +91,7 @@ Rocks roll toward me down one lane at a time. Each rock I dodge adds a point, an
 If a rock hits me the game ends, and Space starts again. Show the score at the top left.
 ```
 
-Or start with `/paprika3d:paprika-make` and the idea in a few words. It asks a few questions first, one at a time (what kind of thing it is, the controls, how you win and lose), writes your answers to a short file, `BRIEF.md`, and builds from it. [AI prompt to make a game](/guides/ai-prompt-to-make-a-game) goes through what to put in a request and why.
+Or start with `/paprika3d:paprika-make` and the idea in a few words. It asks a few questions in batches (what kind of thing it is, the controls, how you win and lose), writes your answers to a short file, `BRIEF.md`, and builds from it. [AI prompt to make a game](/guides/ai-prompt-to-make-a-game) goes through what to put in a request and why.
 
 ## What the agent does by itself
 
@@ -243,7 +243,7 @@ If the page stays blank, [html game not working](/guides/html-game-not-working) 
 
 ## What paprika3d does not do
 
-It does not install Claude Code, Node or Chrome for you, and it does not write the game: Claude Code does. It does not decide whether your game is fun or looks the way you imagined; it reports what is on screen and what the keys did, and the rest is for you to play and say. The plugin's slash commands and automatic skill loading are Claude Code features; other coding agents get the same tools by adding its MCP server (the install page has the line).
+It does not install Claude Code, Node or Chrome for you, and it does not write the game: Claude Code does. It does not decide whether your game is fun or looks the way you imagined; it reports what is on screen and what the keys did, and the rest is for you to play and say. The slash-command syntax shown here is for Claude Code. Codex also has a plugin with automatic skill loading; MCP-only clients get the tools by adding the server (the install page has the line).
 
 ## What to do next
 

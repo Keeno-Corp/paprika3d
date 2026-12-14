@@ -229,7 +229,7 @@ interact {"steps": [{"state": {"a": 7, "b": 8, "answers": [56, 54, 48], "aim": 1
 {"changed":{"a":7,"answers":[63,49,56],"aim":0,"score":1,"asked":2}}
 until: flying == false held at frame 50
 Expect: score 1 ✓ · asked 2 ✓
-Saved check "right-answer-scores" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "right-answer-scores" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 ```
 
 The same setup with the right arrow aims at 48, a wrong answer:

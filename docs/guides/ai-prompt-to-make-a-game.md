@@ -1,8 +1,8 @@
 ---
-title: AI prompt to make a game: what to tell the agent so the three.js game comes out as you meant
+title: AI prompt to make a game in three.js: a template to copy
 phrase: ai prompt to make a game
 description: What to type to get the game you imagined from an AI, with a prompt template to copy. The five parts that decide a build (what it is, the controls, how you win and lose, the look, what to leave out), a short request beside a full one, one request per change after that, and how the paprika3d plugin's paprika-make turns the answers into BRIEF.md and saved checks for a three.js game.
-meta: An AI prompt to make a game in three.js, with a template to copy: the five parts that decide what gets built, and how to ask for changes.
+meta: AI prompt to make a game in three.js: a template to copy with what it is, controls, win and lose, look and limits, and how to ask for changes.
 intent: ai-prompt-to-make-a-game
 queries:
   - "ai prompt to make a game"
@@ -15,7 +15,7 @@ date: 2026-10-30
 review: weekly
 reviewed: 2026-11-09
 ---
-# AI prompt to make a game: what to tell the agent so the three.js game comes out as you meant
+# AI prompt to make a game in three.js: a template to copy
 
 ## The short answer
 
@@ -183,7 +183,7 @@ With the paprika3d plugin for Claude Code, you can start with the idea in a few 
 /paprika3d:paprika-make a game where you collect gems in a garden
 ```
 
-It asks a few questions, one at a time, with choices to pick from (what kind of thing it is, the controls, how you win and lose, pictures or games that inspire it), then writes your answers to `BRIEF.md`, a short file in your project that the build is checked against. A brief in that file's shape, filled in for this game:
+It asks a few questions in batches, with choices to pick from (what kind of thing it is, the controls, how you win and lose, pictures or games that inspire it), then writes your answers to `BRIEF.md`, a short file in your project that the build is checked against. A brief in that file's shape, filled in for this game:
 
 ```markdown
 # Gem garden
@@ -208,7 +208,7 @@ interact {"steps":[{"state":{"player":{"x":0,"z":0},"gem":{"x":1.5,"z":0}}},{"ke
 
 {"changed":{"player":{"x":2.5},"gem":{"x":-5.39,"z":-3.5},"gems":1,"timeLeft":29.48}}
 Expect: gems 1 ✓
-Saved check "gem-adds-one" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "gem-adds-one" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 
 interact {"steps":[{"state":{"gems":4,"player":{"x":0,"z":0},"gem":{"x":1.5,"z":0}}},{"key":"ArrowRight","frames":30}],"expect":{"won":true},"save":"five-gems-win"}
 

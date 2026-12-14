@@ -33,11 +33,19 @@ paprika3d is a Claude Code plugin and MCP server that runs the page in its own h
 
 paprika3d needs Google Chrome and Node 20.11 or later, and the Claude Code plugin needs Claude Code 2.1.118 or later.
 
+In Claude Code, the plugin:
+
 ```bash
-claude plugin marketplace add Keeno-Corp/paprika3d
-claude plugin install paprika3d@paprika3d
-npm install three
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
 ```
+
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=vr)):
+
+```bash
+npx -y paprika3d serve
+```
+
+The example scene below imports three from npm (`npm install three`).
 
 ## A scene that moves and scatters
 
@@ -170,6 +178,7 @@ The picture is kept as `paprika3d/baselines/mill-1_5s.png` in the project, with 
 ```text
 look {"compare": "mill-1_5s"}
 
+[Recorded reply in the older format; current `Compare:` includes changed regions or reports byte-identical/noise-only.]
 Compare: 0% of pixels differ from mill-1_5s (saved 2026-10-28, frame 90, 1280x800@1); diff at <project>/paprika3d/runs/2026-10-28T05-52-04-864Z/look-2-diff.png
 Picture: <project>/paprika3d/runs/2026-10-28T05-52-04-864Z/look-2.png
 Pixels, Hues: as the last look; 0% of the picture changed since it.
@@ -197,6 +206,7 @@ No pixel differs. The sails are at the same angle because the clock is at the sa
 look {"compare": "mill-1_5s"}
 
 Reloaded (sources changed), ran on the new code from frame 0 (ready in 0.1 s).
+[Recorded reply in the older format; current `Compare:` includes changed regions or reports byte-identical/noise-only.]
 Compare: 0.44% of pixels differ from mill-1_5s (saved 2026-10-28, frame 90, 1280x800@1); diff at <project>/paprika3d/runs/2026-10-28T05-52-04-864Z/look-3-diff.png
 Picture: <project>/paprika3d/runs/2026-10-28T05-52-04-864Z/look-3.png
 Pixels, Hues: as the last look; 0% of the picture changed since it.
@@ -226,6 +236,7 @@ Never visible: none
 look {"compare": "mill-1_5s"}
 
 Reloaded (sources changed), ran on the new code from frame 0 (ready in 0.1 s).
+[Recorded reply in the older format; current `Compare:` includes changed regions or reports byte-identical/noise-only.]
 Compare: 8.5% of pixels differ from mill-1_5s (saved 2026-10-28, frame 90, 1280x800@1); diff at <project>/paprika3d/runs/2026-10-28T05-52-04-864Z/look-4-diff.png
 Picture: <project>/paprika3d/runs/2026-10-28T05-52-04-864Z/look-4.png
 Pixels, Hues: as the last look; 10% of the picture changed since it.
@@ -279,6 +290,7 @@ With that change, a new baseline (`mill-seeded`, saved the same way at frame 90)
 look {"compare": "mill-seeded"}
 
 Reloaded (sources changed), ran on the new code from frame 0 (ready in 0.1 s).
+[Recorded reply in the older format; current `Compare:` includes changed regions or reports byte-identical/noise-only.]
 Compare: 1.4% of pixels differ from mill-seeded (saved 2026-10-28, frame 90, 1280x800@1); diff at <project>/paprika3d/runs/2026-10-28T05-52-39-807Z/look-2-diff.png
 Picture: <project>/paprika3d/runs/2026-10-28T05-52-39-807Z/look-2.png
 Pixels, Hues: as the last look; 0% of the picture changed since it.

@@ -289,7 +289,7 @@ interact {"steps": [{"wheel": -500, "x": 640, "y": 400}, {"wheel": -500, "x": 64
 
 {"changed":{"distance":6,"polar":84,"y":2.1}}
 Expect: distance 6 ✓ · y 2.1 ✓
-Saved check "limits" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "limits" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 
 test {}
 

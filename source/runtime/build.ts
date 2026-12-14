@@ -3,16 +3,19 @@
 // (`three/addons/...` in @three.ez/instanced-mesh) are bundled in, since a plain page's import map often names only
 // `three`. `bun build --external three` would leave those subpaths external and the page would fail to load.
 import { join } from "node:path";
+import { noteInputs } from "../fx/build.ts";
 
-/** The runtime bundle's text. */
-export async function buildRuntime(): Promise<string> {
+/** The runtime bundle's text; `inputs` collects the files it was made from (noteInputs). */
+export async function buildRuntime(inputs?: Set<string>): Promise<string> {
   const r = await Bun.build({
     entrypoints: [join(import.meta.dir, "src/index.ts")],
     format: "esm",
+    metafile: !!inputs,
     minify: true, // also drops the build machine's paths that unminified output carries as comments
     plugins: [{ name: "bare-three", setup(b) { b.onResolve({ filter: /^three$/ }, () => ({ path: "three", external: true })); } }],
   });
   if (!r.success) throw new AggregateError(r.logs, "runtime build failed");
+  noteInputs(r, inputs);
   // Named imports from three become reads of one namespace import: a name one build lacks (WebGLUtils and ShaderChunk,
   // which three.webgpu.js does not export) is then undefined where the instancing switch would use it, instead of a
   // link error that stops the whole page on a WebGPURenderer game.

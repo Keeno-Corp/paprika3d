@@ -111,7 +111,7 @@ Turnaround: refs/sheets/fox-courier.png (generated, fal nano-banana edit) · ref
 - `library <id> · <name> by <author> · <licence> · picked by person (<date>)`, the author from the hit's attribution
 - `web <file URL> · <name> by <author> · CC BY (verified on <page URL>) · picked by person`
 
-A CC BY model's credit names its author: the Source line, and the `CREDITS.md` line the build writes for it (name, author, licence, file and page URL), which a published page carries. A CC0 model's author is named when the page gives one.
+Check the author and source page on a CC BY library hit before picking, when available. A CC BY model's credit names its author: the Source line, and the `CREDITS.md` line the build writes for it (name, author, licence, file and page URL), which a published page carries. A CC0 model's author is named when the page gives one.
 - `generated: meshy image-to-3d · from refs/02.jpg crop · about $0.40 · picked by person`
 - `code: by design, a crate · picked by builder`
 - a fallback, kept on the same line: `generated: tripo failed audit (open mesh) → library <id>`
@@ -161,6 +161,15 @@ BRIEF.md's Must have list stays short and numbered; DESIGN.md is where each item
 
 **The paid boards, with a key and a yes.** On a yes to the picture-sheet question, `sheet` with `provider`, `kind: "board"`, the same pictures and a prompt in the words of LOOK.md makes `refs/sheets/LOOK-board.png`, the one paid picture the brief waits for (seconds for most providers, at most 90 s). Then `kind: "turnaround"` once per CHARACTERS.md entry (up to four), with its reference crop and a prompt from its Silhouette, Colours and Materials lines ("front, side, back and three-quarter views of <thing> on a plain background, <colours>"): each starts a background job and returns at once, its picture lands in `refs/sheets/<thing>.png` during the build, and `sheet` with `check: true` says when each is done, before the critic starts. Each picture gets a `.json` beside it with the provider, model, prompt, inputs and price. A failure (a 4xx, a timeout, a provider outage) is one line in the reply or in `check`, the free board stands, and a failed turnaround's line is filled by the build as below: the brief never waits on a turnaround. A generated picture is made from the person's tagged `refs/` pictures, never from a study frame.
 
+## Generated reference art, textures and models
+
+- **Check billing first.** For API-backed generation run `sheet { cwd, check: true }`. The person's configured Claude plugin key for the selected provider takes precedence over environment keys. Use `FAL_KEY` (or `FAL_API_KEY`), `SCENARIO_API_KEY` and `SCENARIO_API_SECRET` (optional `SCENARIO_PROJECT_ID`), `GEMINI_API_KEY` (or `GOOGLE_API_KEY`), `OPENAI_API_KEY`, `MESHY_API_KEY`, or `TRIPO_API_KEY`. In Claude Code, set the provider and sensitive key via `/plugin configure paprika3d` (Scenario: `API_KEY:API_SECRET`). Never ask for a key in chat or write it to the project. Get approval for paid work and for the pictures sent to that provider; approval for sheets is not approval for more models or textures. With no approved generation path, keep the free board and free sourcing options.
+- **Use the subscription when requested.** In signed-in Antigravity, use the native `generate_image` tool for creating or editing, with the image model Antigravity supplies. In signed-in Codex, use `$imagegen` and its native `image_gen` tool when available. Confirm plan or overage use and reference sharing before generating. Save the approved output in the same folders below and record the tool, prompt and references in LOOK.md or a note alongside it. If the native tool cannot return a file, ask the person to export it; do not switch to API billing without permission. `sheet` never uses the agent's plan sign-in.
+- **Set the art direction before generating a batch.** In LOOK.md fix the palette, silhouette and proportions, material finish and scale, lighting, level of detail, and what to avoid. Generate one hero concept or board, review it against those rules, and record its path in LOOK.md once selected. Start with one asset and compare it in the actual scene before generating variants.
+- **Reuse the anchor.** For original concept/reference art, `sheet { cwd, provider, kind: "concept", name, prompt, pictures }` saves in `refs/generated/`. Scenario, fal, `gemini` (Nano Banana 3) and `openai` (GPT Image 2) accept a text prompt without `pictures`. On follow-ups attach the approved board with `label: "style"` and any approved subject crop with `label: "subject"`. In the prompt state what to keep (e.g. palette, rounded silhouettes, matte clay) and what can vary. Never send `refs/study/` or unapproved web art; describe the resulting direction in your own words instead. Use unique names for iterations; reuse the provider, model and supported fal `seed` where helpful, not in place of the style picture.
+- **Turn art into assets.** For `kind: "model"`, use one approved, isolated subject image with its shape clear, against a neutral background. Crop a single view out of a sheet, not the whole board. For `kind: "texture"`, ask for an evenly lit, tileable albedo swatch without baked shadows; test the repeat and material under the game's lighting. These land in `assets/generated/`; in Vite, import as a URL or move the approved runtime files into `public/assets/`. Keep reference art out of the runtime bundle.
+- **Check before use.** Concept, texture, turnaround and model jobs run in the background; `check: true` in the same project reports the actual path or failure. Keep the sidecar JSON with its prompt, provider, model, input paths/crops/labels and seed when available. Match the render to the approved look and run `model_audit` and `model_look` for GLBs. If a job times out or fails, keep the stand-in or use the next approved source rather than paying for another job unasked.
+
 ## The picking round
 
 After the sheets and before BRIEF.md, for up to four key items (the CHARACTERS.md entries, in order):
@@ -178,7 +187,7 @@ Library picks are downloaded by the build with `pick`; web picks are downloaded,
 
 ## What the sheets never do
 
-A study reference shows how a quality is done; the page is never that game. No name, logo, character, level layout, music or sound of an existing game is recreated, and the sheets describe a style in their own words (palette, shape, light, timing), never as "like <game>" in anything the page shows. Study files stay in `refs/study/`, are never published, and are never copied into the page or `assets/`. Pictures used in the page come from `refs/` (licensed) and `asset_search`.
+A study reference shows how a quality is done; the page is never that game. No name, logo, character, level layout, music or sound of an existing game is recreated, and the sheets describe a style in their own words (palette, shape, light, timing), never as "like <game>" in anything the page shows. Study files stay in `refs/study/`, are never published, and are never copied into the page or `assets/`. In-game images come from licensed references, `asset_search` or approved generated runtime textures. Concept art is a reference, not a runtime texture.
 
 ## When it applies
 
@@ -188,9 +197,9 @@ Each section below is read when its case comes up, not with the rest of this fil
 
 A yes is remembered for the person across projects: right after it, one `sheet` call with `remember: "yes"`. A later check's reply then says `Remembered:`, the question is dropped and picture sheets are made, logged `yes (remembered)`. A person who later says they don't want them gets `remember: "ask"`, and the next brief asks again.
 
-The key is asked in the next AskUserQuestion call, with the design decisions, never in the first batch. With one key found, nothing more is asked and that key is used. With two or three, one option per key, the recommended one first with its reason (the key check names it).
+The provider is asked in the next AskUserQuestion call, with the design decisions, never in the first batch. With one key found, nothing more is asked and that provider is used. With two to four, one option per provider, the recommended one first with its reason (the key check names it).
 
-With no key found, the reply says once: *"Picture sheets need an image model key (fal, OpenAI or Gemini): connect one with `/plugin configure paprika3d`, or the provider's usual variable such as `FAL_KEY`, and the next run uses it. The free LOOK.png is made now."* That does not pause the brief.
+With no key found, repeat the setup line from `sheet { check: true }` once. Make the free LOOK.png without pausing the brief.
 
 Without a 3D key, the asset style question's description leaves out the generation clause of the sources line, and the reply carries the check's line on connecting one, once.
 

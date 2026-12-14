@@ -12,6 +12,8 @@ import { lod } from "./lod.ts";
 import { dispose } from "./dispose.ts";
 import { staleAll } from "./fresh.ts";
 
+export { enableBvhRaycasting, buildMeshBvh, disposeMeshBvh } from "./bvh.ts";
+
 /** One runtime switch, run while it is enabled. A frame is the task (one animation frame callback) that rendered:
     every top-level render in it, so post-processing (scene to a target, a quad to the screen) and a HUD scene drawn
     over the game's (autoClear false) count as one frame. It ends in a microtask after the task's first render. */

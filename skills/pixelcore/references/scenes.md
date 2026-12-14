@@ -1,5 +1,7 @@
 # Scenes: planes, the baker, the paint kit, worked build blocks
 
+> **Packaging note:** The upstream command examples in this reference are historical. This package does not ship the upstream browser capture, round, look, rigid, record, refkit, harness or server scripts, or upstream `source/`, `generated/`, upscaled and loop gallery assets. Use the paprika3d tools and two engine stills listed in [SKILL.md](../SKILL.md#0-in-paprika3d).
+
 **Read this when:** you set up the planes of a frame (layers, depth bands, parallax, haze per plane) or the bake; you
 need the layer or brush API that a primitive sits on; a far plane is as dark or as busy as a near one; you want a
 block to paste on the bench to see one mechanism working (framing, haze, an emitter, a soft volume, a loop event).

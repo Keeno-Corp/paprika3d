@@ -285,7 +285,7 @@ observe {}
 
 The runner cleared two gaps and two corners and fell in the third gap after 76.2 units, by which time the speed had risen from 8 to 9.9. The game had placed 31 pieces of path with the same 14 meshes: the scene held 18 objects before the run and 18 after it, and the last frame made 13 draw calls (`calls`), about one per visible mesh. A pool that leaked would show `objects` growing with `made`.
 
-What paprika3d does not do: it does not tell you whether the run is too hard or fun to replay. Whether speed should rise faster, or gaps come sooner, is your call; the agent changes the numbers when you say so, and replays the same path to show what changed. Frame times measured on this machine, which has no GPU, say nothing about a real one, so this page makes no speed claim. It has no phone, so swipe controls need the device.
+What paprika3d does not do: it does not tell you whether the run is too hard or fun to replay. Whether speed should rise faster, or gaps come sooner, is your call; the agent changes the numbers when you say so, and replays the same path to show what changed. Frame times measured on this machine, which has no GPU, say nothing about a real one, so this page makes no speed claim. Use `open` with `device: "phone"` and `interact` touch steps to replay swipes; check how they feel on a real phone.
 
 ## Where to go next
 

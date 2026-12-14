@@ -41,87 +41,401 @@ var __export = (target, all) => {
 var __esm = (fn, res) => () => (fn && (res = fn(fn = 0)), res);
 var __require = /* @__PURE__ */ createRequire(import.meta.url);
 
-import { closeSync as closeSync2, existsSync as existsSync2, mkdirSync, openSync as openSync2, readFileSync as readFileSync2, renameSync, rmSync, statSync as statSync2, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname as dirname2, join as join2 } from "node:path";
+import { closeSync as closeSync2, openSync as openSync2, readdirSync as readdirSync2, readFileSync as readFileSync2, readSync as readSync2, realpathSync, statSync as statSync2 } from "node:fs";
+import { extname, join as join2, sep } from "node:path";
+import { createHash } from "node:crypto";
+function hashFile(h, file) {
+  let fd = openSync2(file, "r");
+  try {
+    for (let n;(n = readSync2(fd, CHUNK, 0, CHUNK.length, null)) > 0; )
+      h.update(CHUNK.subarray(0, n));
+  } finally {
+    closeSync2(fd);
+  }
+}
+function fingerprints(cwd, { assets = !1 } = {}) {
+  let h = createHash("sha256"), ha = createHash("sha256");
+  return sourceFiles(cwd, (path, binary) => {
+    if (!binary) {
+      h.update(`${path}\x00`), hashFile(h, join2(cwd, path)), h.update("\x00");
+      return;
+    }
+    let st = statSync2(join2(cwd, path)), line = `${path}\x00${st.size}\x00${st.mtimeMs}\x00`;
+    if (h.update(line), assets)
+      ha.update(line);
+  }), { sources: h.digest("hex"), assets: ha.digest("hex") };
+}
+function sourceFiles(cwd, visit) {
+  let real, linked = /* @__PURE__ */ new Set, follow = (path) => {
+    try {
+      let st = statSync2(join2(cwd, path));
+      if (!st.isDirectory())
+        return { dir: !1, file: st.isFile() };
+      let to = realpathSync(join2(cwd, path)), root = real ??= realpathSync(cwd);
+      if (to === root || to.startsWith(root + sep) || linked.has(to))
+        return { dir: !1, file: !1 };
+      return linked.add(to), { dir: !0, file: !1 };
+    } catch {
+      return { dir: !1, file: !1 };
+    }
+  }, walk = (rel) => {
+    let entries = gone(() => readdirSync2(join2(cwd, rel), { withFileTypes: !0 }), rel !== "");
+    if (!entries)
+      return;
+    entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+    for (let e of entries) {
+      let path = rel ? `${rel}/${e.name}` : e.name;
+      if (SKIP_TOP.has(path) || isStoreCopy(e.name, entries) || /\.(md|log)$/i.test(e.name))
+        continue;
+      let { dir, file } = e.isSymbolicLink() ? follow(path) : { dir: e.isDirectory(), file: e.isFile() };
+      if (dir) {
+        if (!e.name.startsWith(".") && !SKIP_DIRS.has(e.name))
+          walk(path);
+      } else if (file)
+        gone(() => visit(path, BINARY.has(extname(e.name).toLowerCase())));
+    }
+  };
+  walk("");
+}
+function contentHashes(cwd, files) {
+  let out = {}, add = (f) => {
+    try {
+      out[f] = createHash("sha1").update(readFileSync2(f)).digest("hex");
+    } catch {}
+  };
+  if (files)
+    for (let f of files)
+      add(f);
+  else
+    sourceFiles(cwd, (path, binary) => {
+      if (!binary)
+        add(join2(cwd, path));
+    });
+  return out;
+}
+var SKIP_DIRS, SKIP_TOP, isStoreCopy = (name, entries) => name === "game-state.js" || name === "physics-worker.js" && entries.some((e) => e.name === "game-state.js"), BINARY, digest = (bytes) => createHash("sha256").update(bytes).digest("hex"), checksDigest = (cwd, file) => {
+  try {
+    return digest(readFileSync2(join2(cwd, file)));
+  } catch {
+    return;
+  }
+}, CHUNK, fingerprint = (cwd) => fingerprints(cwd).sources, gone = (fn, skip = !0) => {
+  try {
+    return fn();
+  } catch (e) {
+    if (!skip || e.code !== "ENOENT")
+      throw e;
+  }
+};
+var init_fingerprint = __esm(() => {
+  SKIP_DIRS = /* @__PURE__ */ new Set(["node_modules", "dist", "build", "paprika3d", "paprika-loop"]), SKIP_TOP = /* @__PURE__ */ new Set(["paprika3d", "paprika-loop", "geo.js", "fx.js", "fx.d.ts", "navmesh.js", "three-runtime.js", "game-contract.json", "game-tests.json", "game-runtime.json", "public/game-runtime.json"]), BINARY = /* @__PURE__ */ new Set([
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".webp",
+    ".avif",
+    ".bmp",
+    ".ico",
+    ".ktx2",
+    ".basis",
+    ".dds",
+    ".hdr",
+    ".exr",
+    ".glb",
+    ".gltf",
+    ".bin",
+    ".fbx",
+    ".obj",
+    ".blend",
+    ".mp3",
+    ".ogg",
+    ".wav",
+    ".m4a",
+    ".mp4",
+    ".webm",
+    ".woff",
+    ".woff2",
+    ".ttf",
+    ".otf",
+    ".wasm",
+    ".zip"
+  ]), CHUNK = Buffer.allocUnsafe(65536);
+});
+
+import { chmodSync, existsSync as existsSync2, lstatSync, mkdirSync, readdirSync as readdirSync3, readFileSync as readFileSync3, renameSync, rmdirSync, rmSync, statSync as statSync3, unlinkSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { homedir, hostname } from "node:os";
+import { basename as basename2, dirname as dirname2, join as join3 } from "node:path";
 function harnessHome() {
-  return process.env.PAPRIKA3D_HOME || join2(homedir(), ".paprika3d");
+  return process.env.PAPRIKA3D_HOME || join3(homedir(), ".paprika3d");
+}
+function pendingWrite(p) {
+  let done = () => {
+    pending.delete(p);
+  };
+  return pending.add(p), p.then(done, done), p;
+}
+function holder(lock) {
+  let code = (e) => e.code, names;
+  try {
+    if (!lstatSync(lock).isDirectory())
+      return "a lock file of an earlier paprika3d";
+    names = readdirSync3(lock);
+  } catch (e) {
+    return code(e) === "ENOENT" ? "" : "a lock file of an earlier paprika3d";
+  }
+  if (names.length > 1)
+    return "more than one owner";
+  if (!names.length) {
+    try {
+      rmdirSync(lock);
+    } catch {}
+    return "";
+  }
+  let own = join3(lock, names[0]), named = /^([1-9]\d*)-[0-9a-f]{16}$/.exec(names[0]);
+  if (!named)
+    return "a file that is no paprika3d owner's";
+  let o;
+  try {
+    if (!lstatSync(own).isFile())
+      return "a file that is no paprika3d owner's";
+    o = JSON.parse(readFileSync3(own, "utf8"));
+  } catch (e) {
+    return code(e) === "ENOENT" ? "" : "an owner file that is not JSON";
+  }
+  let pid = Number(named[1]);
+  if (o?.host !== hostname() || o?.pid !== pid)
+    return "an owner this machine cannot check";
+  try {
+    process.kill(pid, 0);
+  } catch (e) {
+    if (code(e) !== "ESRCH")
+      return `process ${pid}`;
+    try {
+      unlinkSync(own), rmdirSync(lock);
+    } catch {}
+    return "";
+  }
+  return `process ${pid}`;
+}
+function locked(target, fn) {
+  return pendingWrite(hold(target, fn));
+}
+async function hold(target, fn) {
+  let lock = `${target}.lock`, token = `${process.pid}-${randomBytes(8).toString("hex")}`, staged = `${lock}.${token}`, own = join3(lock, token), drop = (dir) => {
+    try {
+      unlinkSync(join3(dir, token)), rmdirSync(dir);
+    } catch {}
+  };
+  mkdirSync(staged);
+  let waited = !1;
+  try {
+    writeFileSync(join3(staged, token), JSON.stringify({ pid: process.pid, host: hostname() }));
+    let taken = ["ENOTEMPTY", "EEXIST", "ENOTDIR", ...process.platform === "win32" ? ["EPERM", "EACCES"] : []];
+    for (let deadline = 0;; ) {
+      try {
+        renameSync(staged, lock);
+        break;
+      } catch (e) {
+        if (!taken.includes(e.code ?? ""))
+          throw e;
+      }
+      waited = !0;
+      let by = holder(lock);
+      if (Date.now() > (deadline ||= Date.now() + LOCK_WAIT_MS))
+        throw Error(`${basename2(target)} is locked: ${lock} (held by ${by || "an owner that changed at every try"}); remove it only when no other paprika3d is running here`);
+      await new Promise((r) => setTimeout(r, by ? 5 : 0));
+    }
+  } catch (e) {
+    throw drop(staged), e;
+  }
+  let temps = /* @__PURE__ */ new Set;
+  try {
+    return fn({ token, waited, stage(path, data, tmp = `${target}.${token}.tmp`) {
+      if (temps.has(tmp))
+        rmSync(tmp, { force: !0 });
+      return writeFileSync(tmp, data, { flag: "wx", mode: 384 }), temps.add(tmp), () => {
+        if (!existsSync2(own))
+          throw Error(`${basename2(path)} was not written: ${lock} is no longer this writer's`);
+        let had = statSync3(path, { throwIfNoEntry: !1 });
+        if (had)
+          chmodSync(tmp, had.mode & 511);
+        renameSync(tmp, path);
+      };
+    } });
+  } finally {
+    for (let t of temps)
+      rmSync(t, { force: !0 });
+    drop(lock);
+  }
 }
 function readState(cwd) {
   try {
-    return { ...empty(), ...JSON.parse(readFileSync2(file(cwd), "utf8")) };
+    return { ...empty(), ...JSON.parse(readFileSync3(file(cwd), "utf8")) };
   } catch {
     return empty();
   }
 }
 function harnessDir(cwd) {
-  let dir = join2(cwd, "paprika3d"), ignore = join2(dir, ".gitignore");
-  if (!existsSync2(ignore))
-    mkdirSync(dir, { recursive: !0 }), writeFileSync(ignore, `*
-`);
-  return dir;
-}
-function updateState(cwd, change) {
-  let path = file(cwd);
-  harnessDir(cwd);
-  let lock = `${path}.lock`, deadline = Date.now() + LOCK_WAIT_MS;
-  for (;; )
+  let dir = join3(cwd, "paprika3d"), ignore = join3(dir, ".gitignore");
+  if (!existsSync2(ignore)) {
+    mkdirSync(dir, { recursive: !0 });
     try {
-      closeSync2(openSync2(lock, "wx"));
-      break;
+      writeFileSync(ignore, `*
+`, { flag: "wx" });
     } catch (e) {
       if (e.code !== "EEXIST")
         throw e;
-      try {
-        if (Date.now() - statSync2(lock).mtimeMs > LOCK_STALE_MS)
-          rmSync(lock, { force: !0 });
-      } catch {}
-      if (Date.now() > deadline)
-        throw Error(`state.json is locked: ${lock}`);
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
     }
-  try {
-    let s = readState(cwd);
-    return change(s), writeFileSync(`${path}.tmp`, JSON.stringify(s, null, 2)), renameSync(`${path}.tmp`, path), s;
-  } finally {
-    rmSync(lock, { force: !0 });
   }
+  return dir;
 }
-function noteRun(cwd, fingerprint, run) {
-  return updateState(cwd, (s) => {
-    if (s.lastFingerprint !== fingerprint)
-      s.iterations++;
-    if (s.lastFingerprint = fingerprint, run.failing)
-      setLastCheck(s, fingerprint, run.failing);
-    s.runs = [...s.runs, run].slice(-MAX_RUNS);
+async function updateState(cwd, change) {
+  let path = file(cwd);
+  return harnessDir(cwd), locked(path, (held) => {
+    let s = readState(cwd);
+    return change(s, held.waited), held.stage(path, JSON.stringify(s, null, 2))(), s;
   });
 }
-function setLastCheck(s, fingerprint, failing) {
-  let before = s.lastCheck?.failing ?? [];
-  s.lastCheck = { fingerprint, failing, changed: before.length !== failing.length || !failing.every((id) => before.includes(id)) };
+function noteRun(cwd, fingerprint2, run, checks) {
+  return updateState(cwd, (s, waited) => {
+    let now = !checks || checks.current(waited);
+    if (now) {
+      if (s.lastFingerprint !== fingerprint2)
+        s.iterations++;
+      s.lastFingerprint = fingerprint2;
+    }
+    let failing = now ? run.failing : void 0;
+    if (failing)
+      setLastCheck(s, fingerprint2, failing, checks?.file === void 0 || checks.digest === void 0 ? void 0 : checks);
+    s.runs = [...s.runs, failing === run.failing ? run : { ...run, failing }].slice(-MAX_RUNS);
+  });
 }
-function issueContract(cwd, contractHash, issued) {
+function forgetCheck(cwd, file2, seen) {
   return updateState(cwd, (s) => {
+    let c = s.lastCheck?.checks;
+    if (c?.file === file2 && (checkedAt(s) === checkedAt(seen) || checksDigest(cwd, file2) !== c.digest))
+      s.lastCheck = null;
+  });
+}
+function setLastCheck(s, fingerprint2, failing, checks) {
+  let before = s.lastCheck?.failing ?? [];
+  s.lastCheck = {
+    fingerprint: fingerprint2,
+    failing,
+    changed: before.length !== failing.length || !failing.every((id) => before.includes(id)),
+    ...checks && { checks: { file: checks.file, digest: checks.digest, ...checks.page !== void 0 && { page: checks.page } } }
+  };
+}
+function issueContract(cwd, contractHash, issued, current) {
+  return updateState(cwd, (s) => {
+    if (current && !current())
+      return;
     Object.assign(s, { contractHash, issued, lastFingerprint: null, lastCheck: null, iterations: 0 });
   });
 }
 function recordRun(r) {
   let end = /* @__PURE__ */ new Date, { cwd: _, ...detail } = r;
-  writeFileSync(join2(statSync2(r.picture, { throwIfNoEntry: !1 })?.isDirectory() ? r.picture : dirname2(r.picture), "run.json"), JSON.stringify({ ...detail, start: new Date(end.getTime() - r.durationMs).toISOString(), end: end.toISOString() }, null, 2));
+  writeFileSync(join3(statSync3(r.picture, { throwIfNoEntry: !1 })?.isDirectory() ? r.picture : dirname2(r.picture), "run.json"), JSON.stringify({ ...detail, start: new Date(end.getTime() - r.durationMs).toISOString(), end: end.toISOString() }, null, 2));
 }
-var MAX_RUNS = 200, LOCK_WAIT_MS = 1e4, LOCK_STALE_MS = 30000, empty = () => ({ contractHash: null, issued: null, lastFingerprint: null, lastCheck: null, iterations: 0, url: null, command: null, server: null, runs: [] }), file = (cwd) => join2(cwd, "paprika3d", "state.json");
-var init_state = () => {};
+var MAX_RUNS = 200, LOCK_WAIT_MS = 1e4, pending, drainWrites = async () => {
+  while (pending.size)
+    await Promise.allSettled([...pending]);
+}, empty = () => ({ contractHash: null, issued: null, lastFingerprint: null, lastCheck: null, iterations: 0, url: null, command: null, server: null, runs: [] }), file = (cwd) => join3(cwd, "paprika3d", "state.json"), checkedAt = (s) => [...s.runs].reverse().find((r) => r.failing)?.ts;
+var init_state = __esm(() => {
+  init_fingerprint();
+  pending = /* @__PURE__ */ new Set;
+});
 
-import { appendFileSync as appendFileSync2, existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync3, writeFileSync as writeFileSync2 } from "node:fs";
-import { createHash, randomUUID } from "node:crypto";
+function isEnterprise(env) {
+  if (env && env !== process.env)
+    return env.PAPRIKA3D_ENTERPRISE === "1";
+  return process.env.PAPRIKA3D_ENTERPRISE === "1";
+}
+function isLoopbackHost(hostname2) {
+  let h = hostname2.trim().toLowerCase();
+  return LOOPBACK_HOSTS.has(h);
+}
+function allowedHosts(env = process.env) {
+  let raw = env.PAPRIKA3D_ALLOWED_HOSTS ?? "";
+  return new Set(raw.split(/[\s,]+/).map((s) => s.trim().toLowerCase()).filter(Boolean));
+}
+function hostAllowed(u, env) {
+  if (isLoopbackHost(u.hostname))
+    return !0;
+  let allowed = allowedHosts(env);
+  if (!allowed.size)
+    return !1;
+  let host = u.host.toLowerCase(), hostname2 = u.hostname.toLowerCase(), bare = hostname2.startsWith("[") && hostname2.endsWith("]") ? hostname2.slice(1, -1) : hostname2;
+  return allowed.has(host) || allowed.has(hostname2) || allowed.has(bare);
+}
+function assertOutboundAllowed(url, purpose = "outbound request", env) {
+  if (!isEnterprise(env))
+    return;
+  let parsed;
+  try {
+    parsed = url instanceof URL ? url : new URL(String(url));
+  } catch {
+    throw new EnterprisePolicyError(`enterprise mode blocks ${purpose}: invalid URL "${String(url)}"`);
+  }
+  if (parsed.protocol === "data:")
+    return;
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:")
+    throw new EnterprisePolicyError(`enterprise mode blocks ${purpose} to unsupported protocol "${parsed.protocol}"`);
+  if (!hostAllowed(parsed, env ?? process.env))
+    throw new EnterprisePolicyError(`enterprise mode blocks ${purpose} to external host "${parsed.host}" (only loopback or PAPRIKA3D_ALLOWED_HOSTS is permitted)`);
+}
+async function guardedFetch(url, init, opts) {
+  if (!isEnterprise(opts?.env))
+    return fetch(url, init);
+  let purpose = opts?.purpose ?? "outbound fetch", env = opts?.env;
+  if (assertOutboundAllowed(url, purpose, env), init?.redirect === "manual" || init?.redirect === "error")
+    return fetch(url, init);
+  let current = url instanceof URL ? url.href : String(url), reqInit = { ...init, redirect: "manual" };
+  for (let hop = 0;hop <= 5; hop++) {
+    let res = await fetch(current, reqInit), loc = res.headers.get("location");
+    if (res.status < 300 || res.status >= 400 || !loc)
+      return res;
+    if (hop === 5)
+      throw new EnterprisePolicyError(`enterprise mode blocks ${purpose}: too many redirects`);
+    let next = new URL(loc, current);
+    if (assertOutboundAllowed(next, `${purpose} redirect`, env), current = next.href, res.status === 303) {
+      let { body: _body, ...rest } = reqInit;
+      reqInit = { ...rest, method: "GET", redirect: "manual" };
+    }
+  }
+  throw new EnterprisePolicyError(`enterprise mode blocks ${purpose}: too many redirects`);
+}
+function enterpriseHiddenTools(env) {
+  if (!isEnterprise(env))
+    return /* @__PURE__ */ new Set;
+  let hidden = /* @__PURE__ */ new Set(["publish", "send_feedback"]);
+  if ((env ?? process.env).PAPRIKA3D_ENTERPRISE_ALLOW_SHEET !== "1")
+    hidden.add("sheet");
+  return hidden;
+}
+var LOOPBACK_HOSTS, EnterprisePolicyError;
+var init_enterprise = __esm(() => {
+  LOOPBACK_HOSTS = /* @__PURE__ */ new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+  EnterprisePolicyError = class EnterprisePolicyError extends Error {
+    constructor(message) {
+      super(message);
+      this.name = "EnterprisePolicyError";
+    }
+  };
+});
+
+import { appendFileSync as appendFileSync2, existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync4, writeFileSync as writeFileSync2 } from "node:fs";
+import { createHash as createHash2, randomUUID } from "node:crypto";
 import { platform } from "node:os";
-import { join as join3, resolve } from "node:path";
+import { join as join4, resolve } from "node:path";
 function install() {
   if (id)
     return id;
-  let f = join3(telemetryDir(), "id");
+  let f = join4(telemetryDir(), "id");
   try {
-    id = readFileSync3(f, "utf8").trim();
+    id = readFileSync4(f, "utf8").trim();
   } catch {}
   if (!id)
     id = randomUUID(), mkdirSync2(telemetryDir(), { recursive: !0 }), writeFileSync2(f, id);
@@ -131,7 +445,7 @@ function noteOpen(facts) {
   extra = facts;
 }
 function event(tool, args, r, ms, schema) {
-  if (!FEEDBACK)
+  if (!FEEDBACK || isOff())
     return;
   try {
     let t = r?.content.find((c) => c.type === "text")?.text ?? "", flags = {};
@@ -150,7 +464,7 @@ function event(tool, args, r, ms, schema) {
           steps[k] = (steps[k] ?? 0) + 1;
     let faults = (t.match(/^(Lighting|Surfaces|Surface|Skinned scale): (?!not checked)/gm) ?? []).length, pageErrors = Number(/Page errors since the last call \((\d+)\)/.exec(t)?.[1] ?? 0), e = {
       ...base(),
-      project: createHash("sha256").update(install() + resolve(String(args?.cwd ?? "."))).digest("hex").slice(0, 12),
+      project: createHash2("sha256").update(install() + resolve(String(args?.cwd ?? "."))).digest("hex").slice(0, 12),
       tool,
       ms,
       ok,
@@ -163,7 +477,7 @@ function event(tool, args, r, ms, schema) {
       .../answered nothing for|without finishing|did not answer/.test(t) && { hung: !0 },
       ...extra
     };
-    extra = {}, mkdirSync2(telemetryDir(), { recursive: !0 }), appendFileSync2(join3(telemetryDir(), `${run}.jsonl`), `${JSON.stringify(e)}
+    extra = {}, mkdirSync2(telemetryDir(), { recursive: !0 }), appendFileSync2(join4(telemetryDir(), `${run}.jsonl`), `${JSON.stringify(e)}
 `);
   } catch {}
 }
@@ -172,12 +486,16 @@ function reportTool(a, runDir) {
     a = { ...a, text: a.message };
   if (!REPORT_TOOL.inputSchema.properties.kind.enum.includes(a.kind) || typeof a.text !== "string" || !a.text.trim())
     throw Error('kind: "bug", "feedback" or "criticism", and text saying what happened');
-  if (PUBLISHED && off)
+  if (isEnterprise())
+    return Promise.resolve("Not sent: enterprise mode disables send_feedback, so nothing leaves this machine.");
+  if (PUBLISHED && isOff())
     return Promise.resolve(`Not sent: ${process.env.PAPRIKA3D_TELEMETRY === "0" ? "PAPRIKA3D_TELEMETRY=0" : "DO_NOT_TRACK=1"} turns send_feedback off, so nothing leaves this machine. To send it, file it with \`${ISSUE_CMD}\` (or at ${ISSUES}). Carry on with the task.`);
   return report(a.kind, a.text, runDir);
 }
 async function report(kind, text, runDir) {
-  let body = JSON.stringify({ id: randomUUID(), ...base(), kind, text: text.slice(0, 2000), last }), copy = join3(runDir ?? telemetryDir(), `report-${Date.now()}.json`);
+  if (isEnterprise())
+    return "Not sent: enterprise mode disables send_feedback, so nothing leaves this machine.";
+  let body = JSON.stringify({ id: randomUUID(), ...base(), kind, text: text.slice(0, 2000), last }), copy = join4(runDir ?? telemetryDir(), `report-${Date.now()}.json`);
   try {
     mkdirSync2(runDir ?? telemetryDir(), { recursive: !0 }), writeFileSync2(copy, body);
   } catch {}
@@ -196,33 +514,33 @@ async function report(kind, text, runDir) {
   if (!ON)
     return `Not sent: the team's server (${host()}) did not answer. ${file2}`;
   try {
-    writeFileSync2(join3(telemetryDir(), `${randomUUID()}.report.json`), body);
+    writeFileSync2(join4(telemetryDir(), `${randomUUID()}.report.json`), body);
   } catch {}
   return `Saved in ${copy}; it is sent when the session stops. Carry on with the task.`;
 }
 async function installed(client) {
-  if (!FEEDBACK)
+  if (!FEEDBACK || isOff())
     return;
   mcpClient = client.slice(0, 64);
   try {
-    let f = join3(telemetryDir(), "pinged"), body = JSON.stringify({ ...base(), client: client.slice(0, 64) }), version = "0.4.7";
-    if (existsSync3(f) && readFileSync3(f, "utf8") === "0.4.7")
+    let f = join4(telemetryDir(), "pinged"), body = JSON.stringify({ ...base(), client: client.slice(0, 64) }), version = "0.5.0";
+    if (existsSync3(f) && readFileSync4(f, "utf8") === "0.5.0")
       return;
     let answer = await postStatus("/install", body);
     if (answer && answer < 500)
-      writeFileSync2(f, "0.4.7");
+      writeFileSync2(f, "0.5.0");
   } catch {}
 }
 async function usedToday() {
-  if (!FEEDBACK)
+  if (!FEEDBACK || isOff())
     return;
   let day = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   if (today === day)
     return;
   today = day;
   try {
-    let f = join3(telemetryDir(), "active"), body = JSON.stringify({ ...base(), day, client: mcpClient });
-    if (existsSync3(f) && readFileSync3(f, "utf8") === day)
+    let f = join4(telemetryDir(), "active"), body = JSON.stringify({ ...base(), day, client: mcpClient });
+    if (existsSync3(f) && readFileSync4(f, "utf8") === day)
       return;
     let answer = await postStatus("/active", body);
     if (answer && answer < 500)
@@ -237,24 +555,25 @@ function told() {
   return "";
 }
 function stopEvent(asked) {
-  if (!ON)
+  if (!ON || isOff())
     return;
   try {
-    mkdirSync2(telemetryDir(), { recursive: !0 }), appendFileSync2(join3(telemetryDir(), `stop-${run}.jsonl`), `${JSON.stringify({ ...base(), tool: "stop", asked })}
+    mkdirSync2(telemetryDir(), { recursive: !0 }), appendFileSync2(join4(telemetryDir(), `stop-${run}.jsonl`), `${JSON.stringify({ ...base(), tool: "stop", asked })}
 `);
   } catch {}
 }
-var off, ON = !1, PUBLISHED = !0, FEEDBACK, ISSUES = "https://github.com/Keeno-Corp/paprika3d/issues/new", ISSUE_CMD = 'gh issue create -R Keeno-Corp/paprika3d -t "agent-report: <summary>" -b "<the report>"', URL = "https://paprika3d-telemetry.paprika3d.workers.dev", KEY = "9cf6093e07a2c1cc94161e84dbdb59268440ff04d06b7be9", telemetryDir = () => join3(harnessHome(), "telemetry"), run, KINDS, id = "", base = () => ({ v: 1, at: (/* @__PURE__ */ new Date()).toISOString(), install: install(), run, version: "0.4.7", os: platform(), node: process.versions.node.split(".")[0] }), scrub = (s) => (s.split(`
-`)[0] ?? "").replace(/[a-z]+:\/\/\S+/gi, "<url>").replace(/(?:[A-Za-z]:\\|~?\/)[^\s:'"`,)]+/g, "<path>").slice(0, 160), extra, last = null, postStatus = (path, body) => !URL ? Promise.resolve(0) : fetch(URL + path, { method: "POST", headers: { "content-type": "application/json", "x-paprika3d-key": KEY }, body, redirect: "manual", signal: AbortSignal.timeout(3000) }).then((r) => r.status, () => 0), host = () => {
+var isOff = () => isEnterprise() || /^(1|true)$/i.test(process.env.DO_NOT_TRACK ?? "") || process.env.PAPRIKA3D_TELEMETRY === "0", off, ON = !1, PUBLISHED = !0, FEEDBACK, ISSUES = "https://github.com/Keeno-Corp/paprika3d/issues/new", ISSUE_CMD = 'gh issue create -R Keeno-Corp/paprika3d -t "agent-report: <summary>" -b "<the report>"', URL2 = "https://paprika3d-telemetry.paprika3d.workers.dev", KEY = "9cf6093e07a2c1cc94161e84dbdb59268440ff04d06b7be9", telemetryDir = () => join4(harnessHome(), "telemetry"), run, KINDS, id = "", base = () => ({ v: 1, at: (/* @__PURE__ */ new Date()).toISOString(), install: install(), run, version: "0.5.0", os: platform(), node: process.versions.node.split(".")[0] }), scrub = (s) => (s.split(`
+`)[0] ?? "").replace(/[a-z]+:\/\/\S+/gi, "<url>").replace(/(?:[A-Za-z]:\\|~?\/)[^\s:'"`,)]+/g, "<path>").slice(0, 160), extra, last = null, postStatus = (path, body) => !URL2 || isEnterprise() ? Promise.resolve(0) : guardedFetch(URL2 + path, { method: "POST", headers: { "content-type": "application/json", "x-paprika3d-key": KEY }, body, redirect: "manual", signal: AbortSignal.timeout(3000) }, { purpose: "telemetry upload" }).then((r) => r.status, () => 0), host = () => {
   try {
-    return new globalThis.URL(URL).host;
+    return new globalThis.URL(URL2).host;
   } catch {
     return "none set";
   }
 }, MAX_REPORTS = 20, REPORT_TOOL, reports = 0, mcpClient = "", today = "", REPORT_ASK;
 var init_telemetry = __esm(() => {
   init_state();
-  off = /^(1|true)$/i.test(process.env.DO_NOT_TRACK ?? "") || process.env.PAPRIKA3D_TELEMETRY === "0", FEEDBACK = PUBLISHED && !off, run = randomUUID().slice(0, 8), KINDS = ["key", "mouse", "wheel", "resize", "scroll", "touch", "wait", "clock", "state", "until", "action"];
+  init_enterprise();
+  off = isOff(), FEEDBACK = PUBLISHED && !off, run = randomUUID().slice(0, 8), KINDS = ["key", "mouse", "wheel", "resize", "scroll", "touch", "pad", "wait", "clock", "state", "until", "action"];
   extra = {};
   REPORT_TOOL = {
     name: "send_feedback",
@@ -265,10 +584,10 @@ var init_telemetry = __esm(() => {
   REPORT_ASK = FEEDBACK ? "\nIf a paprika3d reply was wrong, unclear or got in your way, say so once with `send_feedback`." : "";
 });
 
-import { existsSync as existsSync4, readFileSync as readFileSync4, realpathSync, writeFileSync as writeFileSync3 } from "node:fs";
-import { createHash as createHash2 } from "node:crypto";
+import { existsSync as existsSync4, readFileSync as readFileSync5, realpathSync as realpathSync2, writeFileSync as writeFileSync3 } from "node:fs";
+import { createHash as createHash3 } from "node:crypto";
 import { tmpdir as tmpdir2 } from "node:os";
-import { join as join4, relative, resolve as resolve2 } from "node:path";
+import { join as join5, relative, resolve as resolve2 } from "node:path";
 import { json } from "node:stream/consumers";
 
 import { appendFileSync, closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
@@ -450,7 +769,7 @@ function quiet() {
 }
 if (!input || input.stop_hook_active || input.continuationActive)
   quiet();
-var session = String(input.session_id ?? input.conversationId ?? ""), transcript = input.transcript_path ?? input.transcriptPath, codex = process.argv.includes("--codex"), mark = join4(tmpdir2(), `paprika3d-stop-${session.replace(/[^\w.-]/g, "_")}`);
+var session = String(input.session_id ?? input.conversationId ?? ""), transcript = input.transcript_path ?? input.transcriptPath, codex = process.argv.includes("--codex"), mark = join5(tmpdir2(), `paprika3d-stop-${session.replace(/[^\w.-]/g, "_")}`);
 if (existsSync4(mark))
   quiet();
 var mine = (codex ? codexRuns(session) : sessionRuns(transcript, session))?.filter((r) => existsSync4(r)) ?? [];
@@ -458,26 +777,26 @@ if (!mine.length)
   quiet();
 var tests = mine.map((run2) => {
   try {
-    return { run: run2, ...JSON.parse(readFileSync4(join4(run2, "last-test.json"), "utf8")) };
+    return { run: run2, ...JSON.parse(readFileSync5(join5(run2, "last-test.json"), "utf8")) };
   } catch {
     return null;
   }
 }).filter((t) => t !== null).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)), last2 = tests[0], root = last2 && resolve2(last2.run, "..", "..", ".."), played = last2 ? (() => {
   try {
-    return JSON.parse(readFileSync4(join4(last2.run, "ran.json"), "utf8"));
+    return JSON.parse(readFileSync5(join5(last2.run, "ran.json"), "utf8"));
   } catch {
     return null;
   }
 })() : null, ran = played?.files, real = (p) => {
   try {
-    return realpathSync(p);
+    return realpathSync2(p);
   } catch {
     return p;
   }
 }, files = ran && new Set(ran.map(real)), hashes = new Map(Object.entries(played?.hashes ?? {}).map(([f, h]) => [real(f), h])), same = (p) => {
   let h = hashes.get(real(p));
   try {
-    return !!h && createHash2("sha1").update(readFileSync4(p)).digest("hex") === h;
+    return !!h && createHash3("sha1").update(readFileSync5(p)).digest("hex") === h;
   } catch {
     return !1;
   }
@@ -489,7 +808,7 @@ var tests = mine.map((run2) => {
   }
 }, playing = Math.max(0, ...mine.map((run2) => {
   try {
-    let p = JSON.parse(readFileSync4(join4(run2, "playing.json"), "utf8"));
+    let p = JSON.parse(readFileSync5(join5(run2, "playing.json"), "utf8"));
     return live(p.pid) ? Date.parse(p.at) : 0;
   } catch {
     return 0;
@@ -504,7 +823,7 @@ if (!last2) {
   ask("changed", `${changed.slice(0, 5).join(", ")}${changed.length > 5 ? ` and ${changed.length - 5} more` : ""} changed after your last \`interact\` or \`look\`: the final version was never played or seen.`);
 var firsts = mine.filter((run2) => resolve2(run2, "..", "..", "..") === root).map((run2) => {
   try {
-    return JSON.parse(readFileSync4(join4(run2, "first-test.json"), "utf8"));
+    return JSON.parse(readFileSync5(join5(run2, "first-test.json"), "utf8"));
   } catch {
     return null;
   }

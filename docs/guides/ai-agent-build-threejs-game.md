@@ -1,8 +1,8 @@
 ---
-title: AI agent says it works but the screen is black? Make it look at the three.js game
+title: "Three.js game: the AI agent says it works but the screen is black? Make it look"
 phrase: agent says it works but the screen is black
 description: How to stop a coding agent from reporting a vibe-coded three.js game as working when the screen is black or the model never shows: what changes when a coding agent that builds a three.js game can open, see, play and measure it, with the paprika3d plugin for Claude Code: the measured results, what the skill and hooks have the agent check, a game whose rule passes while its pickup has no reaction until feel says so, and what the plugin does not judge.
-meta: Vibe coding a 3D game and the agent says it works, but the screen is black? Give it a headless browser to look, play and check the scene with paprika3d.
+meta: Your coding agent says the three.js game works, but the screen is black. Let Claude Code open, play and test the scene in a headless browser with paprika3d.
 intent: ai-agent-threejs-game
 queries:
   - "vibe coding 3d game agent black screen"
@@ -18,7 +18,7 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# AI agent says it works but the screen is black? Make it look at the three.js game
+# Three.js game: the AI agent says it works but the screen is black? Make it look
 
 Vibe coding a 3D game in the browser, and the agent says it works while the screen is black? The agent is not lying: it read its own code, found no error, and never saw the page. The fix is to let it look. With paprika3d installed in Claude Code, Cursor or Codex, the agent opens the page in its own headless Chrome, sees the picture and which objects are on screen, plays a few frames, and only then says it is done; a black canvas, a model that never loaded or one too small to see comes back as a finding instead of a "done".
 
@@ -43,7 +43,7 @@ claude plugin marketplace add Keeno-Corp/paprika3d
 claude plugin install paprika3d@paprika3d
 ```
 
-Then ask for the game in your own words; the skill loads when the agent works on a three.js page. `/paprika3d:paprika-make <request>` first asks a few questions, one at a time, for a short brief (what it is, what it must have, pictures to work from), writes it to `BRIEF.md`, and builds from it. `/paprika3d:paprika-loop <request> for <time>` builds from the same brief unattended, with a builder session and a read-only judge session each round, each billed as a Claude Code session. Other coding agents get the method from the plugin's `AGENTS.md` and the skill's `SKILL.md`; the slash commands, automatic skill loading and hooks are Claude Code's.
+Then ask for the game in your own words; the skill loads when the agent works on a three.js page. `/paprika3d:paprika-make <request>` asks a few questions in batches as needed for a short brief (what it is, what it must have, pictures to work from), writes it to `BRIEF.md`, and builds from it. `/paprika3d:paprika-loop <request> for <time>` builds from the same brief unattended, with a builder session and a read-only judge session each round, each billed as a Claude Code session. Other coding agents get the method from the plugin's `AGENTS.md` and the skill's `SKILL.md`. The slash-command syntax here is for Claude Code; the Codex plugin also ships the paprika skills and hooks, and the Antigravity plugin ships hooks.
 
 For an agent that reads documentation, the docs site serves `/llms.txt`, and each page as Markdown at the same address with `.md`.
 

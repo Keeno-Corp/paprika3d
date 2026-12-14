@@ -18,6 +18,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # all of main, to hold the commit to it in the next step
+          fetch-depth: 0
+      # before anything is installed or published: a manual run is main's own and a push is a v* tag's, by the shell's
+      # comparison (an expression's == ignores case, and Main is another branch), and the commit is one main holds. main
+      # by its whole name: `origin/main` is first a tag of that name, when someone pushed one
+      - name: Only a commit on main is published
+        run: |
+          case "$GITHUB_EVENT_NAME $GITHUB_REF" in
+            "workflow_dispatch refs/heads/main" | "push refs/tags/v"*) ;;
+            *) echo "::error::not published: a manual run is for main and a push for a v* tag, not $GITHUB_REF"; exit 1 ;;
+          esac
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
       - uses: actions/setup-node@v4
         with:
           node-version: 24

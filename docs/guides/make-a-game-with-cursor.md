@@ -223,7 +223,7 @@ interact {"steps":[{"mouse":"move","x":792,"y":423},{"wait":5}],"expect":{"caugh
 
 {"changed":{"jar":{"x":2.23,"z":0.89},"caught":1,"timeLeft":29.9,"flies":[{"x":-2.21,"z":1.33,"lit":true},{"x":3.8,"z":2.89,"lit":false},{"x":4.68,"z":-1.57,"lit":true},{"x":-2.22,"z":-3.08,"lit":true},{"x":-6,"z":1.16,"lit":true},{"x":-3.58,"z":2.32,"lit":true},{"x":4.56,"z":-4,"lit":true},{"x":-1.92,"z":1.76,"lit":true}]}}
 Expect: caught 1 ✓
-Saved check "catch-glowing-firefly" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "catch-glowing-firefly" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 
 interact {"steps":[{"state":{"timeLeft":0.1}},{"wait":10}],"expect":{"over":true,"caught":0},"save":"round-ends"}
 
@@ -246,7 +246,7 @@ test {}
 paprika3d is also a Claude Code plugin, and a few of its parts are Claude Code features that Cursor does not run:
 
 - **Cursor gets** every tool (`open`, `look`, `interact`, `observe`, `eval`, `feel`, `perf`, `test` and the rest) through the MCP server, and the skills through `npx skills add`.
-- **Cursor does not get** the hooks: in Claude Code, a hook reruns the saved checks after each edit and wakes the agent when one starts failing (the "after-edit hook" in the reply above), and another reminds it before it stops if the game was never opened. Nor does it get the slash commands, such as `/paprika3d:paprika-make`, which asks a few questions and builds a whole game from them.
+- **Cursor does not get** the hooks: in Claude Code, a hook reruns the saved checks after each edit and wakes the agent when one starts failing (the "after-edit hook" in the reply above), and can note after the first page edit that the game has not been opened. The stop hook checks pages the session did open for unchecked changes or new faults. Nor does it get the slash commands, such as `/paprika3d:paprika-make`, which asks a few questions and builds a whole game from them.
 
 So in Cursor, ask for the rerun yourself: end a request with "then run `test`", and the agent replays every saved check after the change. The other difference is effort, not ability: the agent calls the tools when the skill or your request tells it to. Setting up Claude Code instead is on [how to make a game with Claude Code](/guides/make-a-game-with-claude-code).
 

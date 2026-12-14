@@ -12,11 +12,12 @@
 // imports @paprika3d/three-runtime, else from a second copy of the same revision; a second copy can only build passive
 // objects (a material, a render target) that the game's renderer then uses.
 // views(): one named object alone from four angles in one picture, for checking a shape the game's camera shows from one side.
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { deflateSync, inflateSync } from "node:zlib";
 import type { Game, HarnessPage } from "./browser.ts";
 import { gpuLine, harnessLoads, uniq } from "./browser.ts";
+import { isEnterprise } from "./enterprise.ts";
 import { VIEWPORTS } from "./contract.ts";
 import { act, gameUp, play, GAME_LATE, type Step } from "./input.ts";
 import { fingerprint } from "./fingerprint.ts";
@@ -141,7 +142,8 @@ const HUE = `const HUES = ["red", "orange", "yellow", "green", "cyan", "blue", "
   const bucket = (r, g, b, hi, lo, l, sa) => { if (sa < 0.25 || l < 0.1) return 8; const k = hi - lo, h = hi === r ? ((g - b) / k + 6) % 6 : hi === g ? (b - r) / k + 2 : (r - g) / k + 4; const d = h * 60; return d < 15 || d >= 345 ? 0 : d < 45 ? 1 : d < 70 ? 2 : d < 165 ? 3 : d < 200 ? 4 : d < 260 ? 5 : d < 290 ? 6 : 7; };`;
 
 // Runs in the page with the fallback three URL. window.__harnessLook keeps the material between looks of one page load.
-const PASS = `(async (url, shot, cell) => { ${HUE}
+// In three pieces, so MEASURE builds the same WebGL id material (ID_MAT) without a look having run.
+const PASS_HEAD = `(async (url, shot, cell) => { ${HUE}
   ${VIEW} const L = window.__harnessLook ??= {};
   // a mesh or sprite seen through: transparent below half opacity, or additive (an engine glow adds light over what is behind it)
   L.see = o => { const m = [o.material].flat()[0]; return !!((o.isMesh || o.isSprite) && m && (m.transparent && m.opacity < 0.5 || m.blending === 2)); };
@@ -190,7 +192,9 @@ const PASS = `(async (url, shot, cell) => { ${HUE}
       return c;
     };
   }
-  if (!L.mat) {
+  `;
+// With `L` (window.__harnessLook) and `url` in scope, inside an async function.
+const ID_MAT = `if (!L.mat) {
     const T = window.__threeRuntime?.THREE ?? await import(url);
     L.from = window.__threeRuntime?.THREE ? "runtime" : url;
     L.T = T;
@@ -245,7 +249,8 @@ const PASS = `(async (url, shot, cell) => { ${HUE}
       L.mat.side = m0?.side ?? 0; L.mat.depthWrite = !see && m0?.depthWrite !== false; L.mat.colorWrite = !see;
     };
   }
-
+`;
+const PASS = `${PASS_HEAD}${ID_MAT}
   // Ids from 1 (0 is the cleared background); an InstancedMesh takes one per instance. A material that refuses the
   // override (allowOverride false) would draw itself into the image, so its object is hidden for the pass. So is a shadow
   // catcher (ShadowMaterial, stage()'s default ground): it draws only shadows, and as an object it read as a flat floor
@@ -284,6 +289,9 @@ const PASS = `(async (url, shot, cell) => { ${HUE}
     scene.background = null;
     // a WebGPU scene's backgroundNode (a TSL sky) draws a mesh with no depth test, and the cut pass below draws without the override material, so it painted over every id the first draw wrote
     if (prev.bgNode) scene.backgroundNode = null;
+    // a frame number no frame of the game's has, as MEASURE's pass takes: at the game's own, three's once-per-number
+    // upload left the game's next frame drawing a geometry changed since the look without its upload
+    if (r.isWebGLRenderer) r.info.render.frame += 0.5;
     r.setRenderTarget(rt);
     r.setClearColor(0x000000, 1);
     r.clear();
@@ -740,6 +748,24 @@ export async function threeUrl(game: Game, revision: string, webgpu = false) {
       if (await game.page.evaluate(`import(${JSON.stringify(own.href)}).then(() => true, () => false)`)) return own.href;
     }
   } catch {}
+  const threeDirEnv = process.env.PAPRIKA3D_THREE_DIR?.trim();
+  if (threeDirEnv) {
+    try {
+      const threeDir = resolve(threeDirEnv);
+      const pkgPath = join(threeDir, "package.json");
+      const pkgOk = !existsSync(pkgPath) || JSON.parse(readFileSync(pkgPath, "utf8")).version?.split(".")[1] === revision;
+      const relBuild = existsSync(join(threeDir, "build", build)) ? `build/${build}` : existsSync(join(threeDir, build)) ? build : "";
+      if (pkgOk && relBuild) {
+        const mirror = new URL(`__paprika3d_three__/${relBuild}`, game.files);
+        if (mirror.origin === new URL(game.page.url()).origin) return mirror.href;
+        harnessLoads.add(mirror.href);
+        if (await game.page.evaluate(`import(${JSON.stringify(mirror.href)}).then(() => true, () => false)`)) return mirror.href;
+      }
+    } catch {}
+  }
+  if (isEnterprise()) {
+    throw new Error(`look: enterprise mode blocks cdn.jsdelivr.net fallback for three@0.${revision}/${build}; install three@0.${revision} in node_modules/three or set PAPRIKA3D_THREE_DIR to a local mirror.`);
+  }
   return `https://cdn.jsdelivr.net/npm/three@0.${revision}/build/${build}`;
 }
 
@@ -1053,6 +1079,189 @@ const CANVAS = `(() => { const h = window.__harness, c = h.canvas(), r = h.main(
   const b = c.getBoundingClientRect();
   return { buffer: [c.width, c.height], css: [Math.round(b.width), Math.round(b.height)], dpr: devicePixelRatio, ratio: r?.getPixelRatio?.() ?? null, pixelated: /pixelated|crisp-edges/.test(getComputedStyle(c).imageRendering),
     frame: ${FRAME}, reduce: matchMedia("(prefers-reduced-motion: reduce)").matches }; })()`;
+
+// measureVisual in the page, with the names and the fallback three URL ("" on the first try: `need` asks for one only
+// when a count would be taken and the page has no id material and no runtime layer). A number is given only where the
+// id image is the picture: the frame the game ran last (devtools.js's `frame`, or `skipped` when a step ran it without
+// drawing) is one draw of the main scene with its own camera to the whole of a cleared screen, at the clock's time now,
+// everything that draw shows is a plain mesh in a built-in opaque material with no code of the game's in its draw, and
+// the scene, camera and buffer are now what that draw kept of them (devtools.js's evidence(), which is kept only inside
+// withVisualEvidence; the shortcut on what it supports is there). Then the scene is drawn once into a target of the
+// buffer's size in the id material, as PASS does, and each name's pixels are counted; nothing is drawn to the screen.
+// What the game changes where none of this reads (a buffer written without a new version, raw GL calls) is not seen.
+const MEASURE = `(async (names, url) => {
+  const h = window.__harness, un = (code) => ({ unavailable: code }), m = h.main();
+  if (!m || !h.shown) return un("not-drawn");
+  const [scene, { renderer: r, camera }] = m, canvas = r.domElement, now = performance.now(), gl = r.isWebGLRenderer && r.getContext();
+  // with no depth buffer the screen shows the mesh drawn last and the id target, which has one, the nearer
+  if (!gl || r.xr?.isPresenting || gl.isContextLost() || !gl.getContextAttributes()?.depth) return un("renderer");
+  const calls = h.skipped.length ? h.skipped : h.frame, draws = calls.filter(e => !e.clear), e = draws[0];
+  if (!e || !__clock.paused() || calls.some(c => c.t !== now)) return un("stale"); // the game's last frame did not draw: the picture is an older one
+  // one draw, last in its frame; a camera put in for one look (lookCam) is not the game's
+  if (draws.length > 1 || calls.at(-1) !== e || e.r !== r || e.target || e.scene !== scene || e.camera !== camera || h.lookCam) return un("frame");
+  if (!e.ok && !e.skipped) return un("error"); // that draw threw
+  const ev = e.ev, cur = ev && h.evidence(r, scene, camera);
+  if (!cur) return un("stale"); // drawn with no visual check armed: nothing says what the picture holds
+  // onto a screen cleared whole, colour and depth: by the draw itself, or by a clear before it that no scissor or mask cut short
+  if (!(e.auto[0] && e.auto[1] && e.auto[2] || calls.some(c => c.clear && c.full === true && c.r === r && !c.target && c.clear[0] && c.clear[1]))) return un("frame");
+  // to the whole buffer, which is the canvas's and the size the id target takes, then and now
+  const v = ev.view, w = canvas.width, ht = canvas.height, rect = canvas.getBoundingClientRect();
+  if (v.test || v.viewport[0] || v.viewport[1] || v.viewport[2] !== v.size[0] || v.viewport[3] !== v.size[1] || Math.floor(v.size[0] * v.ratio) !== w || Math.floor(v.size[1] * v.ratio) !== ht
+    || [v.buffer, v.gl, [gl.drawingBufferWidth, gl.drawingBufferHeight]].some(s => s[0] !== w || s[1] !== ht) || !(w && ht && rect.width && rect.height)
+    || camera.isArrayCamera || !(camera.isPerspectiveCamera || camera.isOrthographicCamera)) return un("view");
+  // every object of each name, hidden ones and other subtrees included: getObjectByName stops at the first
+  const hits = names.map(() => []);
+  scene.traverse(o => names.forEach((n, i) => { if (o.name === n) hits[i].push(o); }));
+  if (hits.some(x => !x.length)) return un("absent");
+  if (hits.some(x => x.length > 1)) return un("ambiguous");
+  if (ev.bad || cur.bad || hits.some(([o]) => !h.plain(o))) return un("unsupported");
+  // the scene as that draw left it: an object moved, shown, hidden, renamed or reshaped since is not the one in the picture
+  const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+  if (!same(ev.refs, cur.refs) || !same(ev.nums, cur.nums)) return un("stale");
+  const ids = new Map(cur.drawn.map((o, i) => [o, i + 1]));
+  const L = window.__harnessLook ??= {};
+  if (!L.mat && !window.__threeRuntime?.THREE && !url) return { need: String(h.revision) };
+  L.see ??= () => false; // PASS sets its own at every look; every object drawn here is opaque
+  ${ID_MAT}
+  if (!L.mat.isShaderMaterial) return un("renderer");
+  const n = ids.size, buf = new Uint8Array(w * ht * 4), rt = new L.T.WebGLRenderTarget(w, ht), own = { copy: (x) => x.clone() }; // a vector of the game's own three
+  // the viewport, scissor and scissor test GL holds: a bound target's own, or the renderer's when the game set them after binding it
+  const held = () => [String(gl.getParameter(gl.VIEWPORT)), String(gl.getParameter(gl.SCISSOR_BOX)), gl.isEnabled(gl.SCISSOR_TEST)];
+  const prev = { override: scene.overrideMaterial, bg: scene.background, target: r.getRenderTarget(), face: r.getActiveCubeFace?.() ?? 0, mip: r.getActiveMipmapLevel?.() ?? 0,
+    clear: r.getClearColor(new L.T.Color()), alpha: r.getClearAlpha(), info: { ...r.info.render }, shadows: r.shadowMap.enabled, ids: L.ids, hadIds: "ids" in L, held: held(),
+    auto: [r.autoClear, r.autoClearColor, r.autoClearDepth, r.autoClearStencil], viewport: r.getViewport(own), scissor: r.getScissor(own), test: r.getScissorTest() };
+  let failed = false;
+  h.depth++; // the pass's clear and render are not the game's frame
+  try {
+    L.ids = ids;
+    scene.overrideMaterial = L.mat;
+    scene.background = null;
+    // no shadow map is drawn: the id image needs none, and drawing one uses up a shadowMap.needsUpdate the game set for its next frame
+    r.shadowMap.enabled = false;
+    // a frame number no frame of the game's has: three r186 uploads a geometry once per number, read before render counts the
+    // frame, so a pass at the game's next number left that frame drawing a geometry changed since without its upload
+    r.info.render.frame += 0.5;
+    r.setRenderTarget(rt);
+    r.setClearColor(0x000000, 1);
+    r.clear();
+    (window.__threeRuntime?.originals ?? (f => f()))(() => h.raw.get(r).call(r, scene, camera));
+    r.readRenderTargetPixels(rt, 0, 0, w, ht, buf);
+    // an id material that did not link draws nothing, which would read as every object hidden; unused, nothing was in view
+    const program = r.properties.get(L.mat).currentProgram;
+    if (gl.isContextLost() || (program && !gl.getProgramParameter(program.program, gl.LINK_STATUS))) failed = true;
+  } catch { failed = true; } finally {
+    h.depth--;
+    if (prev.hadIds) L.ids = prev.ids; else delete L.ids; // the count's ids hold every object it drew: none is kept
+    scene.overrideMaterial = prev.override;
+    scene.background = prev.bg;
+    r.shadowMap.enabled = prev.shadows;
+    Object.assign(r.info.render, prev.info); // the frame number too: the pass is not one of the game's frames
+    r.setRenderTarget(prev.target, prev.face, prev.mip); // a cube target's face and mip level too: the game's next draw goes there
+    r.setClearColor(prev.clear, prev.alpha);
+    [r.autoClear, r.autoClearColor, r.autoClearDepth, r.autoClearStencil] = prev.auto;
+    // a target bound again takes its own viewport and scissor, and the renderer's getters do not say so: where GL holds
+    // other than it held, the game had set the renderer's after binding, and they are set again (each write is GL state)
+    const back = held();
+    if (back[0] !== prev.held[0] || !r.getViewport(own).equals(prev.viewport)) r.setViewport(prev.viewport);
+    if (back[1] !== prev.held[1] || !r.getScissor(own).equals(prev.scissor)) r.setScissor(prev.scissor);
+    if (back[2] !== prev.held[2] || r.getScissorTest() !== prev.test) r.setScissorTest(prev.test);
+    rt.dispose();
+  }
+  if (failed) return un("error");
+  // each id's pixels and box (GL rows run bottom-up); an id no object owns is a draw the id material did not make, and a
+  // pixel that is not opaque is one the read did not fill (the clear and every id write alpha 1): no count, not a 0
+  const cnt = new Int32Array(n + 1), bx = new Int32Array(4 * n + 4);
+  for (let row = 0, s = 0; row < ht; row++) {
+    const y = ht - 1 - row;
+    for (let x = 0; x < w; x++, s += 4) {
+      const id = buf[s] | (buf[s + 1] << 8) | (buf[s + 2] << 16), b = 4 * id;
+      if (buf[s + 3] !== 255) return un("error");
+      if (!id) continue;
+      if (id > n) return un("error");
+      if (!cnt[id]++) { bx[b] = bx[b + 2] = x; bx[b + 1] = bx[b + 3] = y; }
+      else { if (x < bx[b]) bx[b] = x; if (x > bx[b + 2]) bx[b + 2] = x; if (y < bx[b + 1]) bx[b + 1] = y; if (y > bx[b + 3]) bx[b + 3] = y; }
+    }
+  }
+  // a page element over a counted object's box hides some of it, however small it is and whether or not it takes clicks.
+  // The buffer fills the canvas's content box, inside its border and padding, and only under object-fit: fill: any other
+  // fit scales or crops it (cover shows none of a wide buffer's sides), so what shows is then not the buffer's pixels
+  const cs = getComputedStyle(canvas), css = (...keys) => keys.reduce((sum, k) => sum + (parseFloat(cs[k]) || 0), 0);
+  const left = rect.left + css("borderLeftWidth", "paddingLeft"), top = rect.top + css("borderTopWidth", "paddingTop"),
+    sx = (rect.width - css("borderLeftWidth", "paddingLeft", "paddingRight", "borderRightWidth")) / w, sy = (rect.height - css("borderTopWidth", "paddingTop", "paddingBottom", "borderBottomWidth")) / ht;
+  for (const [o] of hits) {
+    const b = 4 * (ids.get(o) ?? 0);
+    if (cnt[b / 4] && (cs.objectFit !== "fill" || !(sx > 0 && sy > 0) || h.over([left + bx[b] * sx, top + bx[b + 1] * sy, left + (bx[b + 2] + 1) * sx, top + (bx[b + 3] + 1) * sy]))) return un("overlay");
+  }
+  return { pixels: hits.map(([o]) => cnt[ids.get(o) ?? 0]), area: w * ht,
+    view: { buffer: [w, ht], css: [rect.width, rect.height], dpr: devicePixelRatio, frame: ${FRAME}, at: now, camera: camera.isPerspectiveCamera ? "perspective" : "orthographic", skipped: !!e.skipped } };
+})`;
+const MEASURE_FN = new Function(`return ${MEASURE}`)();
+
+const UNAVAILABLE = ["names", "not-drawn", "renderer", "stale", "frame", "view", "absent", "ambiguous", "unsupported", "overlay", "error"] as const;
+/** Why measureVisual has no number: one of these words and nothing else of the page (no name, no message).
+    `names`: not 1 to 32 non-empty names; `not-drawn`: no scene drawn to the screen yet; `renderer`: not a WebGLRenderer on a
+    live context with a depth buffer; `stale`: the game's last frame drew nothing, the clock runs, the frame was not drawn
+    inside withVisualEvidence, or the scene, camera or an object the camera draws changed since it was; `frame`: that frame
+    is not one draw of the main scene onto a screen cleared whole (passes, a composer, a HUD scene, another camera, a clear
+    under a scissor); `view`: a part viewport, a scissor, a camera that is neither perspective nor orthographic, a canvas
+    with no size, resized since or not the renderer's size; `absent`, `ambiguous`: no object, or more than one, of a name
+    anywhere in the scene; `unsupported`: the camera draws something the id image cannot stand for (devtools.js's
+    shortcut), the scene, an object or a material has a render hook of the game's, or a buffer of a drawn geometry an
+    upload hook (onUpload), at the draw or since, the renderer has effects set (setEffects), or a name is not a plain
+    opaque mesh; `overlay`: a page element may show over a counted object, or CSS turns, zooms (the canvas or an ancestor),
+    cuts, dims, blends or fits the canvas other than by filling its box (object-fit); `error`: the
+    game's draw or the count's threw, the count's pixels did not come back, or the page's answer is not a count. */
+export type VisualUnavailable = typeof UNAVAILABLE[number];
+/** What a count was taken on, for comparing it with another: the drawing buffer and its CSS size, the page's DPR, the
+    page's frame (FRAME) and virtual time (ms), the camera's kind, and whether the frame was one a step ran without drawing. */
+export interface VisualView { buffer: [number, number]; css: [number, number]; dpr: number; frame: number; at: number; camera: "perspective" | "orthographic"; skipped: boolean }
+/** measureVisual's answer: `pixels[i]` is the whole number of buffer pixels `names[i]` shows in, of `area`. 0 is a known
+    object that shows nowhere (hidden, covered by another object, out of view), which `unavailable` never means. */
+export type Visual = { unavailable: VisualUnavailable } | { pixels: number[]; area: number; view: VisualView };
+
+/** The page's answer as a Visual, or `error`: the page is the game's, so nothing of it is passed on unchecked. */
+function visualOf(v: any, count: number): Visual {
+  const error: Visual = { unavailable: "error" }, int = (x: unknown, max: number) => Number.isInteger(x) && (x as number) >= 0 && (x as number) <= max;
+  if (v?.unavailable !== undefined) return UNAVAILABLE.includes(v.unavailable) ? { unavailable: v.unavailable } : error;
+  const w = v?.view, [bw, bh] = Array.isArray(w?.buffer) ? w.buffer : [];
+  if (!Array.isArray(v?.pixels) || v.pixels.length !== count || !int(bw, 65536) || !int(bh, 65536) || !bw || !bh || v.area !== bw * bh || !v.pixels.every((p: unknown) => int(p, v.area))
+    || ![w.css?.[0], w.css?.[1], w.dpr, w.at].every(Number.isFinite) || !int(w.frame, Number.MAX_SAFE_INTEGER) || !["perspective", "orthographic"].includes(w.camera)) return error;
+  return { pixels: [...v.pixels], area: v.area, view: { buffer: [bw, bh], css: [w.css[0], w.css[1]], dpr: w.dpr, frame: w.frame, at: w.at, camera: w.camera, skipped: w.skipped === true } };
+}
+
+/** Runs `run` with the page keeping, for each WebGL draw to the screen, what measureVisual needs to stand behind a count
+    (devtools.js's evidence()): armed on the page as it is and on every document it loads meanwhile (a reload in `run`),
+    and taken off both after, also when `run` throws, with what was kept. It steps and draws nothing itself: `run` plays
+    the frames and calls measureVisual. A call inside another's `run` is part of that one. Internal, as measureVisual is. */
+export function withVisualEvidence<T>(game: Game, run: () => Promise<T>): Promise<T> {
+  return game.queue(async () => {
+    if (arming.has(game)) return run();
+    const ARM = "window.__harnessEvidence = true", { identifier } = await game.page.evaluateOnNewDocument(ARM);
+    arming.add(game);
+    try { await game.page.evaluate(ARM); return await run(); } finally {
+      arming.delete(game);
+      await game.page.removeScriptToEvaluateOnNewDocument(identifier).catch(() => {});
+      await game.page.evaluate("(() => { delete window.__harnessEvidence; const h = window.__harness; if (h) { for (const e of h.frame) delete e.ev; h.skipped = []; } })()").catch(() => {});
+    }
+  });
+}
+const arming = new WeakSet<Game>();
+/** Whether `game` is inside withVisualEvidence: a play then draws the frame an `until` step ends on (input.ts run()). */
+export const visualArmed = (game: Game): boolean => arming.has(game);
+
+/** How many drawing-buffer pixels each named object shows in on the frame the game ran last, as whole numbers, or why
+    that cannot be told: `stale` for any frame not drawn inside withVisualEvidence. One id pass for all the names; no look,
+    no picture saved, no frame stepped, nothing remembered between calls, and the renderer and the seeded Math.random are
+    left as they were. Internal: no tool prints it yet. */
+export function measureVisual(game: Game, names: string | readonly string[]): Promise<Visual> {
+  const list = [names].flat() as string[];
+  if (!list.length || list.length > 32 || list.some(n => typeof n !== "string" || !n || n.length > 256)) return Promise.resolve({ unavailable: "names" });
+  return game.queue(() => keepSeed(game, async () => {
+    let v = await game.page.evaluate(MEASURE_FN, list, "") as any;
+    if (typeof v?.need === "string") v = await game.page.evaluate(MEASURE_FN, list, await threeUrl(game, v.need, false));
+    return visualOf(v, list.length);
+  })).catch((): Visual => ({ unavailable: "error" }));
+}
 
 /** One screenshot, capped at `ms` and retaken once: Page.captureScreenshot hung 180 s eight times in the 2026-11-29..30
     sessions, silent until the call's limit, and a second take is what an agent did next. */

@@ -27,22 +27,26 @@ A person playtesting a game reports two kinds of thing: "I could not get past le
 
 What the agent gets in place of eyes and hands:
 
-- A page of its own. `open` with a `game` name opens a second copy beside the one the builder agent uses, up to 4 at once, so a tester never moves the builder's page.
+- A page of its own. `open` with a `game` name opens a second copy beside the builder's page, so a tester never moves it. The default limit is 4–12 pages by system memory; `PAPRIKA3D_MAX_GAMES` overrides it.
 - A paused clock. Each frame is 1/60 s of game time and `Math.random` is seeded, so the same keys reach the same place on the same frame on every run.
 - Stops on state, not on time. An `until` step plays frame by frame until the state holds (the level changed, the player won), up to `max` frames, and says the frame.
 - A trace. `trace` reads up to 6 values every frame and gives each one's first and last value, its peak or low, and its first change, with frames. A marble that stops moving shows up as a last value reached long before the run ended.
 
 ## Install
 
-paprika3d needs Google Chrome and Node 20.11 or later; the Claude Code plugin needs Claude Code 2.1.118 or later.
+paprika3d needs Google Chrome and Node 20.11 or later, and the Claude Code plugin needs Claude Code 2.1.118 or later. In Claude Code, the plugin:
 
 ```bash
-claude plugin marketplace add Keeno-Corp/paprika3d
-claude plugin install paprika3d@paprika3d
-npm install three
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
 ```
 
-For Cursor, Codex, the Gemini CLI and other MCP clients, the install page gives the entry for `npx -y paprika3d serve` and the Codex and Gemini CLI commands that add it. The tools are the same in every client; a tester subagent is whatever the client calls a subagent (in Claude Code, a subagent the main agent starts with its own brief).
+In Cursor, Codex, Gemini CLI, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=aiplay)):
+
+```bash
+npx -y paprika3d serve
+```
+
+The game below also needs three.js in its folder: `npm install three`. The tools are the same in every client; a tester subagent is whatever the client calls a subagent (in Claude Code, a subagent the main agent starts with its own brief).
 
 ## The game: a marble maze in three levels
 
@@ -315,7 +319,7 @@ interact {"game": "tester", "steps": [{"key": "ArrowUp", "down": true}, {"key": 
 {"changed":{"level":2}}
 until: level == 2 held at frame 227
 Expect: level 2 ✓ · falls 0 ✓
-Saved check "level-1" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "level-1" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 ```
 
 After `level-2` (the right-edge route, from `{"state": {"level": 2}}`) and `level-3` (from `{"state": {"level": 3}}`, expecting `"status": "won"`) are saved the same way, `test` reruns all three:

@@ -39,7 +39,7 @@ paprika3d reads the scene graph at the frame it pictures, so the answers come ba
 | Screenshot the page | `look` | the picture in the reply, the named objects on screen with their pixel boxes, and the ones never visible |
 | Click or press keys | `interact` | steps sent on exact frames, the state that changed, and the object under each click |
 | Assert on the result | `observe` or `eval` | `window.__game.observe()` as JSON (or the named objects' positions), console errors, renderer counts |
-| Wait for an animation | `clock` | step a number of frames, pause or resume |
+| Wait for an animation | `interact` with `{ wait: N }` | step a number of frames; a `clock` step can also pause or resume |
 | Check frame time | `perf` | median and p95 frame time, draw calls and triangles against a budget |
 
 ## A page to check
@@ -187,7 +187,7 @@ Never visible: bonus (0.8 units, behind the camera)
 - **While the agent builds.** paprika3d is made for the loop in which an agent writes a page, looks at it, plays it and fixes it, in the same session and with no test file to maintain. Its tools run in any MCP client: Claude Code, Cursor, Codex, Gemini CLI, VS Code or Windsurf.
 - **For a test suite.** A Playwright suite still fits CI runs, real devices and multiplayer. The `window.__game` object the page exposes here serves both: a suite can call `observe()` through the page as well.
 - **The page needs no changes to be checked.** `open`, `look`, `interact` and `observe` work on any three.js, React Three Fiber or WebGL page; naming the meshes makes the replies readable, and `window.__game` adds the state as JSON.
-- **Engines.** Chrome by default; `open` also takes Safari's engine or Firefox through its `browser` option.
+- **Engines.** Chrome by default; set `open`'s `browser` to `"firefox"` for Firefox.
 
 ## Install
 

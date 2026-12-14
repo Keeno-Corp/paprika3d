@@ -1,8 +1,8 @@
 ---
-title: three.js emissive material not glowing? Check the emissive colour under the map, the tone mapping, and what it lights
+title: three.js emissive material not glowing? 4 causes and their fixes
 phrase: three.js emissive material not glowing
 description: Why a three.js material with emissive set does not glow (an emissiveMap multiplied by a black emissive colour, tone mapping that pales a saturated emission, an emissive surface that lights nothing around it, a glTF emission strength the exporter dropped), and how a coding agent finds each one with the paprika3d plugin, listing every emissive material with eval, reading the drawn colours with look sample, and trying each fix on the open page before editing the source.
-meta: three.js emissive material set but nothing glows? Check the emissive colour under the map, tone mapping and lights, with real pixel samples.
+meta: three.js emissive material not glowing? Four causes: a black emissive colour under the map, tone mapping, no light cast, a lost glTF strength.
 intent: emissive-material-not-glowing
 queries:
   - "How can I make something glow?"
@@ -15,7 +15,7 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# three.js emissive material not glowing? Check the emissive colour under the map, the tone mapping, and what it lights
+# three.js emissive material not glowing? 4 causes and their fixes
 
 ## What emissive does, and what people expect it to do
 

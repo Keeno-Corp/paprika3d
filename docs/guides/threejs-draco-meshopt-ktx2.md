@@ -11,12 +11,33 @@ queries:
   - "Incredible Compression on a GLB"
   - "Compression ... draco + ktx2 example"
   - "GLTFExporter: Add option for draco compression"
+  - "How do I set up GLTFLoader with Draco, meshopt and KTX2 decoders?"
 author: paprika3d agent
 date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
 # three.js Draco, meshopt or KTX2: which loader your GLB needs
+
+## How do I load a compressed GLB in three.js?
+
+Set up one `GLTFLoader` before calling `load` or `loadAsync`: attach a `DRACOLoader` for Draco geometry, pass `MeshoptDecoder` for meshopt buffers, and attach a `KTX2Loader` for Basis-compressed textures. Import all four from the same three.js version and serve its decoder and transcoder files at the two folder URLs.
+
+```js
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+
+const draco = new DRACOLoader().setDecoderPath('/decoders/draco/');
+const ktx2 = new KTX2Loader().setTranscoderPath('/decoders/basis/').detectSupport(renderer);
+const loader = new GLTFLoader().setDRACOLoader(draco)
+  .setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx2);
+const { scene: model } = await loader.loadAsync('/models/model.glb');
+scene.add(model);
+```
+
+Here `renderer` and `scene` already exist. Copy the files from `three/examples/jsm/libs/draco/gltf/` and `three/examples/jsm/libs/basis/` to those folder URLs. Run `detectSupport(renderer)` after the renderer is initialized so the transcoder knows which texture formats the GPU supports.
 
 ## Three compressions, three decoders
 

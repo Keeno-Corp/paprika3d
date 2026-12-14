@@ -315,7 +315,7 @@ interact {"steps":[{"state":{"slots":[{"item":"wood","count":4},{"item":"stone",
 
 {"changed":{"fire":true,"result":"survived","time":90.02}}
 Expect: fire true ✓ · result "survived" ✓
-Saved check "campfire-before-night" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "campfire-before-night" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 ```
 
 And the other ending, no fire at nightfall:

@@ -30,13 +30,19 @@ The model that wrote the code never saw the page. paprika3d is a Claude Code plu
 
 paprika3d needs Google Chrome and Node 20.11 or later, and the Claude Code plugin needs Claude Code 2.1.118 or later.
 
+In Claude Code, the plugin:
+
 ```bash
-claude plugin marketplace add Keeno-Corp/paprika3d
-claude plugin install paprika3d@paprika3d
-npm install three
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
 ```
 
-In VS Code with Copilot's agent mode, Cursor or another MCP client, register the npm package as a stdio server instead (`npx -y paprika3d serve`); the tools are the same, and the skill and hooks are Claude Code's.
+In VS Code with Copilot's agent mode, Cursor, Codex or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=chatgpt)); the native Codex plugin includes skills and hooks too. For an MCP-only install:
+
+```bash
+npx -y paprika3d serve
+```
+
+The page below imports three from npm (`npm install three`).
 
 ## The code as it came back
 
@@ -262,7 +268,7 @@ interact {"steps": [{"wheel": 400, "x": 640, "y": 400}, {"wait": 10}], "expect":
 {"changed":{"cameraDistance":6.14,"planetTurn":0.06}}
 wheel at (640, 400): over planet (Mesh, 4 units)
 Expect: cameraDistance 6.14 ✓
-Saved check "zoom-out" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "zoom-out" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 
 interact {"steps": [{"wait": 60}], "expect": {"planetTurn": [0.2, 1]}, "save": "planet-turns"}
 
@@ -299,7 +305,7 @@ The new lines put the camera back at radius 5 every frame, so the wheel no longe
 ## What paprika3d does not do
 
 - **It does not make the model write current three.js.** It runs the code and reports what happened; the fix is still written by the agent or by you.
-- **The stale-API lines are a fixed list.** They name `THREE.Geometry`, `examples/js`, `outputEncoding` and `sRGBEncoding`, `physicallyCorrectLights`, `useLegacyLights`, React Three Fiber 8's per-element prop types (removed in 9), an `EffectComposer` with no `OutputPass`, and a project whose three.js is older than the current release. Other changes between releases, like the light units in step 3, have no line of their own; the picture and `eval` are how they show.
+- **The stale-API checks are not exhaustive.** They flag known pitfalls such as `THREE.Geometry`, `outputEncoding`, `RGBELoader` (renamed to `HDRLoader` in r180), and React Three Fiber 8's per-element prop types (removed in 9). Other changes between releases, like the light units in step 3, have no line of their own; the picture and `eval` are how they show.
 - **It works where the files are.** paprika3d is a local MCP server for an agent working in a project folder. A chat in a browser tab does not run it, so code from a chat goes into a file in a project, where an agent with the tools can open it.
 - **It does not judge the code.** Whether the answer is well structured, secure or licensed correctly is for reading, not for running.
 

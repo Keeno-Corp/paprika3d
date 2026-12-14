@@ -4,11 +4,11 @@
 // set the internal resolution. See --help.
 
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { parseArgs, runMain, UsageError } from './lib/cli.mjs';
 import { KINDS, ALIASES, ROUTES, kindFor } from './lib/routes.mjs';
+import { PLAN_VERSION } from '../assets/engine/world/blockout.js';
 
 const SCRIPTS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const SKILL_DIR = path.dirname(SCRIPTS_DIR);
@@ -19,54 +19,33 @@ export const PRESETS = {
   '9:16': [360, 640], '21:9': [840, 360],
 };
 
-/**
- * A port for this project, stable per folder (8100–8899), so two projects never fight over one server port.
- * @param {string} dir
- */
-export function projectPort(dir) {
-  let h = 2166136261;
-  for (const ch of path.resolve(dir)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
-  return 8100 + (h % 800);
-}
-
-/**
- * Is a TCP port free on this machine right now (nothing listening on it, IPv4 or IPv6)?
- * @param {number} port @returns {Promise<boolean>}
- */
-export function portFree(port) {
-  const tryHost = (/** @type {string | undefined} */ host) => new Promise((resolve) => {
-    const srv = net.createServer();
-    srv.once('error', (/** @type {any} */ e) => resolve(e && e.code === 'EADDRNOTAVAIL' ? true : false));
-    srv.listen({ port, host, exclusive: true }, () => srv.close(() => resolve(true)));
-  });
-  return tryHost(undefined).then((a) => (a ? tryHost('127.0.0.1') : false));
-}
-
-/**
- * The project's port: its stable hash port when that is free, else the next free one (wrapping inside 8100–8899).
- * @param {string} dir @param {(port: number) => Promise<boolean>} [isFree]
- * @returns {Promise<{ port: number, stable: number, moved: boolean }>}
- */
-export async function freeProjectPort(dir, isFree = portFree) {
-  const stable = projectPort(dir);
-  for (let i = 0; i < 800; i++) {
-    const p = 8100 + ((stable - 8100 + i) % 800);
-    if (await isFree(p)) return { port: p, stable, moved: p !== stable };
-  }
-  throw new Error('no free port in 8100-8899');
-}
-
 /** Files of the starter that are the USER's once written: --force never overwrites them. */
 export const KEEP_IF_PRESENT = new Set(['DECISIONS.md']);
 
 /** Marker that tells new-project which starter lines carry the internal size. */
 export const SIZE_MARKER = 'px:size';
 
-/** Where rounds run and where the clock is looked for: the same words round.mjs --start prints. */
-export const FOLDER_LINE = 'run round.mjs from the project folder (the one with index.html); it finds this clock there or up to two folders above';
-
 /** The kinds whose first page reads plan.json (the others bring their own frame). */
 const PLAN_KINDS = ['still', 'loop', 'film', 'game', 'ui'];
+
+/** @param {[number, number]} size @param {string} kind */
+function starterPlan(size, kind) {
+  const game = kind === 'game';
+  const shapes = [
+    ...(game ? [{ id: 'ground', plane: 'play', shape: { box: [0, 0.89, 1, 0.11] }, material: { ramp: 'grey', body: 2, cast: 'slab' } }] : []),
+    { id: 'mass', plane: 'play', shape: { box: game ? [0.3, 0.55, 0.1, 0.34] : [0, 0.7, 1, 0.3] }, material: { ramp: 'grey', body: game ? 3 : 2 } },
+  ];
+  return {
+    version: PLAN_VERSION,
+    size,
+    ...(game ? { scene: [2 * size[0], size[1]], start: [0.12, 1] } : {}),
+    planes: [{ name: 'play', depth: 0 }, { name: 'sky', depth: 1 }],
+    palette: { ramps: { grey: [0x474747, 0x656565, 0x808080, 0x9a9a9a, 0xb8b8b8] } },
+    shapes,
+    regions: shapes.map(({ id, shape }) => ({ name: id, shape: id, box: shape.box })),
+    light: { key: { azimuth: 120, elevation: 45, color: 0xffffff, intensity: 1 }, fill: { near: 0.4, far: 0.5 } },
+  };
+}
 
 /**
  * The decisions template for one kind: the Deliverable line leads with the kind word (the scripts read it), the
@@ -113,8 +92,7 @@ Copies <skill>/assets/engine -> <dir>/engine and <skill>/assets/starter/* -> <di
 DECISIONS.md, the one-page decisions template; an existing DECISIONS.md is never overwritten, an existing plan.json
 neither). The size is written into every starter line that carries the marker "${SIZE_MARKER}" (width: N /
 height: N / NxN on that line); a page that reads plan.json takes its frame from the plan. A missing
-starter is skipped with a warning (the engine is still copied). Prints the next steps with a port that is FREE now:
-the folder's stable port (a hash of its path, 8100-8899), or the next free one when something already listens there.
+starter is skipped with a warning (the engine is still copied). Prints the arguments for paprika3d's open tool.
 Exit codes: 0 ok · 1 copy failed / nothing to copy · 2 bad arguments.
 `;
 
@@ -236,71 +214,15 @@ async function main() {
   const size = parseProjectSize(opt.size);
   const kind = opt.kind === undefined ? undefined : kindFor(opt.kind);
   if (opt.kind !== undefined && !kind) throw new UsageError(`--kind expects one of ${KINDS.join(', ')} (or ${Object.keys(ALIASES).join(', ')}); got "${opt.kind}"`);
-  /** @type {any} */ let plan;
-  if (kind && PLAN_KINDS.includes(kind)) { const P = await import('./lib/plan.mjs'); plan = P.planFromBrief(P.planTemplate(size, kind), { size }); }
+  const plan = kind && PLAN_KINDS.includes(kind) ? starterPlan(size, kind) : undefined;
   const r = newProject({ dir: pos[0], size, force: !!opt.force, engine: opt.engine !== false, assets: opt.assets, kind: kind ?? undefined, plan });
   const rel0 = path.relative(process.cwd(), r.dir) || '.', rel = rel0.startsWith('..') ? r.dir : rel0;
-  // absolute script paths: the commands work from the project folder however far it is from the skill
-  const q = (/** @type {string} */ p) => (/[^\w@%+=:,./-]/.test(p) ? `'${p.replace(/'/g, `'\\''`)}'` : p);
-  const sc = (/** @type {string} */ n) => q(path.join(SCRIPTS_DIR, n));
-  if (size[0] % 2 || size[1] % 2) console.log('new-project: note: odd sizes need padding for H.264 video (record.mjs pads automatically)');
   console.log(`new-project: OK ${rel} — engine ${r.engineFiles} file(s), starter ${r.starterFiles} file(s), internal ${size[0]}x${size[1]}${r.sizeLines ? ` (${r.sizeLines} size line(s) set)` : ''}`);
   if (kind) {
     console.log(`new-project: kind ${kind} — read: ref.mjs --route ${kind}; the page is main.js`);
-    if (r.plan) console.log(`new-project: plan.json is the template plan (${kind === 'game' ? 'a level two frames wide: a ground to walk on and one grey mass' : 'one grey mass'}): main.js runs on it now; replace it with yours (refkit.mjs plan)`);
+    if (r.plan) console.log(`new-project: plan.json is the template plan (${kind === 'game' ? 'a level two frames wide: ground to walk on and one grey mass' : 'one grey mass'}): edit it for your scene using references/translate.md`);
   }
-  const { port, stable, moved } = await freeProjectPort(r.dir);
-  const why = moved ? `its stable port ${stable} is in use, so the next free one` : 'free now';
-  const head = `
-next steps (this project's port is ${port}, ${why}: every script reads PX_PORT, so set it once per shell)`;
-  const shell = `  cd ${q(r.dir)}
-  export PX_PORT=${port}
-  node ${sc('round.mjs')} --clock                     # the budget clock; none yet: --start --budget <min>${kind ? ` --kind ${kind}` : ''}
-     ${FOLDER_LINE}
-  node ${sc('serve.mjs')} --port ${port} --detach     # serve the folder in the background (safe to run twice)
-  open http://localhost:${port}/                      # or let the scripts drive it headless:`;
-  const sz = r.size.join('x');
-  if (!kind) console.log(`${head}
-  1. DECISIONS.md before any code (a one-page template; your own brief file stays untouched)
-  2. the plan: the input as planes, shapes, forms, materials, light and motion, then its first lit frame (translate.md)
-  the starter's fore layer is a bank of unlit ink in three tones along the foot of the frame; framing that shows lit
-     form: z .2–.26 (with env.frame set, every px nearer than its z, .18, is one flat ink; surfaces.md, materials)
-  occ: only the ground and real solids block light (255); back walls, fronts seen face-on, furniture, figures take occ 0;
-     a mass that keeps its own light and casts: OCC_CAST (main.js OCCLUSION comment; --view occluder: white = blocks light)
-  a game: ladders, one-ways, rides, swimming and a route autopilot are in the controller (framework.md: level, ride and autopilot)
-${shell}
-  node ${sc('refkit.mjs')} plan --template --size ${sz} > brief.json   # words only: fill it in; a picture: plan <img> --out plan.json --sheet shots/plan.png
-  node ${sc('refkit.mjs')} plan --brief brief.json --out plan.json --sheet shots/plan.png   # then plan-check plan.json
-  node ${sc('shot.mjs')} index.html --out shots/first.png --view final,albedo,normal,light --scale 2
-  node ${sc('round.mjs')}                               # a look round: the frame beside its target (--anchor <your picture>: optional), clock, NEXT
-  node ${sc('round.mjs')} --note "1 …" "2 …" "3 …"   # the round's 3 biggest differences into shots/LOG.md
-  node ${sc('round.mjs')} --complete                 # once a complete version exists (NEXT then names the next lever)
-  node ${sc('rigid.mjs')} index.html               # background light must not re-form with the camera (scrolling scenes)
-  node ${sc('record.mjs')} index.html --out clips/loop.mp4 --seconds 4 --check   # loop seam while working; the final capture once, when NEXT says CAPTURE NOW`);
-  else {
-    const R = ROUTES[kind], planned = PLAN_KINDS.includes(kind);
-    const first = kind === 'character' ? `node ${sc('shot.mjs')} index.html --out shots/first.png --scale 2            # every cell lit; then --box figure:front --scale 4`
-      : kind === 'ui' ? `node ${sc('shot.mjs')} index.html --out shots/first.png --hud --scale 2`
-        : `node ${sc('shot.mjs')} index.html --out shots/first.png --view final,prelut,albedo,normal,light,occluder${kind === 'game' ? ' --step 60' : ''} --scale 2`;
-    const check = kind === 'still' ? `node ${sc('shot.mjs')} index.html --out out/still.png --t 0 --strict             # the still, twice: equal bytes`
-      : kind === 'game' ? `node ${sc('node-run.mjs')} main.js --hold right --ticks 1800 --trace 60 --fields x,vx,state   # holding one way: account for every stop`
-        : kind === 'ui' ? `node ${sc('shot.mjs')} index.html --hud --input ui/demo.json --out shots/ui.png --at idle=10 --at hover=40 --at press=52 --scale 2`
-          : kind === 'film' ? `node ${sc('record.mjs')} index.html --out clips/film.mp4 --seconds 8 --motion --no-seam   # what moves in each beat, while working (a film has no seam)`
-            : `node ${sc('record.mjs')} index.html --out clips/loop.mp4 --seconds ${kind === 'character' ? 4 : 8} --check   # the seam, while working`;
-    console.log(`${head}
-  1. DECISIONS.md before any code: it opens "Deliverable: ${kind}" and "Anchor: none"; write the rest
-  2. read: node ${sc('ref.mjs')} --route ${kind}        # what this deliverable reads, step by step, with sizes
-${planned ? `  3. the plan, then main.js shows it lit (the sky in bands, the lit ramps in the palette, the plan's lamps)` : '  3. main.js is the sheet: paper, floor, one even light, a box per cell; put your body plan in it'}
-  not for a ${kind}: ${R.na.join('; ')}
-${shell}${planned ? `
-  node ${sc('refkit.mjs')} plan --template --size ${sz}${kind === 'game' ? ' --kind game' : ''} > brief.json   # words only: fill it in; a picture: plan <img> --out plan.json --sheet shots/plan.png
-  node ${sc('refkit.mjs')} plan --brief brief.json --out plan.json --sheet shots/plan.png   # then plan-check plan.json: its PLAN: lines are the frame's first faults` : ''}
-  ${first}
-  node ${sc('round.mjs')}                               # a look round: the frame, the clock, NEXT
-  ${check}
-  node ${sc('round.mjs')} --complete                 # once this holds: ${R.complete}
-  node ${sc('round.mjs')} --handover                 # the only way to hand over`);
-  }
+  console.log(`Next: call paprika3d open with ${JSON.stringify({ cwd: r.dir, url: 'index.html' })}, then look.`);
   return 0;
 }
 

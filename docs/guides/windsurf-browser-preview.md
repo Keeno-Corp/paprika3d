@@ -238,7 +238,7 @@ Trace (the first 600 frames):
 nearest.gap: 6.75 → low 0.25 at frame 158 → 1.17 at frame 600; first changed at frame 1
 boat.x: 0 → low -1 at frame 406 → 1.5 at frame 566; first changed at frame 61
 Expect: home true ✓
-Saved check "past-every-rock" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
+Saved check "past-every-rock" in game-tests.json (1 check now); `test` reruns them all, each from a fresh reload, and in the Claude Code and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing.
 ```
 
 The closest the boat came to a rock was 0.25 metres of water, at frame 158, as it passed rock 1. Those are the numbers to tune the game by: if 0.25 feels too tight for a first level, move the rock or slow the stream and rerun the same steps. After the next change, `test` replays the saved trip on a freshly loaded page:

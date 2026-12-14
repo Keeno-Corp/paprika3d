@@ -20,7 +20,17 @@ review: weekly
 
 Testing a three.js `<canvas>` with Playwright alone and testing the same scene with paprika3d answer different halves of the problem. On the rover pad below, Playwright verifies the HTML overlay, checks for zero console errors, clicks at viewport coordinates and runs keyboard input in real time. paprika3d opens the same page on a paused 1/60 s clock, lists every named mesh on screen with its pixel box, flags a coplanar z-fighting stripe and a mesh placed behind the camera, names the mesh under a click and traces movement to the exact frame.
 
-In Claude Code, install paprika3d with `claude plugin marketplace add Keeno-Corp/paprika3d` and `claude plugin install paprika3d@paprika3d`; in Codex, Cursor, Gemini CLI or another MCP client, register `npx -y paprika3d serve`.
+paprika3d needs Google Chrome and Node 20.11 or later, and the Claude Code plugin needs Claude Code 2.1.118 or later. In Claude Code, the plugin:
+
+```bash
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+```
+
+In Cursor, Codex, Gemini CLI, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=pvp)):
+
+```bash
+npx -y paprika3d serve
+```
 
 ## At a glance: same scene, two runs
 

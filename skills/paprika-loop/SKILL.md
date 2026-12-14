@@ -1,12 +1,19 @@
 ---
 name: paprika-loop
-description: Builds the person's three.js request over a set time (an hour, two hours, an afternoon) from a short brief in paprika-loop/PROMPT.md, which they can change while it runs, in a loop of fresh sessions, each as many improvements as fit, judged against the brief, scored and committed until the time is up. Use on /paprika-loop <request> for <time>, "keep improving this for two hours", or any 3D build the person wants done unattended over a long time.
-disable-model-invocation: true
+description: Use when asked to build or keep improving a three.js, React Three Fiber or WebGL project unattended for a set time, or on /paprika-loop. Runs fresh builder and judge sessions from paprika-loop/PROMPT.md and keeps the best commit. Confirm before starting paid sessions unless explicitly invoked as a command.
 ---
 
 # Build a three.js page in a loop
 
+If you loaded this skill from a natural-language request, confirm the time budget and that the person wants to start paid builder and judge sessions before beginning the brief or starting the driver. An explicit `/paprika3d:paprika-loop` or `$paprika-loop` is already approval to proceed.
+
 In Codex, follow the same brief phase and run the driver with `--agent codex`. Use the absolute path to `../../src/cli.js` from this skill's directory for a bundled installation. From a skills-only installation use `npx -y paprika3d loop --agent codex` followed by the same time and prompt flags. Codex must be signed in. Its sessions reread the brief between improvements and before scoring. The driver uses the wall-clock budget for Codex sessions.
+
+`--model gpt-6-3-astra` (like other `gpt-*` and `astra*` models) selects Codex automatically. Use `--reasoning-effort low|medium|high|xhigh` to set Codex's effort. Astra models or `--reasoning-effort xhigh` give builders, judges and resumed verdicts longer windows within the overall time budget.
+
+With a Google AI Ultra subscription, install Antigravity CLI and run `agy` interactively to sign in to the personal Google Account that holds the plan. Add `--agent agy` to the loop command below. Builder and judge sessions run in the official Antigravity CLI with its cached sign-in and plan limits; no Gemini API key is needed to run the loop. Set AI credit overages in Antigravity before an unattended run. An API-backed `sheet` call still uses its own provider's billing.
+
+For a ChatGPT plan, run `codex login` and choose ChatGPT sign-in, then use `--agent codex`. For API billing instead, add `--billing api`: set `ANTHROPIC_API_KEY` for Claude Code, `CODEX_API_KEY` (or `OPENAI_API_KEY`) for Codex, or set `GEMINI_API_KEY` and Antigravity's `modelProvider` to `gemini` in its user settings. If the flag is omitted, the agent CLI chooses its usual authentication, which may still bill an API key. Read the startup billing line before leaving a run unattended.
 
 The loop is a driver in this plugin, not this session: it runs `claude -p`, `codex exec`, or `agy -p` (Antigravity CLI, auto-selected for `gemini-*` models or `--agent agy`) once per iteration (a builder session that makes as many improvements as fit, then a read-only judge session that scores the page against the brief and writes the next three improvements), commits after each, and keeps the best-scored commit tagged `paprika-loop/best`. Each session starts with a fresh context and reads `paprika-loop/LATEST.md` (the last builder's section and the last judge's verdict, cut from `paprika-loop/PROGRESS.md`, which holds every session's), so a long build never fills one context window. The loop runs until the time is up, also after the page has everything the brief asks for. This session writes the brief and starts the loop.
 

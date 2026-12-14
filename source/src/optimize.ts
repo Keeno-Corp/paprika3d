@@ -13,8 +13,8 @@
 // game's own last frame, not look()'s redraw: look() draws through the unwrapped render, which skips the runtime's
 // per-frame work (lod's geometry swap). A switch that breaks the page (it will not load, draw or run frames) is reverted
 // with its error. The run is recorded in Paprika.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, lstatSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { Game } from "./browser.ts";
 import type { Contract } from "./contract.ts";
 import { BUDGETS, SOFTWARE_NOTE, type Budget } from "./budgets.ts";
@@ -71,16 +71,69 @@ const PICTURE_LIMIT = 0.005; // share of pixels that may differ before a switch 
 const LOOK_FRAMES = 240; // past two instancing passes (every 120 frames) and the defaults' 60-frame shadow freeze
 const FEWER_CALLS = 0.8;
 
+/** The titles of the checks a switch lost: those that passed without it and do not with it, and, each apart from the
+    other, a saved visual check's picture and its state that passed without it and do not with it. A check whose state
+    already failed still guards its picture, and one whose picture already failed still guards its state: by the whole
+    outcome alone, a switch that hid its object, or broke its state under an object already hidden, was kept. */
+export function lostChecks(was: Pick<CheckResult, "outcomes">, now: Pick<CheckResult, "outcomes">): string[] {
+  const ids = (ok: (o: CheckResult["outcomes"][number]) => boolean) => new Set(was.outcomes.filter(ok).map(o => o.id));
+  const passed = ids(o => o.outcome === "passed"), shown = ids(o => o.visual === "passed"), held = ids(o => o.state === "passed");
+  return now.outcomes.filter(o => o.outcome !== "passed" && (passed.has(o.id) || o.state !== "passed" && held.has(o.id)) || o.visual !== "passed" && shown.has(o.id)).map(o => o.title);
+}
+
+/** Why a run that saved visual checks guard cannot start, given their check before it, or "": every one must have its
+    picture's verdict, passed or failed. One with no evidence of the picture cannot tell a switch that hides its object
+    from one that does not, and one that stopped before its count (a state not set, an action that threw) has none to
+    compare either. Asked before any switch is tried, and before the runtime layer is put in a project (server.ts). */
+export function blindChecks(contract: Pick<Contract, "keypoints">, r: Pick<CheckResult, "outcomes">): string {
+  const judged = new Map(r.outcomes.map(o => [o.id, o.visual]));
+  const blind = contract.keypoints.filter(k => k.expectVisual && !["passed", "failed"].includes(judged.get(k.id)!)).length;
+  return blind ? `${blind === 1 ? "1 saved visual check has" : `${blind} saved visual checks have`} no evidence of the picture on this page (\`test\` says why), so no switch was tried and nothing was changed` : "";
+}
+
+/** Where a write to `f` lands, through a link when it or a folder on its way is one; null when that is outside the
+    project (`root`, its real path) or the link leads to nothing. */
+function landing(root: string, f: string): string | null {
+  try {
+    const real = lstatSync(f, { throwIfNoEntry: false }) ? realpathSync(f) : join(realpathSync(dirname(f)), basename(f));
+    const rel = relative(root, real);
+    return rel.split(sep)[0] === ".." || isAbsolute(rel) ? null : real;
+  } catch { return null; }
+}
+
+/** Writes game-runtime.json in `cwd`, and in public/ when it exists (vite copies only public/), each by where its bytes
+    land and once: `prior` gets what every one of them held (null: no file) before any is written, for `putBack`. Read
+    one at a time between the writes, public/'s file as a link to the root's was read with the new bytes in it, and a
+    failed run put those back over the old ones. A place that lands outside the project (`left`) is neither written nor
+    put back. */
+export function writeSwitches(cwd: string, switches: Record<string, unknown>, prior: Map<string, Buffer | null>): { written: string[]; left: string[] } {
+  const root = realpathSync(cwd), written: string[] = [], left: string[] = [];
+  for (const f of [join(cwd, FILE), ...(existsSync(join(cwd, "public")) ? [join(cwd, "public", FILE)] : [])]) {
+    const real = landing(root, f);
+    if (!real) left.push(f);
+    else if (!prior.has(real)) { prior.set(real, existsSync(real) ? readFileSync(real) : null); written.push(f); }
+  }
+  for (const real of prior.keys()) writeFileSync(real, JSON.stringify({ switches }, null, 2) + "\n");
+  return { written, left };
+}
+/** Puts back what `writeSwitches` replaced: each file's bytes as they were, and no file where there was none. */
+export function putBack(prior: Map<string, Buffer | null>): void {
+  for (const [f, bytes] of prior) try { if (bytes) writeFileSync(f, bytes); else rmSync(f, { force: true }); } catch {}
+}
+
 
 /** Tries each switch (default: all five) on the open game, keeps what helps, counts the assets under `cwd`, writes game-runtime.json there (and in
     public/ when it exists, since vite copies only public/), leaves the game reloaded with the kept switches, and records
-    the run. Switches not tried keep their entry in an existing game-runtime.json. */
-export function optimize(game: Game, opts: { contract?: Contract | null; budget?: Budget; switches?: SwitchName[]; cwd?: string;
+    the run. Switches not tried keep their entry in an existing game-runtime.json. `tests`: the contract is the agent's
+    saved checks, run as `test` runs them, a saved visual check's picture included; when one has no evidence of the
+    picture before any switch, none is tried. A run that throws leaves the page on the switches it began with and
+    game-runtime.json as it was. */
+export function optimize(game: Game, opts: { contract?: Contract | null; tests?: boolean; budget?: Budget; switches?: SwitchName[]; cwd?: string;
   /** perf()'s sample and warm-up lengths, for tests that judge no timing (default 2 s and 1,000 ms) */ sample?: { seconds: number; warmMs: number } } = {}): Promise<OptimizeResult> {
   const { contract = null, budget = BUDGETS.desktop, cwd = game.root } = opts;
   const names = (Object.keys(SWITCHES) as SwitchName[]).filter(n => !opts.switches || opts.switches.includes(n));
   return game.queue(async () => {
-    const start = Date.now();
+    const start = Date.now(), began = game.config.runtime, prior = new Map<string, Buffer | null>(); // what a failed run puts back
     let kept: Record<string, unknown> = {};
     try {
       const prev = JSON.parse(readFileSync(join(cwd, FILE), "utf8")).switches ?? {};
@@ -94,7 +147,7 @@ export function optimize(game: Game, opts: { contract?: Contract | null; budget?
     const checks = new Map<string, CheckResult>(), looks = new Map<string, string>();
     let shots = 0;
     const checkAt = async (s: Record<string, unknown>) => {
-      if (!checks.has(key(s))) { await set(s); checks.set(key(s), await check(game, contract!, { cwd })); }
+      if (!checks.has(key(s))) { await set(s); checks.set(key(s), await check(game, contract!, { cwd, tests: opts.tests })); }
       return checks.get(key(s))!;
     };
     const lookAt = async (s: Record<string, unknown>) => {
@@ -110,7 +163,11 @@ export function optimize(game: Game, opts: { contract?: Contract | null; budget?
     const perfAt = async (s: Record<string, unknown>) => { await set(s); return perf(game, budget, { ...opts.sample, work: true }); };
 
     try {
-      if (contract) await checkAt(kept);
+      // a saved visual check with no evidence of the picture cannot tell a switch that hides its object from one that
+      // does not: no switch is tried and nothing is written. Every one must have its picture's verdict, passed or
+      // failed: one that stopped before its count (a state not set, an action that threw) has none to compare either
+      const blind = contract ? blindChecks(contract, await checkAt(kept)) : "";
+      if (blind) throw new Error(blind);
       const first = await perfAt(kept);
       let base = first;
       // the frame time a switch is judged on: the work per frame when the first measure's interval was pacing (#132)
@@ -129,9 +186,7 @@ export function optimize(game: Game, opts: { contract?: Contract | null; budget?
         rows.push(row);
         try {
           if (contract) {
-            const was = checks.get(key(kept))!, now = await checkAt(cand);
-            const passedBefore = new Set(was.outcomes.filter(o => o.outcome === "passed").map(o => o.id));
-            const failing = now.outcomes.filter(o => o.outcome !== "passed" && passedBefore.has(o.id)).map(o => o.title);
+            const failing = lostChecks(checks.get(key(kept))!, await checkAt(cand));
             if (failing.length) { Object.assign(row, { reason: "check failed", failing }); continue; }
           }
           const pictures = { before: await lookAt(kept), after: await lookAt(cand) };
@@ -156,8 +211,7 @@ export function optimize(game: Game, opts: { contract?: Contract | null; budget?
       }
 
       const ordered = Object.fromEntries((Object.keys(SWITCHES) as SwitchName[]).filter(n => n in kept).map(n => [n, kept[n]]));
-      const written = [join(cwd, FILE), ...(existsSync(join(cwd, "public")) ? [join(cwd, "public", FILE)] : [])];
-      for (const f of written) writeFileSync(f, JSON.stringify({ switches: ordered }, null, 2) + "\n");
+      const { written, left } = writeSwitches(cwd, ordered, prior);
       const picture = await lookAt(kept);
       const final = contract ? checks.get(key(kept))! : null;
       await at(kept); // leave the game running what was kept
@@ -172,12 +226,12 @@ export function optimize(game: Game, opts: { contract?: Contract | null; budget?
         ...(paced ? [`The ${first.median} ms between frames was pacing, not work (a frame that presents nothing new waits for the 60 Hz tick here), so every time here is the work per frame: paused frames timed to the end of their GPU work.`] : []),
         ...(idle ? [soft ? `${first.median} ms median frame on a ${SOFTWARE_NOTE}; nothing to optimize, no switch tried.`
           : `${cost(first)} ms ${paced ? "of work a" : "median"} frame of a ${budget.frameMs} ms budget and nothing over budget: nothing to optimize, no switch tried.`] : []),
-        `Kept ${Object.keys(ordered).join(", ") || "nothing"}: ${cost(first)} → ${cost(base)} ms ${paced ? "work" : "median"}, ${first.calls} → ${base.calls} calls; wrote ${written.join(", ")}`,
+        `Kept ${Object.keys(ordered).join(", ") || "nothing"}: ${cost(first)} → ${cost(base)} ms ${paced ? "work" : "median"}, ${first.calls} → ${base.calls} calls; wrote ${written.join(", ") || "no file"}${left.length ? `; left ${left.join(", ")} as it is: it links out of the project` : ""}`,
         // computed for the report but never shown before: no switch shrinks a texture, so this is the agent's to fix
         ...(big.length ? [`Textures over ${budget.textureMax} px, to resize or compress: ${big.join(", ")}${assets.issues.length > 10 ? ` and ${assets.issues.length - 10} more` : ""}`] : []),
       ].join("\n");
       const durationMs = Date.now() - start, print = fingerprint(cwd), passed = final?.passed ?? 0, failed = final?.failed ?? 0;
-      const state = noteRun(cwd, print, { ts: new Date().toISOString(), kind: "optimize", passed, failed, durationMs });
+      const state = await noteRun(cwd, print, { ts: new Date().toISOString(), kind: "optimize", passed, failed, durationMs });
       recordRun({
         cwd, kind: "optimize", picture, contractHash: state.contractHash, passed, failed, outcomes: final?.outcomes ?? [],
         perf: { before: first, after: base }, switches: rows, durationMs, iteration: state.iterations,
@@ -187,7 +241,10 @@ export function optimize(game: Game, opts: { contract?: Contract | null; budget?
       return { kept: ordered, switches: rows, before: first, after: base, check: final, assets,
         written, picture, durationMs, iteration: state.iterations, text };
     } catch (e) {
-      await at(kept).catch(() => {}); // never leave the game on a candidate's switches
+      // game-runtime.json as it was, and the page on the switches it began with: never a candidate's, nor ones kept by a
+      // run that did not finish, which the file would not hold
+      putBack(prior);
+      await game.reload({ runtime: began }).catch(() => {});
       throw e;
     }
   });

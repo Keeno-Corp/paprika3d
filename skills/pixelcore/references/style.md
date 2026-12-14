@@ -1,5 +1,7 @@
 # Style - what makes the look, and how to aim it at the user's brief
 
+> **Packaging note:** The upstream command examples in this reference are historical. This package does not ship the upstream browser capture, round, look, rigid, record, refkit, harness or server scripts, or upstream `source/`, `generated/`, upscaled and loop gallery assets. Use the paprika3d tools and two engine stills listed in [SKILL.md](../SKILL.md#0-in-paprika3d).
+
 **Read this when:** you need a look rule with its number and its check; a frame reads as fake pixel art (mixed pixel
 sizes, gradients, speckle, outlines, drawn halos); the palette snap misbehaves; you must aim the style at a brief's
 adjectives; you want the list of common misses and the fix for each.

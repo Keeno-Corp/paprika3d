@@ -1,5 +1,7 @@
 # Light
 
+> **Packaging note:** The upstream command examples in this reference are historical. This package does not ship the upstream browser capture, round, look, rigid, record, refkit, harness or server scripts, or upstream `source/`, `generated/`, upscaled and loop gallery assets. Use the paprika3d tools and two engine stills listed in [SKILL.md](../SKILL.md#0-in-paprika3d).
+
 **Read this when:** you light anything; a frame is flat, a lamp reads as a sticker, a far plane is as dark as a near
 one, a pool has rings, a liquid or polished surface reads as paint, things float on the picture, or the palette snap
 turns light into the wrong hue; you need one operator's fields or its debug view.
@@ -1439,7 +1441,7 @@ layer. `bakeCast` is that constant, for any plane and between planes. It reads d
 `shadeBuffer` lights ONE baked buffer the way the composite does for fill, key, occlusion, receive, gloss, light
 through, emission and unlit (`glossLevel(nx, ny, lx, ly, lz)` is its gloss term alone), without bounce, cast and
 depth shadows, haze, shafts, bloom, the snap or fx; its lamps are plain pools. Use it to LOOK at a surface from
-Node while you build (`scripts/lib/png.mjs` `encodePNG` writes the result); the page is what ships.
+Node while you build; use paprika3d `look` to capture the page, which is what ships.
 
 **Failure it prevents:** far planes whose forms float because nothing they hold shades anything, and openings that
 let no light through.
