@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a 2 player game on one keyboard in three.js
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A two-player game on one keyboard gives each person their own side of it: one player uses W, A, S and D, the other the arrow keys, and both play on the same screen at the same time. Games like this are often called local or couch multiplayer. The question people get stuck on is the one with a quarter of a million views on Stack Overflow, "How to detect if multiple keys are pressed at once using JavaScript?": the first version moves a player when a key event arrives, and then the second player's key press stops the first player dead. The fix, and the rest of a working two-player game, takes five parts:
 

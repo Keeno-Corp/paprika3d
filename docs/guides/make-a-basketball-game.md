@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a basketball game in three.js: swipe, arc, rim
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A basketball game, in its smallest form, is a shooting game: you throw a ball at a hoop, gravity curves the throw into an arc, the ball either drops through the ring or bounces off the metal and the board behind it, and a clock counts down while you try for as many baskets as you can. That is the arcade hoop game, and it is a good first sports game, because every part of it is something you can see. A full five-a-side match adds players who run, pass and defend, which is a much larger game; start with the shot.
 

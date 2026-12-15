@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # three.js line width not working, why linewidth stays 1 pixel, fat lines with Line2 and dashed lines that draw solid
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 ## Why linewidth does nothing
 

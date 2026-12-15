@@ -14,6 +14,8 @@ date: 2026-12-09
 review: weekly
 ---
 # Codex MCP server for three.js: install paprika3d in the Codex CLI and app
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 One line installs paprika3d as a Codex plugin, with the MCP server, the skills and the hooks:
 

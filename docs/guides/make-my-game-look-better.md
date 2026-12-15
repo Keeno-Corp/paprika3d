@@ -17,6 +17,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How do I make my game look better? Five fixes for a three.js game
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Make five changes, in this order: tone mapping with soft light from all around, a palette of four or five colours, a sky with matching fog, shadows, and a camera that follows the player. Each is one to three lines in three.js, and together they turn a plain first game into one that looks made on purpose. If an AI agent wrote the game, give it paprika3d so it looks at the picture before and after each change instead of guessing; a section below shows it reading both.
 

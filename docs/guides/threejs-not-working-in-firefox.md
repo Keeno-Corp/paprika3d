@@ -15,6 +15,8 @@ date: 2026-11-12
 review: weekly
 ---
 # three.js not working in Firefox: run the same page in Firefox and Chrome and compare
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 When a three.js page works in Chrome and not in Firefox, the cause is usually one of three: the page calls something Firefox does not have (an error Chrome never shows), Firefox will not create a WebGL context on that machine, or it runs on a slower renderer there. Running the same page and the same steps in both engines and reading the two replies side by side finds which. A coding agent can do that with paprika3d: in Claude Code, `claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d` (any other MCP client: `npx -y paprika3d serve`), then `open` with `browser: "firefox"` runs the page in the Firefox installed on the machine, with every tool, and `open` without it runs Chrome.
 

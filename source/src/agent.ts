@@ -744,8 +744,6 @@ export function createCustomAdapter(opts: CustomAdapterOptions = {}): AgentAdapt
   };
 }
 
-export const customAdapter: AgentAdapter = createCustomAdapter();
-
 export interface ResolveAdapterOptions {
   agent?: AgentKind;
   model?: string;

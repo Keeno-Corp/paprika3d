@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # three.js third person character controller with Rapier, checked frame by frame on slopes, stairs and a long fall
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 ## The controller is Rapier's, the rules are yours
 

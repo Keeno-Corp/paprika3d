@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a tower defense game in three.js: a path, towers and waves
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 In a tower defense game, enemies walk along a road toward your base, and you stop them by building towers beside the road. Each tower shoots whatever comes within its reach; each enemy it stops pays you coins; coins buy more towers before the next, larger wave. You never control a character. The game is where you put the towers. Plants vs Zombies is the same idea with five straight lanes instead of one winding road.
 

@@ -14,6 +14,8 @@ date: 2026-12-10
 review: weekly
 ---
 # Procedural animation in three.js with IK: zero-rig creatures, spiders and walkers
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Most AI-generated 3D creatures in three.js either slide across the floor like static statues or break when an external skinned `.glb` rig is missing. paprika3d's `procedural-ik` skill (built on `majidmanzarpour/threejs-procedural-spider`, MIT) gives your coding agent a zero-rig analytic inverse kinematics engine in plain WebGL2 three.js that steps legs across uneven terrain, adapts body posture dynamically and needs zero keyframe clips.
 

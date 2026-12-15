@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a fruit ninja game in three.js: swipe to slice
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A Fruit Ninja style game has four parts. Fruit is tossed up from below the screen, flies in an arc and falls back. The player presses and swipes, with a mouse or a finger, and a trail follows the swipe. Any fruit the swipe crosses is cut in two, and the halves fly apart and fall. Now and then a bomb is tossed with the fruit: slicing it ends the game, and so does letting three fruit fall unsliced.
 

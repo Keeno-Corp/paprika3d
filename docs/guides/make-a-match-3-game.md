@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a match 3 game in three.js: swap, match and fall
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A match 3 game is a board of coloured pieces where the player swaps two neighbours to line up three or more of a kind. The line disappears, the pieces above it fall into the gap, and new ones drop in from the top. Candy Crush and Bejeweled are the well-known ones. Under the colours, the whole game is a grid of numbers and four small rules, and the one people search for by name, "Match-three puzzle games algorithm" (a Game Development Stack Exchange question with more than 37,000 views), is the second:
 

@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # three.js Points particles: size by distance, why they disappear, and how many to draw
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 ## How big a point is on screen
 
@@ -204,7 +206,7 @@ The draw calls and triangles do not move: a `Points` object is one draw call at 
 ## What paprika3d does not do
 
 - `perf`'s counts and its cost table count no points: a `Points` object shows as one draw call and zero triangles whatever its size.
-- No line names a culled particle system. `look` with `cameras` shows it gone from some views, as in step 1, and the `eval` in step 2 says why.
+- `Never visible` flags a culled `Points` object whose cached bounding sphere is out of view (`frustum-culled (stale bounding sphere: call computeBoundingSphere())`), while `look` with `cameras` and the `eval` in step 2 show the sphere's center and radius against the actual particle positions.
 - It does not write particle shaders. `burst` in `fx.js` is a seeded pool of soft round dots with culling off, updated on the CPU; anything else is the page's own code.
 - For a burst on an event (a hit, a pickup), `feel` reports the particles a `Points` pool shows after the steps that cause it; this guide's page has no such event.
 

@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a game for my girlfriend (or anyone): a personal three.js game as a gift
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A game made as a gift works because of what is in it, not how much of it there is. Your girlfriend, boyfriend or friend will play it once or twice, probably on their phone or laptop, and what they will remember is their name, a photo of a day you shared and the message at the end. So the plan is small: one personal idea, a few minutes of play, and an ending that says what you want to say. You do not need to know how to code. An AI coding agent (an assistant such as Claude Code that writes and edits the files in a project folder for you) can write the whole game from a description, and this page gives you a working one to start from.
 

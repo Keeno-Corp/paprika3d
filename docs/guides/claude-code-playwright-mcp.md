@@ -16,6 +16,8 @@ date: 2026-11-12
 review: weekly
 ---
 # Claude Code Playwright MCP on a WebGL canvas: can it test a three.js game?
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Yes, Claude Code can use Playwright. `claude mcp add playwright npx @playwright/mcp@latest` adds Playwright MCP, and its `browser_*` tools then appear in Claude Code's `/mcp` list. On a three.js game it navigates, takes screenshots, reads the console and, started with `--caps=vision`, clicks at pixel coordinates. Its snapshot reads the page's accessibility tree, and a `<canvas>` has nothing in that tree: on the pachinko board below, the snapshot came back empty. To read the scene itself (the named objects on screen, the game's state, a drop stepped frame by frame), add paprika3d beside it:
 

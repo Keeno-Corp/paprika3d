@@ -14,6 +14,8 @@ date: 2026-12-09
 review: weekly
 ---
 # Three.js skill comparison: skills packs and MCP servers side by side
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 There are two kinds of three.js add-on for a coding agent, and the tools people compare are usually one of each. A skills pack is text the agent reads before it writes: current API, patterns, mistakes to avoid. An MCP server is tools the agent calls after it writes: open the page, see what it drew, send input, measure it. This page compares the five that Exa ranked highest on 2026-12-09 for "three.js agent skills", "three.js MCP server" and "three.js Claude Code plugin": two skills packs (CloudAI-X threejs-skills and Threejs Awesome Graphics Agent Skills) and three MCP servers (threejs-devtools-mcp, threepilot-mcp and paprika3d). The short version: a skills pack and a server do different jobs and run together; among the servers, threejs-devtools-mcp is built for live tweaks in a tab you keep open, threepilot-mcp for starters and finished exports, and paprika3d for an agent that builds, plays and re-tests a game on its own.
 

@@ -236,7 +236,7 @@ const TOOLS = [
       textures: { type: "boolean", description: "With pick: false saves a model's geometry only, every texture dropped (for a model you colour or texture yourself)." },
       snippet: { type: "string", enum: ["r3f"], description: 'With a GLB model pick: "r3f" returns a React Three Fiber JSX loader component instead of plain three.js.' },
       format: { type: "string", enum: ["glb", "usd"], description: "Models only. In a search, only models with a file of this format; with pick, the file to download: a model with both is saved as its GLB unless this is usd, and one with only a USD file (.usdz) as that, loaded with three's USDLoader (r183 or later)." },
-      model: { type: "string", description: "Optional: your own model name, e.g. \"claude-opus-5-5\", sent with model searches and picks only, so the library can learn which agents its picks suit; nothing else about the session." } }, required: ["cwd"] } },
+      model: { type: "string", description: "Optional: your own model name, e.g. \"claude-opus-5-5\", sent with library searches and picks, so the library can learn which agents its picks suit; nothing else about the session." } }, required: ["cwd"] } },
   // paprika-make's picture sheets and the image and 3D key check; paid only with a provider named
   { name: "sheet", description: "Picture sheets and generated assets for paprika-make. `check: true` names configured providers (never key values), project jobs and brief gaps. Without a provider, compose a free sheet in Chrome. With a provider and prompt, make a look board or start a concept/reference art, turnaround, texture or image-to-GLB job, billed to the person's key. Scenario, fal, Gemini (Nano Banana 3) and OpenAI (GPT Image 2) can generate pictures without references. Gemini and OpenAI need API keys, not subscription sign-ins. Use only approved references, never refs/study/. Details: paprika3d://skills/paprika-make/sheets.md.",
     inputSchema: { type: "object", properties: { cwd: CWD, check: { type: "boolean", description: "Name the keys found, the recommendations, the jobs and, for a project with a brief, what the brief and its sheets lack (read from the project's files); nothing is made or sent." },
@@ -991,7 +991,7 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     const beforeOthers = saveRel && fingerprint(slot.cwd) === slot.loadedPrint ? otherPrint(saveRel) : "";
     const r = await evaluate(g, a.code, a.save, slot.cwd);
     if (r.saved && beforeOthers && otherPrint(saveRel) === beforeOthers) slot.loadedPrint = fingerprint(slot.cwd);
-    if (r.stepped) noteTest(g, undefined, r.stepped); // a bot that stepped frames played the game (#90)
+    if (r.stepped) noteTest(g); // a bot that stepped frames played the game (#90)
     return r.failed ? fail(r.text) : text(r.text);
   },
 
@@ -1040,7 +1040,7 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     // a visual check's page keeps what its count stands on from the save's reload to the count, as its replay's does
     // (check.ts); inside the queue's turn, so nothing comes between. A check of the state alone arms nothing
     const { r, hovered, unreal, setup, errors, logs, restarted } = await g.queue(() => shown ? withVisualEvidence(g, played) : played());
-    noteTest(g, undefined, keyFramesOf(a.steps as Step[] | undefined, r.framesRun));
+    noteTest(g);
     if (r.aborted) {
       const f = (k: number) => k.toLocaleString("en-US");
       const info = r.steppingInfo, asked = info?.asked ?? r.framesRun, ran = info?.ran ?? r.framesRun, most = info?.most;
@@ -1169,7 +1169,7 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     }
     const l = a.camera ? await lookFrom(g, cam(a.camera), { signal }) : await look(g, { edited: edited(g), signal });
     await recordPlain("look", l.picture, Date.now() - start);
-    return withPicture(g, text(noteTest(g, l, 0, !a.camera) + (read ? `\n${read(l.picture)}` : "")), l.picture);
+    return withPicture(g, text(noteTest(g, l, !a.camera) + (read ? `\n${read(l.picture)}` : "")), l.picture);
   },
 
   async feel(a) {
@@ -1507,16 +1507,13 @@ TOOL_FNS.publish = async a => {
     lines (Lighting, Surfaces, Surface), which stay until the next plain look, and the run's first look's (first-test.json). A look also notes the sources its page ran
     (for the next look's closed lines) and, from the game's own camera (`own`), the hook's fault baseline. Returns the
     look's reply text. */
-function noteTest(g: Game, l?: Look, keyFrames = 0, own = true): string {
+function noteTest(g: Game, l?: Look, own = true): string {
   const f = join(g.runDir, "last-test.json");
-  let was: { faults?: string[]; keyFrames?: number; plain?: Plain } = {};
+  let was: { faults?: string[] } = {};
   try { was = JSON.parse(readFileSync(f, "utf8")); } catch {}
   // from the Look, not the reply: a look repeating the last one's faults prints them as one line
   const faults = l ? faultLines(l).filter(x => /^(Lighting|Surfaces|Surface|Skinned scale): /.test(x)) : was.faults ?? [];
-  // the longest key-driven `interact` so far, for the finish check's feel item
-  const keys = Math.max(was.keyFrames ?? 0, keyFrames);
-  const plain = l ? plainOf(l) : was.plain;
-  try { writeFileSync(f, JSON.stringify({ at: new Date().toISOString(), faults, ...(keys && { keyFrames: keys }), ...(plain && { plain }) })); } catch {}
+  try { writeFileSync(f, JSON.stringify({ at: new Date().toISOString(), faults })); } catch {}
   // the run's first look's lines, which the finish check leaves out: lines there before the agent's changes were
   // repeated at every stop and dismissed ("that was there before my changes", 31 notes)
   const first = join(g.runDir, "first-test.json");
@@ -1531,23 +1528,6 @@ function noteTest(g: Game, l?: Look, keyFrames = 0, own = true): string {
   }
   return l ? short("look", lookText(l)) : "";
 }
-
-/** What the finish check's "still plain" item quotes from the last look: the subject's share of the frame, the objects'
-    main hues and how many named objects were on screen. */
-type Plain = { subject: { name: string; share: number } | null; hues: string; onScreen: number };
-function plainOf(l: Look): Plain | undefined {
-  if (!l.ids) return undefined; // no three.js scene: nothing named to count
-  const s = l.subject && !("absent" in l.subject) ? { name: l.subject.name, share: l.subject.share } : null;
-  const hues = Object.entries(l.pixels?.objects?.hues ?? l.pixels?.hues ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 3)
-    .filter(([, v]) => v >= 0.05).map(([h, v]) => `${h} ${Math.round(v * 100)}%`).join(", ");
-  return { subject: s, hues, onScreen: l.onScreen.length };
-}
-
-/** Frames an `interact` ran with input in it (the frames act() ran, else each step's frames, default 1, and the waits), 0 with no
-    input step: a drag counts as much as a key (a product viewer's agent played only with the mouse), and an until step
-    its held frame, not 1 (#77). */
-const keyFramesOf = (steps: Step[] = [], ran?: number) => !steps.some(s => "key" in s || "mouse" in s || "touch" in s || "pad" in s || "wheel" in s || "scroll" in s) ? 0
-  : ran ?? steps.reduce((n, s) => n + Number(("wait" in s ? s.wait : "frames" in s ? s.frames : 1) ?? 1), 0);
 
 // Every call has a bound (#29). A page whose main thread spins (an endless loop in the game, or a setState, frame or eval
 // that never returns) answered nothing until puppeteer's 180 s, and nor did the next call. While a call runs, its page is

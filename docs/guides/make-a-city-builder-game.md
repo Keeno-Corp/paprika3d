@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a city builder game in three.js: a grid, roads and a town that grows
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 In a city builder you place buildings on a grid of tiles, and the town grows by rules about what each building needs nearby. A house with a road at its door and water within reach fills with people; people pay money; money buys more roads and houses. The player never moves a character: they plan, and the rules do the rest. Tycoon and zoo games are the same machine with other pieces. This page builds a tiny town on an 8 by 8 grid with roads, houses and a well, in one file you can paste, and then shows how an AI agent can build in it and check the rules itself.
 

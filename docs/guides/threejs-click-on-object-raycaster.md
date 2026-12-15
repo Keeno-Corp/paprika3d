@@ -22,6 +22,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # three.js click on object: Raycaster setup and wrong-hit fixes
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 ## How a click finds an object
 
@@ -483,10 +485,10 @@ mouse click at (1159, 570): over floor (Mesh, 13.4 units)
 
 look {"at": [[1159, 570]]}
 
-At (1159, 570): crates, distance unknown (no ray hits it: its shader places its vertices); behind it floor 13.4 m; background beyond.
+At (1159, 570): crates, distance unknown (no ray hits it: stale bounding sphere on InstancedMesh — call computeBoundingSphere()); behind it floor 13.4 m; background beyond.
 ```
 
-Crate 23 is drawn at that pixel, and the click picks nothing: the ray misses the old sphere, so no crate is tested. The `over` line misses it too, since paprika3d's own raycast asks the same mesh. `look` with `at` sees the crates drawn there and no ray that meets them, and says so; its guess at the reason, a shader that places the vertices, is not the cause here. When `at` names an `InstancedMesh` with no ray hitting it, recompute the sphere before suspecting a shader:
+Crate 23 is drawn at that pixel, and the click picks nothing: the ray misses the old sphere, so no crate is tested. The `over` line misses it too, since paprika3d's own raycast asks the same mesh. `look` with `at` sees the crates drawn there with no ray hitting them and names the stale bounding sphere directly:
 
 ```text
 eval {"code": "const c = find(\"crates\"); c.computeBoundingSphere(); return +c.boundingSphere.radius.toFixed(2)"}

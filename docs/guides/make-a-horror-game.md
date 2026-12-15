@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a horror game in three.js: darkness, a flashlight and something following
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A horror game frightens with what the player cannot see. A first one needs five parts: a dark place, a light the player carries that shows a small part of it, a reason to go into the dark (here, three keys to find before the door opens), something that comes for the player, and a sound that says it is getting close. Each is a few lines of code. Whether the result is frightening depends on pacing, sound and restraint more than on any one technique, and you find that out by letting someone play it with the lights off.
 

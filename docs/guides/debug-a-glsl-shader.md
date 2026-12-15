@@ -15,6 +15,8 @@ date: 2026-11-12
 review: weekly
 ---
 # How to debug a GLSL shader in three.js: compile errors, values drawn as colours and read back
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 There is no debugger that steps through a fragment shader and no `console.log` inside one, so GLSL is debugged two ways: read the compile log when the shader does not build, and draw the value you suspect as a colour, then read that colour back as a number. A coding agent can do both on its own with paprika3d, which runs the page in headless Chrome: in Claude Code, `claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d`; in any other MCP client, register `npx -y paprika3d serve`. Then `eval` reads the compile log and the uniforms, and `look` with `sample` reads the colours drawn at the pixels you name.
 

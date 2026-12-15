@@ -1,8 +1,8 @@
 # Changelog
 
-## Upcoming minor release — public usage pilot
+## 0.6.0
 
-- Pilot builds share basic daily counts of tool use, replies, latency bands, page technology and picture delivery by default. Run `paprika3d usage disable` to stop both new tiers or use either existing telemetry opt-out. Diagnostics requires confirmation with `paprika3d usage enable`. See `paprika3d usage preview` and the README for the exact scope, retention and controls.
+- Public MCP builds share basic daily counts of tool use, replies, latency bands, page technology and picture delivery by default. No extra install step is required. To opt out before first use, set `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` in the server environment. Run `paprika3d usage disable` to stop just the summaries and optional diagnostics. Only `paprika3d usage enable` with your confirmation turns on diagnostics. See `paprika3d usage preview` and the README for the exact scope, retention and controls.
 
 ## 0.5.2
 

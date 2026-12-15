@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # Do I need a game engine to make a game? What a browser and three.js give a first game
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 No, not for a small first game. A web browser already runs code, reads the keyboard and draws 3D graphics, and three.js, a free JavaScript library for 3D in web pages, makes the drawing part short to write. Together they cover what a first game needs from an engine. You reach for an engine when the game grows past what a few files of code can comfortably hold, or when you want what an engine's tools give, such as console builds. The details are below.
 

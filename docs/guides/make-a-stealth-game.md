@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a stealth game in three.js: a guard's view cone and hiding
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 In a stealth game you win by not being seen. Everything rests on one rule, the answer to "can the guard see me right now?", checked on every frame (each picture the game draws). The guard sees the player when three things are all true: the player is **close enough**, the player is **inside the guard's view angle**, and **nothing blocks the line** between the guard's eyes and the player. Add a guard who walks a route, something to hide behind, and a goal on the far side, and you have a stealth game. A hide-and-seek game uses the same rule, with the computer hiding or seeking.
 

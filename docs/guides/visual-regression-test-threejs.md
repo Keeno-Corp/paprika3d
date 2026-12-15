@@ -20,6 +20,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # Flaky three.js screenshots? Visual regression test a three.js scene at an exact frame
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Three.js screenshots differ between runs because the animation clock, `Math.random()` and loading are not fixed when the picture is taken, so a visual regression test of a WebGL scene has to freeze all three before it compares pixels. With the paprika3d MCP server, a coding agent captures the scene at an exact frame of a paused, seeded clock, saves it as a baseline with `look`, and after each edit compares again for the share of pixels that differ and a picture of the differences. On the same machine, an unchanged scene gives the same picture every time, so a diff means the code changed what is drawn. It runs in an agent session, not as a CI job.
 

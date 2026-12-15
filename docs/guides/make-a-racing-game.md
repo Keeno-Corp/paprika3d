@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a racing game in three.js: a kart, a track and laps
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A racing game needs four things: a car that keeps a speed and turns at a rate that depends on that speed, tyres that grip so the car goes where it points, a track that is faster than the ground around it, and checkpoints that count a lap when they are passed in order, and not otherwise. Each of those is a few lines of arithmetic run once per frame, with no physics engine. That arcade car comes first; real suspension and wheels that bounce over bumps are a later step with a physics engine, and many good racing games never take it.
 

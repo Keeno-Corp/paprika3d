@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a pinball game in three.js: flippers and bumpers on a physics engine
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A pinball game is a sloped table, a steel ball, two flippers you raise with a button each, things for the ball to hit, and a gap at the bottom (the drain) where you lose the ball. Everything interesting happens in collisions: the ball rolling down, glancing off a wall, getting struck by a flipper. That makes pinball a good fit for a **physics engine**, a library that works out how solid objects move and collide, so you describe the table and the engine does the bouncing.
 

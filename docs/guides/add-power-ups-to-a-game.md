@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to add power ups to a game: timed boosts in three.js
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A power-up is something the player picks up that changes a rule of the game for a while: a shield that makes enemies bounce off, a magnet that pulls the coins in, a burst of speed. Every power-up has three parts: the pickup (where and when it appears), the effect while it lasts, and the end. The first two are easy to get right. Most power-up bugs are in the end, so that is where this page spends its time.
 

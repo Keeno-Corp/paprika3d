@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a clicker game in three.js: clicks, upgrades and numbers that grow
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A clicker game (also called an idle or incremental game; Cookie Clicker is the famous one) has one loop. You click to earn something, spend it on things that earn for you, and those earn more to spend on more of them. Each purchase costs a little more than the last, so the next one always takes a little longer, and the numbers on screen grow from tens to millions to numbers with names. It is a good first game because it is almost all arithmetic: the whole game is a handful of numbers, and the 3D scene shows them. It takes five parts:
 

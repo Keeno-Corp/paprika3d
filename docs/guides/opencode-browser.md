@@ -13,6 +13,8 @@ date: 2026-11-12
 review: weekly
 ---
 # OpenCode browser tools for a three.js game: an MCP entry and the skills
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 OpenCode gets browser tools from MCP servers, and for a three.js game the one to add is a server that runs the page and reads the scene inside its canvas. `opencode mcp add paprika -- npx -y paprika3d serve` adds paprika3d as a local MCP server: `open` loads the game in a headless Chrome, `look` returns a screenshot with the named objects on screen, and `interact` presses keys on exact frames and reports what changed. `npx skills add Keeno-Corp/paprika3d -a opencode` adds the skills that tell OpenCode when to call each one.
 

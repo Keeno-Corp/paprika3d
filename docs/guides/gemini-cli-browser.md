@@ -15,6 +15,8 @@ date: 2026-11-12
 review: weekly
 ---
 # Gemini CLI browser tools for a three.js game, the paprika3d extension, and Qwen Code
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 The Gemini CLI has a browser agent built in, `browser_agent`, which is off until you enable it in `settings.json` and works a Chrome page through its accessibility tree; Chrome DevTools and Playwright plug in as MCP servers. A three.js game puts everything inside one `<canvas>` element, so none of these sees a ball or a ring as something to act on. For named objects, exact frames and the game's state, add paprika3d as an MCP server, in one line:
 

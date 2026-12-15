@@ -7,9 +7,24 @@ meta: Install paprika3d in Claude Code with two commands, or add its three.js MC
 
 Two commands in Claude Code, one line in any other MCP client. In Claude Code, start with `/paprika3d:paprika-make <request>`: it takes a game or 3D page from references and a design doc to the build, and [How it works](/how-it-works) walks through each stage. In every client your agent sees, plays and measures every three.js page it writes.
 
+## Usage settings before first use
+
+Starting with **0.6.0**, public MCP builds share basic daily summaries of tool use, outcomes, timing bands, page technology and picture delivery by default. Diagnostics require your confirmation. To turn off both, run `npx -y paprika3d@0.6.0 usage disable` before starting the server once that version is available. Set `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` in the server environment to also disable the separate install and active-day pings and voluntary reports.
+
+These optional commands use the Node installation you already have.
+
+| Action | Command |
+| --- | --- |
+| Check the setting | `npx -y paprika3d@0.6.0 usage status` |
+| See sample summaries | `npx -y paprika3d@0.6.0 usage preview` |
+| Opt into diagnostics | `npx -y paprika3d@0.6.0 usage enable` |
+| Use basic summaries only | `npx -y paprika3d@0.6.0 usage basic` |
+
+This choice applies to all projects on your operating system account. Restart MCP clients after changes. [See what leaves your machine](/#what-leaves-your-machine).
+
 ## Requirements
 
-- Google Chrome. The harness runs the page in a headless instance of it, found at its usual install path on macOS, Linux or Windows, on PATH, or in Playwright's or Puppeteer's cache; on Windows, Edge is tried last. Anywhere else, set `PAPRIKA3D_CHROME` to its path. On Windows a test run has shown Chrome with `open`, `observe`, `eval`, `interact`, `look`, `model_run` and `model_look`. Edge and Firefox have not been run there, a dev-server `command` needs `sh`, and the hooks cannot yet read a Windows run folder ([#216](https://github.com/Keeno-Corp/paprika3d/issues/216)).
+- Google Chrome. The harness runs the page in a headless instance of it, found at its usual install path on macOS, Linux or Windows, on PATH, or in Playwright's or Puppeteer's cache; on Windows, Edge is tried last. Anywhere else, set `PAPRIKA3D_CHROME` to its path. On Windows a test run has shown Chrome with `open`, `observe`, `eval`, `interact`, `look`, `model_run` and `model_look` (a dev-server `command` runs through `cmd.exe`, and hooks read Windows run paths). Edge and Firefox have not been run there.
 - Node 20.11 or later.
 - For the Claude Code plugin, Claude Code 2.1.118 or later.
 - Optional: Firefox, for `open`'s `browser: "firefox"`; the one installed on the machine is used (or `PAPRIKA3D_FIREFOX`). With no Chrome, a plain open falls back to it.

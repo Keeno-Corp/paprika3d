@@ -14,6 +14,8 @@ date: 2026-12-10
 review: weekly
 ---
 # Procedural tree generator in three.js: multi-species foliage and GLB export with ez-tree
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 If an AI coding agent builds a three.js forest from cones and spheres, the scene looks like placeholders. paprika3d's `ez-tree` skill (adapted from `dgreenheck/ez-tree`, MIT) gives your agent a deterministic, multi-species procedural tree generator in plain WebGL2 three.js with canvas-generated bark and leaf PBR maps, vertex-shader wind sway, level-of-detail geometry and one-click `.glb` export, with zero external image assets or build steps.
 

@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a character move in JavaScript with the arrow keys, in a three.js game
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 The short answer: do not move the character when a key is pressed. Keep a list of the keys that are down right now, adding a key when it goes down and removing it when it comes up, and move the character a little on every frame of the game for as long as its key is in the list. That one change is the difference between a character that jumps and stalls and one that glides.
 

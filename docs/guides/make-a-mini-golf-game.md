@@ -14,6 +14,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a mini golf game in three.js: drag, putt and roll
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A mini golf game is a ball, a putt and a roll. The player presses on the screen, drags back away from where the ball should go and lets go: the direction of the drag aims the shot and its length sets the power. The ball then rolls, slowing a little every moment until it stops, bounces off the walls it meets, and drops into the cup if it arrives slowly enough. Count one stroke per putt, move to the next hole when the ball is in, and that is the whole game.
 

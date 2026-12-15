@@ -14,6 +14,8 @@ date: 2026-12-10
 review: weekly
 ---
 # 1-bit dithering shader in three.js: Obra Dinn and ordered Bayer post-processing
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Getting a crisp *Return of the Obra Dinn* or classic Macintosh 1-bit look in three.js requires more than thresholding brightness: without ordered Bayer matrices, pixel-grid snapping and subtle silhouette edge emphasis, thin geometry dissolves into flickering static. paprika3d's `dither-1bit` skill (ported from `niccolofanton/dithering-shader`, MIT) gives your coding agent a zero-dependency plain three.js `DitherPass` built for WebGL2 scenes.
 

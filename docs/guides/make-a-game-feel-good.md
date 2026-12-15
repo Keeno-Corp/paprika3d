@@ -14,6 +14,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a game feel good: what reacts to each hit and pickup in a three.js game
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A game feels good when everything the player does gets an answer straight away. You press a key and the character moves at once; you catch a star and the basket bounces, sparks fly and a chime plays, all in the same instant. Game makers call this "game feel", and the extra reactions are often called "juice". A game can have correct rules and still feel flat, because a catch that changes a number in the corner gives the player nothing to notice.
 

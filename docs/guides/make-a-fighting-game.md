@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a fighting game in three.js: punches, blocks and hit boxes
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A fighting game is two characters, a handful of moves and two health bars, and almost all of its rules answer one question: **when does a hit count?** A punch that lands too easily is no fun, one that misses when it plainly touched feels broken, and a hit that leaves the other fighter helpless forever ends the game. Fighting games answer the question with a few ideas that have names, and once you know the names you can ask an AI agent for exactly the game you mean.
 

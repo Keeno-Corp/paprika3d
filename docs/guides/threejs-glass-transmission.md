@@ -18,6 +18,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # Why is my three.js glass black or invisible? Transmission explained
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Short answer: three.js transmission glass samples a second render of the opaque scene only. So glass behind other glass is missing from that picture and vanishes, glass goes black when its `color`, `metalness` or the scene behind it is dark, and every opaque mesh draws twice while any glass is in view. A coding agent can check all three on the real page with the paprika3d plugin: `eval` reads each glass material, `look` samples the drawn colours, and `perf` counts the extra draw calls.
 

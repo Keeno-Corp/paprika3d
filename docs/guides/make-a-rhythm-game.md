@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a rhythm game in three.js: notes on lanes in time with a beat
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A rhythm game, in the style of Guitar Hero or Friday Night Funkin', is a song, a list of moments in that song, and a key press compared to each moment. Notes slide down lanes towards a line, and the player presses the lane's key as each note reaches it. Under the colours, every rhythm game is the same four parts, and once you know them you can build one in a single web page.
 

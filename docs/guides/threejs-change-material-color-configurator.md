@@ -20,6 +20,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # three.js change material color at run time, from a configurator's swatch menu, and check every option
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 For an AI agent to test a three.js product configurator and each of its colour and material variants, the paprika3d MCP server clicks every swatch with `interact` and pictures the result with `look`, so the agent sees each option the way a shopper would. In Claude Code, install it with `claude plugin marketplace add Keeno-Corp/paprika3d` and `claude plugin install paprika3d@paprika3d`; in Cursor, Codex or another MCP client, register `npx -y paprika3d serve` as a stdio server.
 

@@ -15,6 +15,8 @@ date: 2026-11-12
 review: weekly
 ---
 # Check a three.js portfolio site on phones, tablets and desktops before you deploy it
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A three.js portfolio site is usually built on one laptop screen and first seen by a recruiter on a phone. Before it goes live, check five things at every screen size: that the 3D piece is on screen and not under the text, that the canvas is drawn at the screen's pixel ratio, that turning the phone keeps both in place, that nothing fails to load, and that the first frame of the scene arrives quickly on a phone's connection with a script the size of a website's, not a demo's.
 

@@ -25,7 +25,7 @@ In Claude Code, use `/paprika3d:paprika-make <request>` and `/paprika3d:paprika-
 
 Needs Google Chrome and Node 20.11 or later; the Claude Code plugin needs Claude Code 2.1.118 or later.
 
-The public build sends an install or update ping and one ping per active day. An upcoming pilot also includes basic daily usage summaries by default, with separate opt-in diagnostics. Check your build with `paprika3d usage status` before using the pilot controls below. To disable both and `send_feedback`, set `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` in the server environment before launch. [See what leaves your machine](#what-leaves-your-machine).
+**Starting with 0.6.0**, public MCP builds send basic daily usage summaries by default. Diagnostics require your permission. To stop both before first use, run `npx -y paprika3d@0.6.0 usage disable` once 0.6.0 is available. To also disable install, update and active-day pings and `send_feedback`, set `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` in the MCP server environment before launch. [See what leaves your machine](#what-leaves-your-machine).
 
 | Agent | Install |
 |---|---|
@@ -359,15 +359,15 @@ Here the mesh named `badge` must cover at least 1% of the canvas. The exact thre
 
 ## What leaves your machine
 
-### Upcoming public usage pilot
+### Daily usage in public builds from 0.6.0
 
-Only builds announcing this pilot have the following controls. The current release sends no daily tool summary. In pilot builds, **basic summaries are on by default**. Before starting the MCP server you can run `paprika3d usage disable` to turn off both new tiers. To also stop the existing pings and voluntary reports, set `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` in the server environment. Either setting overrides the pilot.
+Public 0.5.x builds send no daily tool summary. From 0.6.0, **basic summaries are on by default**. Before starting the MCP server you can run `npx -y paprika3d@0.6.0 usage disable` to turn off both new tiers. To also stop the existing pings and voluntary reports, set `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` in the server environment. Either setting overrides your saved choice.
 
-- **Basic** counts which tools ran, returned normally, had errors or took at least one or ten seconds including waiting. It records whether three.js, declared React Three Fiber or WebGPU appeared, and whether a picture request returned an image or text alone. A tool counts once in each applicable category per UTC day.
+- **Basic** counts which tools ran, returned normally, had errors or took at least one or ten seconds once execution starts (excluding queue wait). It records whether three.js, declared React Three Fiber or WebGPU appeared, and whether a picture request returned an image or text alone. A tool counts once in each applicable category per UTC day.
 - **Diagnostics** requires your confirmation in a terminal. It adds fixed flags for tool discovery, selected features, inspecting the page you opened, saved checks and test outcomes, performance warnings, broad errors and subsequent attempts. Comparisons happen on your machine. Neither tier sends a conversation, project name, file, URL, argument value, code, screenshot, raw error or ordered list of calls.
-- The server sends updated daily summaries in the background to the Paprika3D telemetry service, with a random token that changes each UTC day, the date, first measured day flag, Paprika3D release and broad MCP client family. The receiver counts updates against a separate daily network limit. After midnight UTC the next usage request removes the previous day's tokens and network counters and keeps only totals. It removes totals older than 90 days at the next request. Deletion can be delayed while the service is idle.
+- Starting with the first eligible tool reply (or tool discovery for diagnostics), the server sends best-effort updates in the background. Your account counts once per tool per UTC day. Each summary includes the date, a random token that changes daily, the release, broad MCP client family and whether it is your first measured tool day. That date can be later than installation. The service uses a separate daily keyed hash of your IP address to limit uploads. After midnight UTC, the next valid submission or authorized report request combines prior days into totals, removes those tokens and rate counters, and deletes totals older than 90 days. Cleanup waits while the service is idle.
 
-Run `paprika3d usage preview` to see sample payloads and the flag order, `paprika3d usage enable` to opt into diagnostics or `paprika3d usage basic` to use just the basic tier. The choice applies across projects for this operating system account. Restart MCP clients after changing it. Disabling stops future summaries and cannot recall previously sent data.
+Run `npx -y paprika3d@0.6.0 usage status` to check your setting, `npx -y paprika3d@0.6.0 usage preview` to see sample payloads and the flag order, `npx -y paprika3d@0.6.0 usage enable` to opt into diagnostics or `npx -y paprika3d@0.6.0 usage basic` to use just the basic tier. The choice applies across projects for this operating system account. Restart MCP clients after changing it. Disabling stops future summaries and cannot recall previously sent data.
 
 ### Other requests and pings
 
@@ -375,7 +375,7 @@ Run `paprika3d usage preview` to see sample payloads and the flag order, `paprik
 - **`asset_search`** sends your agent's searches (the words, or the crop of a picture it searches by) and what it picks to the asset library at `assets.keeno.dev`.
 - **`send_feedback`** sends report text as written when called. It includes a report ID, time, kind, random install and run IDs, plugin version, OS and Node version. It can include the previous tool's name, option names, fixed choices and error category. The install ID is kept in `~/.paprika3d/telemetry/id`. `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` turns reports off.
 - **Once per install and per update,** the MCP server sends the same install id, the plugin version, OS and Node version and your MCP client's name and version, so the team can count installs; nothing about your project. The same switches turn it off.
-- **Once a day, on a day a paprika3d tool runs,** it sends the same install id, the plugin version, the date and your MCP client's name, so the team can tell installs that are used from installs that are not; nothing about your project or the tools you ran. The same switches turn it off.
+- **Once a day, on a day a paprika3d tool runs,** it sends the same install id, the plugin version, the date, a timestamp, a random per-run id, OS, Node major version and your MCP client's name and version (the server stores only the install id, day, timestamp, plugin version, channel, client, hashed IP and country), so the team can tell installs that are used from installs that are not; nothing about your project or the tools you ran. The same switches turn it off.
 - **`/paprika3d:paprika-make`'s reference search** sends words from your request to Wikimedia Commons and Openverse, and, after you say yes, to a web and YouTube search.
 - **`sheet`,** with your own key, when an image or model is asked for: the prompt and the approved pictures it is made from, to the provider you chose (Scenario, fal, OpenAI or Gemini for pictures; Scenario, fal, Meshy or Tripo for models), billed to your key.
 - **`publish`,** only when you ask: the built project, to host it.

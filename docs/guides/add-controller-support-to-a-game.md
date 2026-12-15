@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to add controller support to a game (Gamepad API, three.js)
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A browser game can read an Xbox, PlayStation or most other USB and Bluetooth controllers with no extra library: the browser has the Gamepad API built in. It works differently from the keyboard, and that difference is where first attempts go wrong. Keys send events when they go down and up; a gamepad sends none for its buttons and sticks. Instead, the game asks for the pad's current state once every frame with `navigator.getGamepads()` and decides for itself what changed. This page shows the four pieces that make that work, in a small three.js game (three.js is a JavaScript library that draws 3D graphics in a web page) that plays with a controller or the keyboard.
 

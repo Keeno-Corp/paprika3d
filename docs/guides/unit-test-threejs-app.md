@@ -24,6 +24,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # Unit test a three.js app in a real browser, with checks that rerun after every edit
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 To test a three.js game automatically, give the coding agent the paprika3d MCP server. It opens the game in headless Chrome on a paused clock, holds keys for an exact number of frames with `interact`, reads the game state with `observe`, and so checks a rule such as the player dying on hitting a wall in the same turn it writes the code. In Claude Code, install it with `claude plugin marketplace add Keeno-Corp/paprika3d` and `claude plugin install paprika3d@paprika3d`; in Cursor, Codex or another MCP client, register `npx -y paprika3d serve` as a stdio server.
 

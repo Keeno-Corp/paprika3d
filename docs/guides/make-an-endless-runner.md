@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make an endless runner game in three.js: the world moves, the runner stays
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 In an endless runner, the runner does not really go anywhere. It stays in one spot in front of the camera, and the world slides toward it. A path piece that has gone behind the camera is picked up and put back at the far end, so the game never builds an endless world: it keeps reusing about a dozen pieces. Make the speed creep up with the distance run, put a gap or a corner on some of the new pieces, and you have Temple Run, Subway Surfers or the Chrome dinosaur in its smallest form.
 

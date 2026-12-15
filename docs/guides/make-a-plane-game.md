@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a plane game in three.js: flying through hoops
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A plane game needs three things a walking game does not: the plane can point in any direction, it always moves forward along its nose, and its speed decides whether it stays in the air. Many people asking this have seen a browser flight game that Pieter Levels (levelsio) made with AI coding tools and shared in public, and want one of their own. This page builds the smallest version: a paper plane flying through six hoops over a few islands, in one file you can paste. It is not a flight simulator, and a section below says what a real one adds. Then it shows how an AI agent can fly the game itself to check it.
 

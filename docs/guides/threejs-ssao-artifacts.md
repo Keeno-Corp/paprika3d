@@ -14,6 +14,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # three.js SSAO artifacts: glass that darkens like a solid box, halos on the wall, and what the pass costs
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 ## What an ambient occlusion pass sees
 

@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make sound effects for a game in code, with no audio files, in three.js
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A game's sound effects come from one of two places: recordings, which you download or make and then play from a file, or a few lines of code that build the sound from numbers when it plays. For a first browser game, code is the quicker start. There are no files to find, no licences to check and nothing to load, and the short blips, jumps, coins and bumps of arcade games are made exactly this way. This page shows how such a sound is built, how to play it at the moment something happens, and how to check which events make a sound.
 

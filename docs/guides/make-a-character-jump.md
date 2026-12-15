@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a character jump: gravity, platforms and checkpoints in a three.js platformer
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A jump is two numbers. One is the character's speed upward, which the jump key sets to a fixed value. The other is gravity, which takes a little of that speed away on every frame, so the character slows, stops at the top and comes back down faster and faster. When its feet reach the top of a platform while it is falling, it stands there and the upward speed goes back to zero. Everything a platformer adds (a double jump, a short hop, checkpoints) sits on top of those few lines.
 

@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a memory game in three.js: cards that flip and match
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A memory game, also called a matching game or Concentration, lays cards face down in a grid. The player turns two over. If they show the same picture, they stay face up; if not, they turn back, and the player tries to remember where each one was. The round ends when every pair is face up, and fewer moves is a better game. It is a common first game, often made for a child, and its rules fit in about thirty lines of code.
 

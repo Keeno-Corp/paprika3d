@@ -18,6 +18,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # Why are my three.js glTF textures black on iPhone? GPU memory and the Safari bug
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Short answer: the textures are usually too big for the phone. Each one costs width × height × 4 bytes on the GPU (plus a third for mipmaps), whatever its file size, and when an iPhone runs out the last textures to load draw black or Safari reloads the page. If the page runs a three.js older than r136, a Safari `createImageBitmap` bug does the same thing, and upgrading three.js fixes it. Shrink the textures (2048 px at most, often 1024), cap the pixel ratio at 2, and add up the total before you ship.
 

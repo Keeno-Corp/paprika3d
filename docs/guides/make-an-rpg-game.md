@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make an RPG game in three.js: turn-based fights, XP and levels
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 An RPG (role-playing game) is a game where you play a hero who grows stronger as you play. Pokémon, Zelda, Final Fantasy and Undertale look very different, but they share a core: a world to walk around in, fights, and numbers that describe the hero and go up with experience. Pokémon and Undertale fight in turns, Undertale with a dodging game during the enemy's turn; Zelda fights in real time. This page builds the turn-based kind, because it is the one most people mean by "an RPG like Pokémon", and because a turn-based fight is easier to get right in a first game.
 

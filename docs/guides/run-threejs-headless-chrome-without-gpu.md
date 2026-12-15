@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # Run three.js in headless Chrome without a GPU, and know what drew the frame
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Yes, three.js runs in headless Chrome with no GPU: Chrome draws WebGL 2 in software with SwiftShader, and the switch `--enable-unsafe-swiftshader` keeps that working as Chrome turns off its automatic fallback. The picture matches a GPU's, but frame times do not, so check which renderer drew the frame before trusting a timing. paprika3d does both for a coding agent: it starts headless Chrome with that switch and names the renderer on a `GPU` line in every reply that times a frame. In Cursor, Codex, opencode or any other MCP client, add the stdio server `npx -y paprika3d serve`; in Claude Code it is a plugin, one line under [Install](#install).
 

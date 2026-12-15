@@ -19,6 +19,8 @@ date: 2026-11-12
 review: weekly
 ---
 # AI game playtesting: test a three.js game with a coding agent
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 To test a three.js game with an AI coding agent, have it open the game in a real browser, play on a paused clock, and compare the resulting game state with what should happen. The paprika3d MCP server gives the agent frame-by-frame input, canvas screenshots, and state it can assert. A passing play can become a regression check instead of a set of instructions someone has to repeat by hand.
 

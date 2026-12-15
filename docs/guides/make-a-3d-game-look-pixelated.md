@@ -18,6 +18,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How do I make a 3D game look pixelated? Pixel art in three.js
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Short answer: draw the scene small and enlarge it without blur (`renderer.setPixelRatio(1 / 4)`, `antialias: false` and the CSS line `canvas { image-rendering: pixelated; }`), keep a few flat colours with light in hard steps (`MeshToonMaterial` with a three-step gradient map), and add dark one-pixel outlines (`EdgesGeometry`). The models can stay plain shapes. A coding agent cannot see whether the pixels came out crisp, so the last section has it check with the paprika3d plugin: `look` zooms into the canvas, compares it with a full-resolution picture and counts the colours.
 

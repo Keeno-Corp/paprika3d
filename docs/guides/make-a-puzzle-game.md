@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a puzzle game in three.js: pushing boxes onto targets
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A puzzle game gives the player a fixed situation, a few strict rules and a goal that takes thought to reach. Nothing chases the player and nothing is timed; the challenge is working out the order of moves. That makes a puzzle a friendly first game to build: the rules are short, the screen barely moves, and when something goes wrong it is easy to say exactly which move went wrong.
 

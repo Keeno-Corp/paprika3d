@@ -13,6 +13,8 @@ date: 2026-11-12
 review: weekly
 ---
 # Windsurf browser preview on a three.js game, and what the agent can check there
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Windsurf's preview shows a three.js game in a browser pane next to the agent, and you can send the agent page elements and console errors from it. A game drawn in one `<canvas>` gives it one element with no boat or rock in it, so the agent cannot tell from the preview where things are or what happens when you steer. To give it a browser it can play the game in, add paprika3d's MCP server to Windsurf's MCP config, under `mcpServers`: `"paprika": { "command": "npx", "args": ["-y", "paprika3d", "serve"] }`.
 

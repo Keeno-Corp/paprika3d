@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make an open world game in three.js: a small island to explore
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 An open world game is one big connected place the player can walk across in any order, instead of a row of levels played one after another. The games people have in mind when they ask, such as GTA, were made by large teams over years. The way in for one person is a small world with the same parts: land to walk on, things to find anywhere on it, a map, and a few tricks that keep the computer from drawing the whole world every frame. This page builds that as an island with five beacons to light, in one file, and then says plainly what a game like GTA adds.
 

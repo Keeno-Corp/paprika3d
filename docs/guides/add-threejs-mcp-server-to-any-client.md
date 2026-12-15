@@ -14,6 +14,8 @@ date: 2026-12-09
 review: weekly
 ---
 # Add a three.js MCP server to Gemini CLI, VS Code, Windsurf, Cline, Zed and more
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 The server is the same everywhere: `npx -y paprika3d serve`, a stdio MCP server published on npm as [`paprika3d`](https://www.npmjs.com/package/paprika3d). Only the command or the config file differs from client to client. Each section below is complete on its own; Claude Code, Codex and Antigravity have their own pages: [Install](/install) for the Claude Code plugin, [Codex](/guides/threejs-mcp-server-codex) and [Antigravity](/guides/threejs-mcp-server-antigravity).
 

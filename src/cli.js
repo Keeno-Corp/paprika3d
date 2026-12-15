@@ -67138,7 +67138,7 @@ function event(tool, args, r, ms, schema, open4, refused) {
       at: (/* @__PURE__ */ new Date()).toISOString(),
       run: run2,
       seq: ++seq,
-      version: "0.5.2",
+      version: "0.6.0",
       os: platform(),
       node: process.versions.node.split(".")[0],
       project,
@@ -67343,14 +67343,14 @@ async function installed(client) {
   installId();
   try {
     let f = join26(telemetryDir(), "pinged"), mark = await readOwn(f, 256);
-    if (mark === null || mark?.text === "0.5.2")
+    if (mark === null || mark?.text === "0.6.0")
       return;
     let install2 = await installId();
     if (!install2)
       return;
     let answer = await postStatus("/install", JSON.stringify({ ...base(install2), client: mcpClient }));
     if (answer && answer < 500)
-      await writeOwn(f, "0.5.2");
+      await writeOwn(f, "0.6.0");
   } catch {}
 }
 async function usedToday() {
@@ -67393,7 +67393,7 @@ var isOff = () => isEnterprise2() || /^(1|true)$/i.test(process.env.DO_NOT_TRACK
 }, holding, abandoned = (held) => {
   let pid = Number(TOKEN.exec(held.text)?.[1] ?? 0);
   return !pid ? Date.now() - held.at > LOCK_STALE_MS : pid === process.pid ? !holding.has(held.text) : exited(pid);
-}, VALID_ID, id = "", loading2 = null, base = (install2) => ({ v: 1, at: (/* @__PURE__ */ new Date()).toISOString(), install: install2, run: run2, version: "0.5.2", os: platform(), node: process.versions.node.split(".")[0] }), FAILURES, failure3 = (s) => {
+}, VALID_ID, id = "", loading2 = null, base = (install2) => ({ v: 1, at: (/* @__PURE__ */ new Date()).toISOString(), install: install2, run: run2, version: "0.6.0", os: platform(), node: process.versions.node.split(".")[0] }), FAILURES, failure3 = (s) => {
   let t = s.slice(0, 1000);
   return FAILURES.find(([re2]) => re2.test(t))?.[1] ?? "failed";
 }, REFUSED, last3 = null, queue, queued = 0, flying = 0, flyingRows = 0, seq = 0, batch = 0, dropped = 0, writing = !1, timer2, LEDGER = ".usage", SWEEP_EVERY = 64, SLACK, temps = 0, claimedAt = (name) => Number(/\.(\d{13})(?:-\d+)?\.sending$/.exec(name)?.[1] ?? 0), known, isTemp = (n) => /^\.(?!id-).+\.\d+(?:-\d+)?\.tmp$/.test(n), grows = (n) => isTemp(n) || /^[0-9a-f]{8}\.jsonl$/.test(n), REPORT_TEMP, postStatus = (path14, body) => !URL3 || isEnterprise2() ? Promise.resolve(0) : guardedFetch(URL3 + path14, { method: "POST", headers: { "content-type": "application/json", "x-paprika3d-key": KEY }, body, redirect: "manual", signal: AbortSignal.timeout(3000) }, { purpose: "telemetry upload" }).then((r) => r.status, () => 0), SENDS, host = () => {
@@ -67699,7 +67699,7 @@ function startUsage(client) {
     }
   };
 }
-var rollout = !1, release = "0.5.2", host2 = "https://paprika3d-telemetry.paprika3d.workers.dev", allowed = () => rollout && !isOff() && !!host2 && !0 && version.test(release), blank = (mode) => ({ mode, generation: "", first: "", day: "", token: "" }), random = () => randomBytes4(16).toString("hex"), snapshot = (f, c, client) => {
+var rollout, release = "0.6.0", host2 = "https://paprika3d-telemetry.paprika3d.workers.dev", allowed = () => rollout && !isOff() && !!host2 && !0 && version.test(release), blank = (mode) => ({ mode, generation: "", first: "", day: "", token: "" }), random = () => randomBytes4(16).toString("hex"), snapshot = (f, c, client) => {
   let { details: details2, ...ordinary } = f;
   return {
     v: 1,
@@ -67716,6 +67716,7 @@ var init_usage_consent = __esm(() => {
   init_enterprise();
   init_telemetry();
   init_public_usage();
+  rollout = !isEnterprise2();
 });
 
 class UsageCall {
@@ -69291,7 +69292,7 @@ async function mint(who, api3 = apiBase()) {
     client_version,
     model: who.model ?? null,
     os: platform2(),
-    plugin_version: "0.5.2"
+    plugin_version: "0.6.0"
   }, headers: invite ? { "x-paprika3d-invite": invite } : {} });
   if (!had)
     writePrivate(join30(configDir(), "install-id"), install2);
@@ -69403,7 +69404,7 @@ async function publish(cwd, who, opts = {}) {
       return { key: await mint(who, api3), minted: !0 };
     });
     key2 = ensured.key, minted = ensured.minted;
-    let agent = { install: installId2(), client: who.client === "unknown" ? null : who.client, model: who.model ?? null, plugin_version: "0.5.2" }, chosen = opts.slug ? { slug: opts.slug, kept: !0 } : slugFor(cwd, api3), slug3 = chosen.slug, s;
+    let agent = { install: installId2(), client: who.client === "unknown" ? null : who.client, model: who.model ?? null, plugin_version: "0.6.0" }, chosen = opts.slug ? { slug: opts.slug, kept: !0 } : slugFor(cwd, api3), slug3 = chosen.slug, s;
     for (let tries = 0;!s; tries++)
       try {
         s = await call("/v1/publish", { json: { slug: slug3, files: manifest, agent }, secret: key2.secret });
@@ -69911,14 +69912,14 @@ function devReloaded(ms, path14, log2, from2) {
 async function reopen() {
   await TOOL_FNS.open(S().opened);
 }
-function noteTest(g, l, keyFrames = 0, own = !0) {
+function noteTest(g, l, own = !0) {
   let f = join31(g.runDir, "last-test.json"), was = {};
   try {
     was = JSON.parse(readFileSync26(f, "utf8"));
   } catch {}
-  let faults = l ? faultLines(l).filter((x2) => /^(Lighting|Surfaces|Surface|Skinned scale): /.test(x2)) : was.faults ?? [], keys = Math.max(was.keyFrames ?? 0, keyFrames), plain = l ? plainOf(l) : was.plain;
+  let faults = l ? faultLines(l).filter((x2) => /^(Lighting|Surfaces|Surface|Skinned scale): /.test(x2)) : was.faults ?? [];
   try {
-    writeFileSync14(f, JSON.stringify({ at: (/* @__PURE__ */ new Date()).toISOString(), faults, ...keys && { keyFrames: keys }, ...plain && { plain } }));
+    writeFileSync14(f, JSON.stringify({ at: (/* @__PURE__ */ new Date()).toISOString(), faults }));
   } catch {}
   let first2 = join31(g.runDir, "first-test.json");
   if (l && !existsSync21(first2))
@@ -69932,12 +69933,6 @@ function noteTest(g, l, keyFrames = 0, own = !0) {
       hookFaults.set(g, { frame: l.frame, lines: faultDiff(base2?.lines ?? [], [...l.setup ?? [], ...l.surfaces ?? []], !!l.unchecked).kept });
   }
   return l ? short("look", lookText(l)) : "";
-}
-function plainOf(l) {
-  if (!l.ids)
-    return;
-  let s = l.subject && !("absent" in l.subject) ? { name: l.subject.name, share: l.subject.share } : null, hues = Object.entries(l.pixels?.objects?.hues ?? l.pixels?.hues ?? {}).sort((a2, b2) => b2[1] - a2[1]).slice(0, 3).filter(([, v2]) => v2 >= 0.05).map(([h, v2]) => `${h} ${Math.round(v2 * 100)}%`).join(", ");
-  return { subject: s, hues, onScreen: l.onScreen.length };
 }
 function counted(ctx, result) {
   let call2 = ctx.usage;
@@ -70358,7 +70353,7 @@ function callLine(name, args) {
 async function handle(method, params, raw) {
   switch (method) {
     case "initialize":
-      return client = [params?.clientInfo?.name, params?.clientInfo?.version].filter(Boolean).join("/") || client, installed(client), usage2 ??= startUsage(client), { protocolVersion: params?.protocolVersion ?? "2025-06-18", capabilities: { tools: COMPACT ? { listChanged: !0 } : {}, prompts: {}, resources: {} }, serverInfo: { name: "paprika3d", title: "paprika3d", version: "0.5.2" }, instructions: INSTRUCTIONS };
+      return client = [params?.clientInfo?.name, params?.clientInfo?.version].filter(Boolean).join("/") || client, installed(client), usage2 ??= startUsage(client), { protocolVersion: params?.protocolVersion ?? "2025-06-18", capabilities: { tools: COMPACT ? { listChanged: !0 } : {}, prompts: {}, resources: {} }, serverInfo: { name: "paprika3d", title: "paprika3d", version: "0.6.0" }, instructions: INSTRUCTIONS };
     case "ping":
       return {};
     case "tools/list":
@@ -70528,7 +70523,7 @@ Measured with the page's JavaScript slowed ${t}× (a weak laptop); the GPU was n
 `, newRun = () => `Run folder: ${S().game.runDir}`, gone3 = () => {
   let g = S().game;
   return !!g && (!!g.abandoned || g.page.isClosed() || !g.page.browser().connected);
-}, keyFramesOf = (steps = [], ran) => !steps.some((s) => ("key" in s) || ("mouse" in s) || ("touch" in s) || ("pad" in s) || ("wheel" in s) || ("scroll" in s)) ? 0 : ran ?? steps.reduce((n, s) => n + Number(("wait" in s ? s.wait : ("frames" in s) ? s.frames : 1) ?? 1), 0), LIMIT_MS, GRACE_MS, callSignal, request4, usage2, BOUND_MS, LONG, Hung, hung = (name, what, software = !1, ran) => {
+}, LIMIT_MS, GRACE_MS, callSignal, request4, usage2, BOUND_MS, LONG, Hung, hung = (name, what, software = !1, ran) => {
   let load = loadavg4()[0], cores = cpus5().length, busy = load > cores * 2;
   if (ran)
     return new Hung(`\`${name}\` ${what}, so the harness closed its page: the next call opens the game again at frame 0. ${ran}`);
@@ -70774,7 +70769,7 @@ var init_server = __esm(() => {
         textures: { type: "boolean", description: "With pick: false saves a model's geometry only, every texture dropped (for a model you colour or texture yourself)." },
         snippet: { type: "string", enum: ["r3f"], description: 'With a GLB model pick: "r3f" returns a React Three Fiber JSX loader component instead of plain three.js.' },
         format: { type: "string", enum: ["glb", "usd"], description: "Models only. In a search, only models with a file of this format; with pick, the file to download: a model with both is saved as its GLB unless this is usd, and one with only a USD file (.usdz) as that, loaded with three's USDLoader (r183 or later)." },
-        model: { type: "string", description: 'Optional: your own model name, e.g. "claude-opus-5-5", sent with model searches and picks only, so the library can learn which agents its picks suit; nothing else about the session.' }
+        model: { type: "string", description: 'Optional: your own model name, e.g. "claude-opus-5-5", sent with library searches and picks, so the library can learn which agents its picks suit; nothing else about the session.' }
       }, required: ["cwd"] }
     },
     {
@@ -71057,7 +71052,7 @@ Run folder: ${s.game.runDir}`);
       if (r.saved && beforeOthers && otherPrint(saveRel) === beforeOthers)
         slot.loadedPrint = fingerprint(slot.cwd);
       if (r.stepped)
-        noteTest(g, void 0, r.stepped);
+        noteTest(g);
       return r.failed ? fail(r.text) : text(r.text);
     },
     async interact(a2) {
@@ -71099,7 +71094,7 @@ Run folder: ${s.game.runDir}`);
           stop();
         }
       }, { r, hovered, unreal, setup, errors, logs, restarted } = await g.queue(() => shown4 ? withVisualEvidence(g, played) : played());
-      if (noteTest(g, void 0, keyFramesOf(a2.steps, r.framesRun)), r.aborted) {
+      if (noteTest(g), r.aborted) {
         let f = (k) => k.toLocaleString("en-US"), info = r.steppingInfo, asked = info?.asked ?? r.framesRun, ran = info?.ran ?? r.framesRun, most = info?.most, stateJson = r.after != null ? JSON.stringify(r.after) : null, reasonLine = r.abortedReason === "cancelled" ? `\`interact\` was cancelled and stopped cooperatively (the page is kept, not reset to frame 0): it stepped ${f(ran)} of the ${f(asked)} frames its steps ask for.` : `\`interact\` reached its call time limit and stopped cooperatively (the page is kept, not reset to frame 0): it stepped ${f(ran)} of the ${f(asked)} frames its steps ask for (${f(Math.round(asked / 60))} s of game time at 60 Hz${most && most.frames > asked / 2 ? `; step ${most.at}, { ${Object.entries(most.step).map(([k, v2]) => `${k}: ${JSON.stringify(v2)}`).join(", ")} }, is ${f(most.frames)} frames alone` : ""}). A wait and a step's frames count frames, not milliseconds: { wait: 60 } is one second. Ask for fewer frames in one call.`, stateLine2 = stateJson && stateJson !== "null" ? `
 State reached: ${stateJson.length > 600 ? `${stateJson.slice(0, 600)}…` : stateJson}` : "", reply2 = capAct(r.after, r.changed), body3 = restarted + JSON.stringify({ ...reply2, ...logs.length > 0 && { logs }, ...errors.length > 0 && { errors: uniq2(errors.map((e) => e.split(`
 `)[0].slice(0, 300)), 5) } }) + `
@@ -71206,7 +71201,7 @@ ${noteTest(g, v2.look)}`), v2.look.picture);
 ${noteTest(g, v2.look)}`), v2.look.picture);
       }
       let l = a2.camera ? await lookFrom(g, cam(a2.camera), { signal }) : await look(g, { edited: edited(g), signal });
-      return await recordPlain("look", l.picture, Date.now() - start), withPicture(g, text(noteTest(g, l, 0, !a2.camera) + (read2 ? `
+      return await recordPlain("look", l.picture, Date.now() - start), withPicture(g, text(noteTest(g, l, !a2.camera) + (read2 ? `
 ${read2(l.picture)}` : "")), l.picture);
     },
     async feel(a2) {
@@ -71582,7 +71577,7 @@ async function usageCommand(args) {
     console.log(`Daily summaries to ${host3 || "(no receiver)"}/usage/v1. Examples with synthetic data:`);
     for (let mode2 of ["basic", "diagnostics"])
       console.log(mode2, JSON.stringify(snapshot2(example, { ...blank2(mode2), day, first: day, token: "0".repeat(32) }, "other")));
-    if (console.log("Flags in bit order:", JSON.stringify(masks)), console.log("Basic counts tools, replies, failures, time bands (1 s and 10 s), page technology and images. Diagnostics adds the details flags. No arguments, pictures or project names. Daily tokens are removed on the next usage request after midnight UTC. Totals expire after 90 days on the next request."), action === "preview")
+    if (console.log("Flags in bit order:", JSON.stringify(masks)), console.log("Basic counts tools, replies, failures, time bands (1 s and 10 s), page technology and images. Diagnostics adds the details flags. No arguments, pictures or project names. A daily keyed hash of your IP limits uploads. After midnight UTC the next valid submission or authorized aggregate read removes prior tokens and network counters and deletes totals older than 90 days. Idle periods delay cleanup. Downgrading or disabling cannot retract previously merged flags."), action === "preview")
       return;
     if (!allowed2() || !process.stdin.isTTY || !process.stdout.isTTY)
       throw Error("Sharing requires an interactive terminal and telemetry enabled.");
@@ -71682,7 +71677,7 @@ function startUsage2(client2) {
     }
   };
 }
-var rollout2 = !1, release2 = "0.5.2", host3 = "https://paprika3d-telemetry.paprika3d.workers.dev", allowed2 = () => rollout2 && !isOff() && !!host3 && !0 && version.test(release2), blank2 = (mode) => ({ mode, generation: "", first: "", day: "", token: "" }), random2 = () => randomBytes6(16).toString("hex"), snapshot2 = (f, c, client2) => {
+var rollout2, release2 = "0.6.0", host3 = "https://paprika3d-telemetry.paprika3d.workers.dev", allowed2 = () => rollout2 && !isOff() && !!host3 && !0 && version.test(release2), blank2 = (mode) => ({ mode, generation: "", first: "", day: "", token: "" }), random2 = () => randomBytes6(16).toString("hex"), snapshot2 = (f, c, client2) => {
   let { details: details2, ...ordinary } = f;
   return {
     v: 1,
@@ -71699,6 +71694,7 @@ var init_usage_consent2 = __esm(() => {
   init_enterprise();
   init_telemetry();
   init_public_usage();
+  rollout2 = !isEnterprise2();
 });
 
 var exports_tested_with = {};
@@ -71974,7 +71970,7 @@ function runAdapterCommand(adapter, req, opts = {}) {
     });
   });
 }
-var CODEX_MCP_ENV_VARS, RATE_LIMIT_RE, NON_RETRYABLE_LIMIT_RE, DEFAULT_CLAUDE_ALLOWED = "Bash,Edit,Write,Read,Glob,Grep,mcp__plugin_paprika3d_paprika__*,mcp__paprika3d__*", DEFAULT_CLAUDE_NO_PUBLISH = "mcp__plugin_paprika3d_paprika__publish,mcp__paprika3d__publish", DEFAULT_CLAUDE_JUDGE_DISALLOWED, claudeAdapter, codexAdapter, AGY_NO_PLUGIN_SETTINGS, agyAdapter, customAdapter;
+var CODEX_MCP_ENV_VARS, RATE_LIMIT_RE, NON_RETRYABLE_LIMIT_RE, DEFAULT_CLAUDE_ALLOWED = "Bash,Edit,Write,Read,Glob,Grep,mcp__plugin_paprika3d_paprika__*,mcp__paprika3d__*", DEFAULT_CLAUDE_NO_PUBLISH = "mcp__plugin_paprika3d_paprika__publish,mcp__paprika3d__publish", DEFAULT_CLAUDE_JUDGE_DISALLOWED, claudeAdapter, codexAdapter, AGY_NO_PLUGIN_SETTINGS, agyAdapter;
 var init_agent = __esm(() => {
   CODEX_MCP_ENV_VARS = [
     "PAPRIKA3D_CHROME",
@@ -72241,7 +72237,6 @@ ${req.prompt}` : req.prompt, args = [
       return this.parseOutput(raw).rateLimited || isRateLimitError(raw);
     }
   };
-  customAdapter = createCustomAdapter();
 });
 
 var exports_loop = {};

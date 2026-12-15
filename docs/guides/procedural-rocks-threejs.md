@@ -14,6 +14,8 @@ date: 2026-12-10
 review: weekly
 ---
 # Procedural rocks in three.js: erosion boulders, basalt cliffs and MarchingCubes SDF arches
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Stretched icosahedrons immediately give away procedural terrain in three.js, and standard heightfields cannot form overhangs, sea stacks or pierced stone arches. paprika3d's `procedural-rocks` skill combines `reed-soul/SeedRock` (MIT) with Three.js `MarchingCubes` SDF polygonization (MIT) in a plain WebGL2 module that builds erosion-sculpted boulders, hexagonal basalt cliffs and watertight SDF rock formations with slope-aware strata, moss and binary `.glb` export.
 

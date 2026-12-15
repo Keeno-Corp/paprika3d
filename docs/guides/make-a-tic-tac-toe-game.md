@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a tic tac toe game in three.js with a computer player
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Tic tac toe (noughts and crosses) is a 3 by 3 board where two players take turns marking squares, X and O, and the first to get three in a row, a column or a diagonal wins; a full board with no line is a draw. It is a common first game because the rules fit in a few lines, and it is the classic first place to write a **computer opponent**, the part people ask about most ("Simple tic-tac-toe AI" on Stack Overflow has more than 20,000 views). The whole game takes five parts:
 

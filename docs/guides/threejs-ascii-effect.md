@@ -14,6 +14,8 @@ date: 2026-12-10
 review: weekly
 ---
 # Three.js ASCII shader: living ASCII art loops and 3D AsciiPass
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Standard ASCII filters map pixel brightness to static characters, which turns 3D silhouettes and diagonal edges into blocky noise. paprika3d's `living-ascii` skill (built on `yusen-dev/living-ascii`, MIT) solves this with a directional 5x7 stroke-glyph shader: every cell inspects local edge orientation and selects a glyph whose stroke turns along the contour, running at real-time WebGL2 frame rates on either a 3D three.js scene or an animated still photo.
 

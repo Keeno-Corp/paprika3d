@@ -17,6 +17,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # Vibe coding bugs: why does every AI fix break something else?
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 **Short answer:** the AI rewrites a whole function to add one feature and drops a line that quietly did another job, and nobody replays the old features after the change. Stop it with one change per request, a written list of what works that you replay after every answer, a saved copy (a git commit) of each working version, and fix requests that name the broken line of the list and the change that broke it. With paprika3d, the coding agent keeps that list as saved checks it replays itself after every edit, so a broken feature is named the moment the change lands, not three requests later. Add it to Claude Code with the first line; Cursor, Codex, opencode, VS Code or any other MCP client runs the second line as a stdio server, Codex as `codex mcp add paprika -- npx -y paprika3d serve` (every client step by step on the [install page](/install?ref=vibe)):
 

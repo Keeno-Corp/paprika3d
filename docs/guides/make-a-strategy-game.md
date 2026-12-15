@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a strategy game in three.js: select units and send them around obstacles
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 In a strategy game you do not steer one character. You command a group: you pick some units, tell them where to go, and they work out how to get there by themselves. A **real-time strategy** game (an RTS, such as StarCraft or Age of Empires) runs that while the clock keeps going; a **turn-based** one waits for each side to move, as chess does. Either way, three pieces come first, and every strategy game you have played is built on top of them:
 

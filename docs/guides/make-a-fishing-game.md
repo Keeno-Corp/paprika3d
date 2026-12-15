@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a fishing game in three.js: a boat, a cast and a bite
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A fishing game is a loop of four moments: you cast, you wait, a fish bites, and you reel in at the right moment or lose it. Under that loop sits a lake whose water moves, and a boat and a float (the bobber) that move with it. Each part is small. This page builds all of them in one file you can paste, explains each piece in plain words, and then shows how an AI agent can play the game to check its own work.
 

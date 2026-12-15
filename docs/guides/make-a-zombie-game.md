@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a zombie game in three.js: waves of enemies in a top-down yard
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A zombie game is a survival game: enemies keep coming, each group larger and faster than the last, and you last as long as you can. For a first one, seen from above, it takes four parts. A player who walks around a yard. A way to aim and shoot, here toward the mouse pointer. Zombies that appear at the edges and walk at the player. And the part that makes it a zombie game rather than a shooting gallery: **waves**, written as a short list that says how many zombies come, how fast they walk and how far apart they arrive, with a few seconds of calm between one wave and the next. Everything on this page fits in one HTML file you can paste and play.
 

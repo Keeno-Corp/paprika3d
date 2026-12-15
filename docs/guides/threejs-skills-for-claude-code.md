@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-12-08
 ---
 # Three.js agent skills: which ones let the agent check its scene?
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 The three.js agent skills that pay off are the ones that come with a way to look at the result. A skill is a folder with a `SKILL.md` that Claude Code, Codex, Cursor or opencode loads when the task matches: text about how to build a scene and which mistakes to avoid. It cannot open the page. paprika3d's skills on GitHub at [Keeno-Corp/paprika3d](https://github.com/Keeno-Corp/paprika3d) (`threejs-game`, `threejs-test`, `threejs-perf`, `threejs-screenshot` and others) ship with the MCP tools they point to (`open`, `look`, `interact`), so the agent can check what its code drew. In Claude Code the plugin installs both:
 

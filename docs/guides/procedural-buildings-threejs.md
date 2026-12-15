@@ -14,6 +14,8 @@ date: 2026-12-10
 review: weekly
 ---
 # Procedural buildings in three.js: modular city blocks, hard-surface props and GLB export
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Plain textured boxes make a three.js city look empty, while hand-modelling storefronts, balconies and street furniture eats hours. paprika3d pairs two MIT-licensed procedural asset skills in plain WebGL2 three.js: `procedural-buildings` (adapted from `achrefelouafi/BuildingGeneratorThreeJS`) for instanced multi-story architecture, and `prop-craft` (original paprika3d MIT kit) for seven parametric hard-surface props with matched canvas PBR maps and `.glb` export.
 

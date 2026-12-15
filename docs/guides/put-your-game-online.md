@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to put your game online and send friends a link to a three.js game
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A browser game is a folder of files: an `index.html` page and everything it loads (scripts, models, pictures, sounds). Putting it online means copying that folder to a host, a computer that hands the files to anyone who visits a link, and several hosts do this for free. The upload itself takes a few minutes. What goes wrong the first time is almost always the folder: a file the game needs was left out, or a path points at something on your own computer. So this page makes the folder complete first, tests it, and then puts it on itch.io, GitHub Pages or Netlify.
 

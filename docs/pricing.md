@@ -4,6 +4,8 @@ description: paprika3d's planned hosted tier for three.js teams: models, texture
 meta: paprika3d hosted tier for three.js: served assets from the asset CDN, hosted GPU renders, team runs. The MCP server and plugin stay free. Join the waitlist.
 ---
 # paprika3d pricing: the free three.js MCP server, and a hosted tier on the waitlist
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 paprika3d, the three.js MCP server and Claude Code plugin, is free and open source (Apache-2.0), and it stays that way. A hosted tier is coming for what a laptop does badly: generating new 3D models with no vendor account, serving a game's models from a CDN, rendering on a real GPU, and sharing runs across a team. It has no price yet; the people on the waitlist help set it.
 

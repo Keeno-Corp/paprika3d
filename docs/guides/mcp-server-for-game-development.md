@@ -14,6 +14,8 @@ date: 2026-11-12
 review: weekly
 ---
 # MCP server for game development in three.js: build and test 3D web games with Claude Code, beside Unity, Godot and Blender MCP
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 For a 3D web game built with three.js, the MCP server for game development is paprika3d: an MCP server plus Claude Code skills that let the agent run the game in headless Chrome, play it, measure it and test it. The MCP servers for game development that most people find first each connect a coding agent to an engine's editor: Unity MCP, Godot MCP and Blender MCP. A browser game made with three.js has no editor; it is a web page, so the MCP server it needs is one that opens the page, plays it with keys and clicks, measures it and builds its models in code. paprika3d is that server. In Claude Code: `claude plugin marketplace add Keeno-Corp/paprika3d`, then `claude plugin install paprika3d@paprika3d`; in any other MCP client, register `npx -y paprika3d serve` as a stdio server.
 

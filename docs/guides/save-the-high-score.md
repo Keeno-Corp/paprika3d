@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to save the high score of a game in the browser, for a three.js game
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A browser game keeps its high score in **localStorage**: a small store of text values that the browser keeps for each website on that computer, and that is still there after the tab and the browser are closed. Each value is saved under a name, its **key**. Saving a high score takes four rules:
 

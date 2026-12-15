@@ -23,6 +23,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # Find out why a three.js model is not visible
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 ## The problem
 
@@ -208,15 +210,14 @@ look {}
 
 Pixels: brightness 0%, colour saturation 0%, 100% near black, 0% blown out. Mostly black: a blank or unlit frame? Pale: little colour.
 On screen (0):
-Never visible: cube (1.01 units, in view)
-In view but no pixel: too small for the scene (check its size against the scene), hidden behind something, or not drawn.
+Never visible: cube (1.01 units, camera inside (FrontSide backfaces are culled))
 
 eval {"code": "const lights = []; scene.traverse(o => { if (o.isLight) lights.push(o.type); }); return { camera: camera.position.toArray(), cube: find(\"cube\").position.toArray(), lights }"}
 
 {"camera":[0,0,0],"cube":[0,0,0],"lights":[]}
 ```
 
-The page has two faults, and the frame hides both. A new camera and a new mesh both start at the origin, so the camera is inside the cube, where every face points away from it and is culled. The `Never visible` hint does not name this case: the cube is "in view" because the camera is inside its box, and it is the positions from `eval` that show it. The second fault waits behind the first:
+The page has two faults, and the frame hides both. A new camera and a new mesh both start at the origin, so the camera is inside the cube, where every face points away from it and is culled. `Never visible` names that first fault directly (`camera inside (FrontSide backfaces are culled)`), and `eval` confirms both sit at `[0, 0, 0]` while also exposing the second fault waiting behind it (`lights: []`):
 
 ```text
 eval {"code": "camera.position.set(0, 1, 3); camera.lookAt(0, 0, 0); return \"moved\""}
@@ -310,14 +311,14 @@ World's edge: 6% of the picture is background below the horizon, in [0, 386, 127
 On screen (2):
 sea 43% [0, 437, 1279, 799] 400 × 400 units
 boat 2.8% [325, 549, 598, 654] 6 × 2 units, across the view
-Never visible: lighthouse (30 units, behind the camera)
+Never visible: lighthouse (30 units, past the far plane (camera.far = 100))
 
 eval {"code": "const l = find(\"lighthouse\"); return { near: camera.near, far: camera.far, lighthouse: +camera.position.distanceTo(l.position).toFixed(1) }"}
 
 {"near":0.1,"far":100,"lighthouse":170.5}
 ```
 
-Read the `Never visible` line with care here: the lighthouse is in front of the camera, 170.5 units away, and `look` reports it as "behind the camera". Today `look` gives the same label to an object behind the camera and one beyond the far plane, so when a named object is "behind the camera" in a picture that faces it, compare its distance with `camera.far` as the `eval` above does. The `World's edge` line has the same blind spot: the sea is 400 units across, and the sky band under the horizon is where the far plane cut it, not where it ends.
+`Never visible` names the far-plane clip directly (`past the far plane (camera.far = 100)`), and `eval` gives the exact distance (170.5 units) to compare against `camera.far`. The `World's edge` line still flags the sky band under the horizon because the sea is 400 units across and the far plane cuts it before it ends.
 
 To see the "disappears when I zoom out" thread's fault, `look` with `cameras` pictures the same moment from several distances in one call, as `OrbitControls` would place the camera when zooming out:
 

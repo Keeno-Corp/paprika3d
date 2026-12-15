@@ -14,6 +14,8 @@ date: 2026-11-12
 review: weekly
 ---
 # Claude Code 3D website: a three.js landing page checked at every screen size and scroll stop
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Claude Code can build a 3D website with three.js: a landing page whose 3D object turns, opens or moves as the visitor scrolls, in one HTML file or a Vite project. What it cannot do on its own is look at the page on a phone, at each scroll position, or on a slow connection. Install paprika3d and Claude checks the page at phone to desktop sizes, at each scroll stop and against a website's load budget before it says the page is done. In Claude Code, the plugin:
 

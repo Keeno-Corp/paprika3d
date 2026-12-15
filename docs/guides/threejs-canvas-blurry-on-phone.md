@@ -17,6 +17,8 @@ date: 2026-11-12
 review: weekly
 ---
 # three.js canvas blurry on phone: the pixel ratio, the post-processing size and the texture behind a soft picture
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A three.js canvas that is sharp on a laptop and soft on a phone is almost always drawing fewer pixels than the phone's screen has. A phone packs two or three device pixels into every CSS pixel (its `devicePixelRatio`). When the renderer draws one pixel per CSS pixel, the browser stretches that small picture over the screen and every edge and letter goes soft. The fix is `renderer.setPixelRatio(Math.min(devicePixelRatio, 2))` before `renderer.setSize`, the same ratio on every render target that draws the final picture (an `EffectComposer` above all), and textures drawn large enough for the size they show at.
 

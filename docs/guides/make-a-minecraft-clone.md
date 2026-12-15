@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a minecraft clone in three.js: a block world to dig and build
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A Minecraft-style world is a big 3D grid of small numbers, one per block: 0 for air, 1 for grass, 2 for dirt, 3 for stone. You fill the grid from a noise function that turns a seed into hills, draw it as a few large shapes that hold just the block faces you could ever see, and when the player clicks, you change one number and redraw the part of the world around it. That is the core of every block game. Crafting, creatures and survival are games built on top of it, and they come after the world works.
 

@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a browser game full screen in three.js: a button, the resize and the phone
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A browser game goes full screen in two steps, and most problems come from doing the second without the first. Step one: the game's picture fills the browser window and follows it when the window changes size. Step two: a button (or a key) asks the browser to hide its own bars and the rest of the desktop, so the page covers the whole screen. Without step one, the screen goes black around a picture that stays the size it was, which is what people mean when they write that full screen is not really full screen. This page does both on a small three.js game, then covers phones, where the rules differ.
 

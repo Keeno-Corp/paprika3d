@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to save game progress in a three.js game: a save, a load and a Continue button
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 To save a game's progress, the game writes down the few facts it would need to put the player back where they were, and keeps that note in the browser. In a web game the note is one object, such as `{ room: 2, keys: ['red'] }`, turned into text and stored in **localStorage**, a small store each browser keeps per website that survives closing the tab. Loading is the same in reverse: when the page opens, read the text, turn it back into an object, and rebuild the game from it. Four decisions make a save system work:
 

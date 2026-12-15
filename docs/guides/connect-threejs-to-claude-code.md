@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-12-09
 ---
 # How to connect three.js to Claude Code: plugin, MCP server or skills
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 To connect three.js to Claude Code, install the paprika3d plugin: `claude plugin marketplace add Keeno-Corp/paprika3d`, then `claude plugin install paprika3d@paprika3d`. It gives Claude a three.js MCP server (tools that open the page in headless Chrome, screenshot the canvas with each named mesh, play inputs on exact frames and read game state), skills that say when to use them, and hooks that rerun saved checks after each edit.
 

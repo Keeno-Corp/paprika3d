@@ -21,6 +21,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # React Three Fiber MCP server (R3F MCP): debug a black canvas or a model not showing
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 paprika3d is a React Three Fiber MCP server (R3F MCP) for Claude Code, Cursor, Codex and any other MCP client. The agent hands `open` the command that starts your dev server, and paprika3d loads the page in its own headless Chrome with WebGL; from then on `look` returns a screenshot of the canvas with the named meshes on screen, `observe` reads the scene or your game state as JSON, and `interact` holds keys for an exact number of frames. Under a paused clock, each frame is 1/60 s of game time, so the same keys always move the scene the same distance.
 

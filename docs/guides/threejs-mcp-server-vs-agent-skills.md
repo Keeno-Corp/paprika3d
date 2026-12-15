@@ -14,6 +14,8 @@ date: 2026-12-08
 review: weekly
 ---
 # Three.js MCP server vs agent skills: which does a coding agent need?
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Both, because they do different jobs. A three.js agent skill is text: a `SKILL.md` the agent loads when the task matches, saying how to structure a scene, which materials and lights to use and which mistakes to avoid. A three.js MCP server is tools: calls the agent makes to open the page it wrote, see what is on screen and send input. A skill makes the code better informed before it runs; an MCP server tells the agent what the code drew after it runs. paprika3d ships both in one install. In Claude Code:
 

@@ -13,6 +13,8 @@ date: 2026-11-12
 review: weekly
 ---
 # pi coding agent browser tools for a three.js game, through MCP or the skills
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 pi has no browser tool built in, but it connects MCP servers, so it gets one from any server that has one. For a three.js game, `pi mcp add paprika -- npx -y paprika3d serve` gives pi paprika3d's tools: `open` loads the page in a headless Chrome, `look` returns a screenshot with the named objects on screen, and `interact` plays it with keys, clicks and drags on exact frames. `npx skills add Keeno-Corp/paprika3d -a pi` adds the skills that tell pi when to call each one.
 

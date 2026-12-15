@@ -14,6 +14,8 @@ review: weekly
 reviewed: 2026-11-12
 ---
 # Export three.js to Unreal Engine 5 with the scene, its shaders and postprocessing accounted for
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 ## What moves and what does not
 

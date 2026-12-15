@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # three.js glTF animation not playing? Read the mixer, its clock and each action's flags
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 ## Four things between a loaded clip and a moving bone
 

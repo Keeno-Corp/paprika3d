@@ -16,6 +16,8 @@ date: 2026-11-12
 review: weekly
 ---
 # Chrome DevTools MCP vs Playwright MCP on a canvas/WebGL page, tested in Claude Code
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Both drive a real Chrome for a coding agent such as Claude Code, and on a three.js canvas/WebGL page both give it a screenshot and the console. They differ in the rest: Chrome DevTools MCP adds a performance trace, network requests and a Lighthouse audit, and Playwright MCP adds Firefox and WebKit, form filling and, with `--caps=vision`, clicks at pixel coordinates. Neither reads the scene inside the canvas: on a field of 3,600 instanced sunflowers below, Playwright MCP's snapshot came back empty and Chrome DevTools MCP's was one line naming the page. For the scene's objects, their triangles and draw calls, and the game's state, add paprika3d next to either one (Claude Code first; Cursor, Codex, opencode, VS Code or any other MCP client runs the second line as a stdio server, Codex as `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=cdp)):
 

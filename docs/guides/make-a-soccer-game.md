@@ -14,6 +14,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a soccer game in three.js: penalty kicks against a keeper
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A full soccer match (football, outside North America) is one of the larger games a beginner can pick: twenty-two players who each need to run, pass and choose where to stand, a ball that has to feel right at every speed, the rules of fouls and offside, a camera that follows play, and a computer team that plays sensibly on both ends. Each of those is a project of its own. So start where every soccer game starts and where the fun is already complete: **one kick at a goal, against a goalkeeper.** A penalty shootout has the whole feel of the sport in a few hundred lines, and every part of it carries over to the bigger game later.
 

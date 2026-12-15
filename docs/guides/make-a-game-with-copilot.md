@@ -13,6 +13,8 @@ date: 2026-11-02
 review: weekly
 ---
 # How to make a game with Copilot: a three.js game in VS Code that the agent can see
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Yes, you can make a game with GitHub Copilot without writing the code yourself. Copilot is GitHub's AI assistant, and it lives inside VS Code, Microsoft's free code editor (a program for writing and editing the files a program is made of). In Copilot's chat, the built-in agent called **Agent** (the mode once called agent mode) does more than answer: it creates and edits the files of your project and runs commands, and it keeps going until the request is done. Asking it for a game in plain words, and then asking for one change at a time, is what people mean by vibe coding with Copilot.
 

@@ -13,6 +13,8 @@ date: 2026-11-02
 review: weekly
 ---
 # Can AI make a game based on a picture? A sketch turned into a three.js game
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Yes. AI coding agents and chat assistants accept pictures, so a drawing on paper or a screenshot can be where a game starts. The agent looks at it and builds a game laid out like it: the same shapes in the same places, in similar colours, seen from a similar angle. A picture says all of that at once, where words would take a paragraph.
 

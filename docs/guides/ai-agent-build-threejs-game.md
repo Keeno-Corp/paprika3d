@@ -19,6 +19,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # Three.js game: the AI agent says it works but the screen is black? Make it look
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Vibe coding a 3D game in the browser, and the agent says it works while the screen is black? The agent is not lying: it read its own code, found no error, and never saw the page. The fix is to let it look. With paprika3d installed in Claude Code, Cursor or Codex, the agent opens the page in its own headless Chrome, sees the picture and which objects are on screen, plays a few frames, and only then says it is done; a black canvas, a model that never loaded or one too small to see comes back as a finding instead of a "done".
 

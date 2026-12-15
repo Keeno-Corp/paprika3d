@@ -19,6 +19,8 @@ date: 2026-11-12
 review: weekly
 ---
 # How do you click or assert on an object inside a three.js canvas in a test?
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Ask the page. The DOM can't see a three.js object, so to click or assert on an object inside a three.js canvas, an end-to-end test in Selenium, Cypress or Playwright asks the page where the object is drawn and what state it is in, then clicks at that pixel and asserts on the state the page returns. A `<canvas>` is one element with nothing inside it to select, so a test clicks a three.js object by coordinates: find the pixel where the object is drawn, then click the canvas at that offset. The page knows where each object is, so the reliable way is to ask it: project the object's world position with `Vector3.project` and the camera, and click there. A coding agent can skip the test code: paprika3d (in Claude Code, `claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d`; in any other MCP client, `npx -y paprika3d serve`) lists every named object's pixel box with `look` and clicks with `interact`, and the reply says what the click landed on.
 

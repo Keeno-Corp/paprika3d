@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # three.js InstancedMesh disappears? Fix its bounding sphere
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 ## One sphere for every instance
 
@@ -142,11 +144,10 @@ look {}
 Picture: <project>/paprika3d/runs/2026-10-28T10-15-49-703Z/look-1.png
 On screen (1):
 ground 50% [0, 366, 1279, 799] 220 × 220 units
-Never visible: trees (203 units, in view, behind ground)
-In view but no pixel: too small for the scene (check its size against the scene), hidden behind something, or not drawn.
+Never visible: trees (203 units, frustum-culled (stale bounding sphere: call computeBoundingSphere()))
 ```
 
-The picture is bare ground. `Never visible` names `trees`, gives its size from the instances' real positions, and says it is in view. Its guess, `behind ground`, is not the cause here: the last of the three reasons on the next line, not drawn, is. `look` measures where the instances are; three culls by a sphere that says something else.
+The picture is bare ground. `Never visible` names `trees`, gives its size from the instances' real positions, and flags `frustum-culled (stale bounding sphere: call computeBoundingSphere())`: `look` measures where the instances are, while three culls by a stale sphere that says something else.
 
 **2. Turn the camera.** A `cameras` grid pictures the page from other places without moving the page's own camera:
 
@@ -214,8 +215,8 @@ The counts are the result. The single mesh sends every tree in one draw call, 28
 
 ## What paprika3d does not do
 
-- No line names a stale bounding sphere. `Never visible` names a named mesh that drew nothing while in view, and its guess at a reason can be wrong, as in step 1; the `eval` in step 3 is the check.
-- `Never visible` lists meshes by their own name. An unnamed `InstancedMesh` inside a named group is left out of that line, though `On screen` counts it under the group's name; name the mesh itself.
+- `Never visible` flags a stale bounding sphere but does not print the sphere's center or radius; use the `eval` in step 3 to inspect the numbers directly.
+- Unnamed meshes with no named ancestor are left out of `On screen` and `Never visible`; give the mesh or a parent group a `name`.
 - It does not cull for you or split a mesh into chunks. The page does that in its own code.
 - `perf`'s cost table (`costs: true`) counts every visible object with no frustum culling, so it lists all 900 trees either way; the first line and the variant lines are the frame as drawn.
 

@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a virtual pet game in three.js, Tamagotchi-style
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A virtual pet, the kind a Tamagotchi made famous, is a handful of numbers that go down as time passes, a few buttons that push them back up, and a face that shows how the pet feels about them. What makes it feel alive is that it keeps living while you are away: close the page at night, open it in the morning, and the pet is hungry. Many people make one as a first game for a child, and it is a good first game, because every part is small.
 

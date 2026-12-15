@@ -14,6 +14,8 @@ date: 2026-12-10
 review: weekly
 ---
 # Three.js procedural dungeon generator and Wave Function Collapse tile worlds
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Building a procedural 3D level by hand in an AI coding session often produces disconnected rooms, overlapping walls or unsolvable tile grids. paprika3d's `procedural-worlds` skill combines two MIT-licensed world generators in plain WebGL2 three.js: a Delaunay/MST semantic 3D dungeon generator (`majidmanzarpour/threejs-procedural-dungeon`) and a 2D/3D Wave Function Collapse solver (`Fennec-hub/three-wfc` and `LingDong-/ndwfc`), with zero external asset packs or build tooling.
 

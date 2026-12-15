@@ -17,6 +17,8 @@ date: 2026-11-12
 review: weekly
 ---
 # Can Claude Code see the browser? Give Claude eyes on your three.js scene
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Yes. To give Claude eyes on your page, Claude Code sees a browser in three ways: Claude in Chrome (`claude --chrome`, which drives your own Chrome through an extension), the desktop app's Browser pane, and a browser MCP server such as Playwright MCP or Chrome DevTools MCP. On a three.js page all three see the screenshot and the console, and the scene itself is one `<canvas>` element to them: they can describe the picture but not name the meshes in it or step the game frame by frame. For Claude Code to see the three.js scene itself, add paprika3d, which opens the page in its own headless Chrome and reads the scene graph:
 

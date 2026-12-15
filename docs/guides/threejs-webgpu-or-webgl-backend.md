@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # three.js WebGPU or WebGL: which backend is WebGPURenderer using?
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Is there a tool that tells a coding agent whether a three.js WebGPU page runs on WebGPU or on its WebGL 2 fallback? Yes: the paprika3d MCP server opens the page in headless Chrome, and its `open` and `eval` replies say which backend drew it. In Claude Code, install it with `claude plugin marketplace add Keeno-Corp/paprika3d` and `claude plugin install paprika3d@paprika3d`; in Cursor, Codex or another MCP client, register `npx -y paprika3d serve` as a stdio server.
 

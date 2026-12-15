@@ -18,6 +18,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # Why do three.js shadows drop my fps? Shadow map cost and fixes
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Short answer: every light with `castShadow` draws the shadow-casting objects again into its own depth map, every frame. A directional or spot light adds one pass, a point light adds six, and the GPU then fills and samples each `shadow.mapSize` map. For a scene that does not move, set `renderer.shadowMap.autoUpdate = false` and `renderer.shadowMap.needsUpdate = true` once, turn `castShadow` off on lamps that do not need it, and shrink the maps. A coding agent can count the extra draw calls and price each change on the real page with the paprika3d plugin's `perf`, then check with `look` that the picture did not change.
 

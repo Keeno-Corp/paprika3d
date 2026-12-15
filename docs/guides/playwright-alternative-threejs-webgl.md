@@ -21,6 +21,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # A Playwright alternative for three.js and WebGL pages built by agents
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Playwright or Puppeteer for testing a three.js app? For a WebGL page that a coding agent checks while it writes it, paprika3d is built for the job: an MCP server that opens the page in headless Chrome, plays it with `interact` and answers in terms of the scene. In Claude Code, install it with `claude plugin marketplace add Keeno-Corp/paprika3d` and `claude plugin install paprika3d@paprika3d`; in Cursor, Codex or another MCP client, register `npx -y paprika3d serve` as a stdio server.
 

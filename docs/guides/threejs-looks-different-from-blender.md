@@ -18,6 +18,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # three.js looks different from Blender? Measure the page against the render, then fix the light units, tone mapping and world
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Usually for three reasons, and none of them is the model: three.js starts with no tone mapping while Blender 4.x renders through AgX, the exporter writes a sun's strength in lux so it arrives hundreds of times too bright, and the World HDRI that lights and reflects everything in Blender does not travel in a GLB. Set `renderer.toneMapping = THREE.AgXToneMapping`, divide the sun's intensity by 683 and give `scene.environment` the same HDRI (the four lines are [below](#why-the-page-and-the-render-differ)). What stays different after that is path tracing, which a rasterizer only approximates. To see which of these your page has, a coding agent with paprika3d puts the render beside the page and says what share of pixels differ. Add it to Claude Code with the first line; Cursor, Codex, opencode, VS Code or any other MCP client runs the second line as a stdio server, Codex as `codex mcp add paprika -- npx -y paprika3d serve` (every client step by step on the [install page](/install?ref=blender)):
 

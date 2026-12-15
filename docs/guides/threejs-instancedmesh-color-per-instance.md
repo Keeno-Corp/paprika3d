@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # three.js InstancedMesh color per instance: setColorAt not working
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 ## How an instance gets its colour
 
@@ -165,8 +167,7 @@ The four colours match step 1.
 look {"sample": [[121, 296], [190, 296], [259, 296], [328, 296]]}
 
 On screen (0):
-Never visible: jars (null units, in view)
-In view but no pixel: too small for the scene (check its size against the scene), hidden behind something, or not drawn.
+Never visible: jars (0 units, instanceMatrix smaller than count (rebuild InstancedMesh with full capacity))
 Colours (5 × 5 mean, in the page's pixels): (121, 296) #1b1e24, (190, 296) #1b1e24, (259, 296) #1b1e24, (328, 296) #1b1e24.
 
 eval {"code": "const m = find(\"jars\");\nreturn { count: m.count, capacity: m.instanceMatrix.count, instanceColor: m.instanceColor && { slots: m.instanceColor.count, version: m.instanceColor.version, first: [...m.instanceColor.array.slice(0, 3)].map(v => +v.toFixed(3)) }, vertexColors: m.material.vertexColors, geometryHasColor: !!m.geometry.attributes.color }"}

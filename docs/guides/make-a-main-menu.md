@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a main menu for a game: title screen, pause and settings in three.js
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A main menu is the screen a game opens on: its name, a Play button and a Settings button. A pause menu appears over the game when the player presses Escape, with Resume, Settings and Quit. A settings screen changes how the game behaves, such as turning the sound off, and the game should remember the choice next time. All three are built from four pieces:
 

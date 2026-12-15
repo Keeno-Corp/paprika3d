@@ -15,6 +15,8 @@ date: 2026-11-12
 review: weekly
 ---
 # Save canvas animation as GIF or video in three.js: 3 ways
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A canvas animation is saved one of three ways: record it as it plays (`canvas.captureStream` and `MediaRecorder` give a WebM at full size), step it a fixed 1/60 s per frame and save every frame (the same frames on any machine, assembled into a GIF or MP4 with ffmpeg), or let a harness record it. For a coding agent, paprika3d does the last in one call: install it in Claude Code with `claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d` (any other MCP client: `npx -y paprika3d serve`), and `interact` with `record: true` plays the steps and keeps a GIF in the run folder, with four moments of it in the reply.
 

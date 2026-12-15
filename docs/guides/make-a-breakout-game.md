@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a breakout game in three.js: bricks, a paddle and the bounce
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A breakout game (also called a brick breaker) is a ball, a paddle at the bottom and a wall of bricks at the top. The ball moves in a straight line. The side walls and the ceiling send it back. A brick the ball touches disappears and turns the ball around, and the way it turns depends on which side of the brick it touched. The paddle sends the ball back up at an angle that depends on where on the paddle it lands, which is how the player aims. A ball that falls past the paddle costs a life; clear every brick to win.
 

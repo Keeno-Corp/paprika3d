@@ -14,6 +14,8 @@ date: 2026-12-10
 review: weekly
 ---
 # Voxel art in three.js: MagicaVoxel-style dioramas, mesh voxelizer and GLB export
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Naively spawning thousands of `BoxGeometry` cubes in three.js quickly blows through draw-call and triangle budgets while still looking flat without corner shading. paprika3d's `voxel-art` skill (built on `pinion05/voxelize-3d-model`, MIT) gives your coding agent a MagicaVoxel-style voxel builder and mesh voxelizer in plain WebGL2 three.js, complete with hidden-face contact culling, baked 26-neighbor warm ambient occlusion, palette quantization and binary `.glb` export.
 

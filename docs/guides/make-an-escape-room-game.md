@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make an escape room game in three.js: clues, a code and a door
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 An escape room game locks the player in a room and asks them to get out. The door needs a code or a key; the code is hidden in pieces around the room; and some of the pieces are themselves locked behind other finds. The player searches, connects what they found, and opens the door. It works as a game on a screen, and it is a popular format for classrooms, where each lock is a question from the lesson.
 

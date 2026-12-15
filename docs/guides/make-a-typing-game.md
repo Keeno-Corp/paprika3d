@@ -13,6 +13,8 @@ date: 2026-11-02
 review: weekly
 ---
 # How to make a typing game in three.js: words on rising lanterns
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 In a typing game, words appear and move, and you type each one before it gets away. Here every word rides on a paper lantern rising from a river at night. Type a lantern's word and it pops; let a lantern reach the top of the screen and you lose one of your three lives. Every ten words, the lanterns rise a little faster. It is a good first game to make with or for a child learning to type, as in the Hacker News post "Show HN: I vibe coded a free typing game for my kids", because the words can be theirs: spelling words, names, animals.
 

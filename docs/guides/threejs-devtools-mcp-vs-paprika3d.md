@@ -14,6 +14,8 @@ date: 2026-11-22
 review: weekly
 ---
 # threejs-devtools-mcp vs paprika3d: two three.js MCP servers side by side
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Both are three.js MCP servers that let a coding agent see inside the canvas, and they answer different questions. threejs-devtools-mcp puts a proxy in front of your dev server that injects its bridge into the page, opens that page in a browser and lets the agent read the scene tree, try a material or light change live and then get the change back as code. paprika3d starts the page itself in headless Chrome, pauses it at frame 0 and steps it one frame at a time, so the agent can screenshot it, hold keys for an exact number of frames and check the game's state, with the same result on every run. If you are tuning the look of a scene with an agent beside you, threejs-devtools-mcp fits; if the agent is building or testing a game on its own, paprika3d fits; both can be registered in the same client.
 

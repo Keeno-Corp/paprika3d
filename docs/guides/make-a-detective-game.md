@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a detective game in three.js: clues to find and a culprit to name
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A detective game (or mystery game) gives the player a crime, a place to search and a few people who might have done it. The player looks for clues, works out who could not have done it, and names the culprit. Searching is the activity; the satisfying part is the deduction, the moment the last innocent suspect is crossed off and one name is left.
 

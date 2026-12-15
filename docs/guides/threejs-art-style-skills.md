@@ -14,6 +14,8 @@ date: 2026-12-10
 review: weekly
 ---
 # Three.js art style skills: 14 stylized NPR shader and diorama skills for AI agents
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 When you ask a coding agent for a stylized three.js look, a short prompt rarely gets the lighting, outlines and post-processing right on the first try. paprika3d bundles 14 MIT-licensed art-style skills, each with a zero-install WebGL2 template, a quality-bar reference picture and a `window.__game` bridge so the agent opens the page in headless Chrome, inspects what it drew with `look` and tunes parameters with `interact`.
 

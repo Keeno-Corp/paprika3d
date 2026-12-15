@@ -14,6 +14,8 @@ date: 2026-11-12
 review: weekly
 ---
 # Cline browser tool on a three.js game, and the same in Roo Code and Kilo Code
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Cline's browser tool was `browser_action` in Cline 3: a Puppeteer browser at 900 × 600 that clicks by x and y, types, scrolls, and returns a screenshot and the console after each action. Cline 4 lists no browser tool among its built-ins, Roo Code removed browser use in version 3.48.0, and Kilo Code has a browser of its own. On a three.js game, any of them gets pictures of a canvas; to give it named objects, exact frames and the game's state, add paprika3d as an MCP server. In the Cline CLI that is one line:
 

@@ -4,6 +4,8 @@ description: How paprika3d takes a three.js game end to end in Claude Code: the 
 meta: How paprika3d takes a three.js game from references, sheets and a design doc to the build and loops, the files each stage writes and what needs a key.
 ---
 # How it works
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 In Claude Code, `/paprika3d:paprika-make <request>` takes a three.js game or 3D page through four stages: references, a look and character sheets, a design doc, then the build. `/paprika3d:paprika-loop <request> for <time>` adds the fifth: rounds that keep improving it while you are away. Each stage writes a plain file in your project, so you can read it, change it and change course. The home page walks through them with [Kaeru Flip](https://kaeru.paprika3d.app)'s brief and pictures. The stages are shipped in the plugin; the [tools](/tools) under them are the same ones any MCP client gets.
 

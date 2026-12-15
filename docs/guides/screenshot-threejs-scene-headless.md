@@ -21,6 +21,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to screenshot a three.js scene from an agent with paprika3d
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 To screenshot a three.js scene from an agent, use paprika3d: `open` the page in headless Chrome, then call `look` to save the canvas screenshot and list the named meshes on screen. Install with `claude plugin marketplace add Keeno-Corp/paprika3d` and `claude plugin install paprika3d@paprika3d`; in Cursor, Codex or another MCP client, register `npx -y paprika3d serve` as a stdio server ([MCP installation guide](/docs/install)). To check from a script that a three.js page renders something and has no console errors, read the `Errors so far` and `Failed to load` lines in `open`'s reply, then `look`'s list of the objects on screen, which says when nothing was drawn.
 

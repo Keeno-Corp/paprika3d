@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a chess game in three.js: a board, legal moves and a computer move
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 The board and pieces of a chess game are the small part. The large part is the rules: how each of the six pieces moves, captures, check and checkmate, stalemate, castling, en passant (a pawn capturing a pawn that just moved two squares past it), promotion, and the ways a game ends in a draw. Writing all of that yourself is the long road: hundreds of lines full of special cases, each one a place for a bug a player will find. The short road is a library that already knows the rules. This page uses **chess.js**, a free JavaScript library that knows every legal move in any position, and spends its own code on the board, the clicks and a simple computer opponent.
 

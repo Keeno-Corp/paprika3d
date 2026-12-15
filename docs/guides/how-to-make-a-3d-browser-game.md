@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a 3D browser game: one HTML file with three.js
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A 3D browser game is a web page. It is an HTML file with a script in it that, many times a second, moves things according to the game's rules and draws the 3D scene again. The drawing uses WebGL, the browser's built-in way to talk to the graphics card, and three.js is a free JavaScript library that handles WebGL for you: you describe shapes, lights and a camera, and it draws them. One HTML file is enough for a complete, playable game, and this page builds one and explains each of its parts.
 

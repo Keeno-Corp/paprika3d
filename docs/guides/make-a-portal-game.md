@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a portal game in three.js: two doors that see and lead into each other
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A portal game is built on two doors that are linked. Look into one and you see what is in front of the other, as if the two doorways were one; walk into one and you step out of the other. Portal, the puzzle game by Valve, made the idea famous: the player shoots the two doors onto walls and uses them to cross gaps and reach ledges. The trick is two separate pieces of work, and this page builds both on the smallest scene that shows them: a room with two doors standing in it.
 

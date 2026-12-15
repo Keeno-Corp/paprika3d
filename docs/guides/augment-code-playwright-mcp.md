@@ -13,6 +13,8 @@ date: 2026-11-12
 review: weekly
 ---
 # Augment Code Playwright MCP on a three.js game, and paprika3d beside it
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Playwright MCP gives Augment Code's agent a browser: add it in Augment's Settings panel with **Import from JSON**, and the agent can open your three.js page, click its buttons and sliders and read the page's accessibility tree. The 3D scene is drawn inside one `<canvas>`, which that tree does not describe, so for the scene itself add paprika3d's MCP server in the same import: `{"mcpServers": {"paprika": {"command": "npx", "args": ["-y", "paprika3d", "serve"]}}}`. It lists the objects on screen by name and reads the game's own state after each input.
 

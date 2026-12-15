@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to create a bomberman game in three.js: bombs that blast in four directions
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A Bomberman-style game takes place in a walled arena split into square cells. Some blocks are stone and never break; others (here hedges) can be blown up. The player drops a bomb, runs, and a moment later the blast shoots out along the bomb's row and column, burning the first hedge it meets in each direction and stopping at stone. Everything in the game stands on a cell, so the whole game, bombs included, is built on one grid.
 

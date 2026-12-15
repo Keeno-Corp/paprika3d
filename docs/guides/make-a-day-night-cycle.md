@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a day night cycle in a game: the sun, the sky and lamps in three.js
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A day night cycle is one number: the time of day. The game adds a little to it every frame and starts it over at midnight, and everything that changes between day and night reads that number to decide how it looks right now. Four things usually follow it:
 

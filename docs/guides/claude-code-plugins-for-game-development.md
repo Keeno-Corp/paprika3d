@@ -15,6 +15,8 @@ date: 2026-11-12
 review: weekly
 ---
 # Claude Code plugins for game development: which one builds and playtests a three.js game?
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Which Claude Code plugin should you use for game development? It depends on the engine. Game dev plugins for Claude Code bundle skills (text that tells Claude how to work), MCP servers (tools it can call) and hooks; engine plugins drive Unity, Godot or Unreal through their editors, and game studio repositories give Claude roles and workflows. For browser games in three.js, the plugin has to run the game and see it, because a `<canvas>` is opaque to page snapshots.
 

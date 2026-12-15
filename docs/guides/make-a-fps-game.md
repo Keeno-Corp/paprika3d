@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a fps game in three.js: first-person look, shooting and targets
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A first-person shooter (FPS) is three things: a camera at eye height that the mouse turns, keys that walk the way the camera faces, and a click that sends a straight line out from the middle of the screen and checks what it meets first. That is the core of every shooter, from Doom to today's. Start with targets that fall over when hit, not enemies: once looking, walking and shooting feel right, enemies, levels and weapons are things you add one at a time. Online multiplayer is a different and much larger project (it needs a server that every player connects to), and this page does not cover it.
 

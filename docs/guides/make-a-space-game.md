@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a space game in three.js: a ship, invaders and bullets
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A space shooter is a ship, enemies and bullets. In the Space Invaders shape, which this page builds, the ship sits at the bottom of the screen, moves left and right and fires upward. Above it, a formation of invaders walks sideways as one block; each time it reaches an edge it steps down and turns around, and now and then an invader fires down at the ship. Shoot every invader to bring the next wave; lose three lives, or let the formation reach the ship, and the game ends.
 

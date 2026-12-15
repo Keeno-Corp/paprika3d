@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a mobile game with AI: a three.js browser game that plays on a phone
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Yes, you can make a mobile game with AI without knowing how to code. The short road is a game that runs in the phone's web browser: an AI writes it as a web page, you put the page online, and anyone opens it from a link on their phone. Nothing to download, no app store review, and the same game plays on a computer too.
 

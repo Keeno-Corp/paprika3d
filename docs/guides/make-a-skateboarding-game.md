@@ -14,6 +14,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a skateboarding game in three.js: ramps, a rail and tricks
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A skateboarding game is a game about landing. You ride around a park, hit a ramp, spin in the air or slide along a rail, and the trick counts when the board comes back down on its wheels, lined up with the way you are going (forwards or backwards). Everything else, the speed, the height, the spin, exists to make that landing hard. Get one ramp, one rail and that landing rule working and you have the heart of the genre.
 

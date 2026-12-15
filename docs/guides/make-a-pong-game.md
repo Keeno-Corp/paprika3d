@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a pong game in three.js: the bounce and a computer paddle
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Pong is a ball, two paddles and a score. You move your paddle left and right to send the ball back; the other paddle does the same; a ball past a paddle is a point to the other side. It is a good first game because it is all rules and no art, and every rule shows on screen the moment it goes wrong.
 

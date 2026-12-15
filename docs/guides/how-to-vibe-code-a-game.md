@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to vibe code a game: a small three.js game an AI agent writes, opens and plays
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Vibe coding a game means describing the game in your own words, letting an AI write all of the code, then playing what it made and telling it what to change. You never have to read the code. You do still have three jobs no AI does for you: deciding what the game is, playing it after every change, and saying clearly what is wrong or missing.
 

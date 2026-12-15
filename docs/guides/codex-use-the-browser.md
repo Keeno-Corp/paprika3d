@@ -16,6 +16,8 @@ date: 2026-11-12
 review: weekly
 ---
 # Codex Playwright MCP on a three.js canvas: can Codex see and use the browser?
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Yes, Codex can use Playwright MCP and see a browser, in two ways depending on where it runs. In the Codex CLI and the IDE extension there is no built-in browser, so you add one: `codex mcp add playwright npx "@playwright/mcp@latest"` registers Playwright MCP, and its `browser_*` tools then show in `/mcp`. In the ChatGPT desktop app, ask Codex to use the built-in browser or type `@Browser`. Either way, on a three.js game Codex gets screenshots and clicks, but the game is one `<canvas>`: the accessibility snapshot Playwright MCP reads has nothing in it for the scene, so Codex has to guess the puck from pixels. To read the scene itself (the named objects on screen, the game's state, a move stepped frame by frame), add paprika3d beside it with one line:
 

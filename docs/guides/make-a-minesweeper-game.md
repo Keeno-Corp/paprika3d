@@ -14,6 +14,8 @@ date: 2026-11-02
 review: weekly
 ---
 # How to make a minesweeper game in three.js: mines, numbers and the flood fill
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Minesweeper is a grid of covered tiles with a few mines hidden under some of them. You click a tile to open it. If it hides a mine, you lose. If not, it shows a number: how many of the up to eight tiles touching it hide a mine. From those numbers you work out where the mines must be, mark them with flags (a right click), and win when every tile without a mine is open. A tile that touches no mine at all opens its neighbours by itself, so one lucky click can uncover a whole empty area at once.
 

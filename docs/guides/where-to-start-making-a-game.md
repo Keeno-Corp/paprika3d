@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # Where to start making a game: a small three.js game in the browser, built with an AI agent
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Start with a game you can finish in one sitting: one web page, one thing you move, one thing to reach, and one way to lose. Let an AI coding agent write the code, play the result, and show it to someone before the hour is over. The big game you have in mind comes later, built on what this first one teaches you.
 

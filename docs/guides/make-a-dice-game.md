@@ -14,6 +14,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a dice game in three.js: physics dice and the face on top
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A dice game is two things: rules about numbers, and dice that give the numbers. The rules are the game. The dice can be as plain as one line of JavaScript, `Math.floor(Math.random() * 6) + 1`, which picks a whole number from 1 to 6, each as likely as the others: that is a fair die, with nothing to see. Dice you can watch tumble across a table are for the moment of the throw, and they bring one new problem, the one people ask about on forums: once a 3D die stops, **which side is on top?**
 

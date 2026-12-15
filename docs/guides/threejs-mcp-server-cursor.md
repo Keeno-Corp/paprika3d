@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-12-09
 ---
 # Three.js MCP server for Cursor: add paprika3d to .cursor/mcp.json
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 To use a three.js MCP server in Cursor, add paprika3d to `.cursor/mcp.json` as a stdio server that runs `npx -y paprika3d serve`. Cursor starts it by itself, and its agent can then open the three.js page it wrote in headless Chrome, take a screenshot with each named mesh listed, play keys and mouse on exact frames, and read the scene or game state.
 

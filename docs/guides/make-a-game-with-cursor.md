@@ -18,6 +18,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a game with Cursor: a three.js game the agent can see and play
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 To let Cursor or Codex run and inspect a three.js game while it writes the code, register paprika3d as an MCP server: `npx -y paprika3d serve` over stdio, which gives the agent `open`, `look` and `interact`. In Claude Code, the plugin installs with `claude plugin marketplace add Keeno-Corp/paprika3d` and `claude plugin install paprika3d@paprika3d`.
 

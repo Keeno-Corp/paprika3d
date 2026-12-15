@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a game for a school project: a three.js maths game you can explain
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A game for a school project is graded on two things: whether it works, and whether you can explain how. An AI coding agent (an assistant such as Claude Code that writes and edits the files in a project folder) can do a lot of the typing, but it cannot stand in front of the class for you. So the plan on this page puts the explaining first: find out what your teacher allows, write the game's rules in plain sentences before any code exists, build a small game that follows them, and keep checks that prove each rule works. The example is a times-table game, and the same steps fit a game about any subject, for a student or for a teacher making one for a class.
 

@@ -16,6 +16,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make an inventory in a game: gathering and crafting in a three.js survival game
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A game's inventory is a list of what the player carries, and most games shape it the same way: a fixed number of **slots**, the boxes along the bottom of the screen, and in each slot one **stack**, an item's name and how many of it. Five pieces of wood might fill one slot, a sixth starts the next. With that list in place, four small functions do everything:
 

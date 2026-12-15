@@ -14,6 +14,8 @@ date: 2026-11-02
 review: weekly
 ---
 # How to make a game with Codex: a three.js game the Codex CLI can see and play
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Yes, Codex can make a game for you, and you do not need to write the code yourself. Codex is OpenAI's coding agent. Its command-line version, the Codex CLI, runs in a terminal (the window where you type commands, such as Terminal on a Mac or PowerShell on Windows): you tell it in plain words what to build, and it writes the files in the folder you started it in and runs commands there. People post games made this way, such as the Hacker News thread "Show HN: 2d platformer game built with Codex (zero code)".
 

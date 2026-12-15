@@ -18,6 +18,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # Can you put a Mixamo animation on another rig in three.js? Retarget it without twisted arms or flipped legs
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Yes. Renaming the clip's tracks to your bones is not enough: when the two rigs' bones rest on different axes, as a Mixamo rig and a Blender rig do, the arms twist and the feet point up. `SkeletonUtils.retargetClip()` from three's addons fixes both with a names map (your bone -> the Mixamo bone) and one rest offset per bone, and [the fix in code](#the-fix-in-code) below is the whole call. To check the result rather than eyeball it, a coding agent with paprika3d (install below for Claude Code, Cursor, Codex and any MCP client) reads both rigs' bone names and rest turns in one call and measures the pose frame by frame.
 

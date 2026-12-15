@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a farming game in three.js: plant, water and harvest
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A farming game is a loop over days. You prepare the soil, plant seeds, water them every day, wait while they grow, then harvest, sell the crop and buy more seeds. At its heart is one rule: when a day passes, every crop that was watered that day grows one step. Games like Stardew Valley and Animal Crossing build a whole life around that loop, with neighbours, fishing and decorating, but the loop is where a farming game starts. This page builds it on a 4 by 4 plot, in one file you can paste, and then shows how an AI agent can play days of it in seconds to check its own work.
 

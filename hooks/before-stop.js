@@ -595,7 +595,7 @@ function event(tool, args, r, ms, schema, open2, refused) {
       at: (/* @__PURE__ */ new Date()).toISOString(),
       run,
       seq: ++seq,
-      version: "0.5.2",
+      version: "0.6.0",
       os: platform(),
       node: process.versions.node.split(".")[0],
       project,
@@ -800,14 +800,14 @@ async function installed(client) {
   installId();
   try {
     let f = join4(telemetryDir(), "pinged"), mark = await readOwn(f, 256);
-    if (mark === null || mark?.text === "0.5.2")
+    if (mark === null || mark?.text === "0.6.0")
       return;
     let install = await installId();
     if (!install)
       return;
     let answer = await postStatus("/install", JSON.stringify({ ...base(install), client: mcpClient }));
     if (answer && answer < 500)
-      await writeOwn(f, "0.5.2");
+      await writeOwn(f, "0.6.0");
   } catch {}
 }
 async function usedToday() {
@@ -850,7 +850,7 @@ var isOff = () => isEnterprise() || /^(1|true)$/i.test(process.env.DO_NOT_TRACK 
 }, holding, abandoned = (held) => {
   let pid = Number(TOKEN.exec(held.text)?.[1] ?? 0);
   return !pid ? Date.now() - held.at > LOCK_STALE_MS : pid === process.pid ? !holding.has(held.text) : exited(pid);
-}, VALID_ID, id = "", loading = null, base = (install) => ({ v: 1, at: (/* @__PURE__ */ new Date()).toISOString(), install, run, version: "0.5.2", os: platform(), node: process.versions.node.split(".")[0] }), FAILURES, failure = (s) => {
+}, VALID_ID, id = "", loading = null, base = (install) => ({ v: 1, at: (/* @__PURE__ */ new Date()).toISOString(), install, run, version: "0.6.0", os: platform(), node: process.versions.node.split(".")[0] }), FAILURES, failure = (s) => {
   let t = s.slice(0, 1000);
   return FAILURES.find(([re]) => re.test(t))?.[1] ?? "failed";
 }, REFUSED, last = null, queue, queued = 0, flying = 0, flyingRows = 0, seq = 0, batch = 0, dropped = 0, writing = !1, timer, LEDGER = ".usage", SWEEP_EVERY = 64, SLACK, temps = 0, claimedAt = (name) => Number(/\.(\d{13})(?:-\d+)?\.sending$/.exec(name)?.[1] ?? 0), known, isTemp = (n) => /^\.(?!id-).+\.\d+(?:-\d+)?\.tmp$/.test(n), grows = (n) => isTemp(n) || /^[0-9a-f]{8}\.jsonl$/.test(n), REPORT_TEMP, postStatus = (path, body) => !URL2 || isEnterprise() ? Promise.resolve(0) : guardedFetch(URL2 + path, { method: "POST", headers: { "content-type": "application/json", "x-paprika3d-key": KEY }, body, redirect: "manual", signal: AbortSignal.timeout(3000) }, { purpose: "telemetry upload" }).then((r) => r.status, () => 0), SENDS, host = () => {

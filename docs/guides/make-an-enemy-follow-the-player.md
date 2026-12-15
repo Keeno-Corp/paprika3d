@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make an enemy follow the player in three.js: chasing around walls
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 An enemy follows the player by moving a small step toward the player's position every frame (one picture of the game; a browser draws about sixty a second). On open ground that is the whole answer, three lines of code. It stops working the moment a wall stands between them: the enemy walks into the wall and stays there, pressed against it, because it knows no way to the player but the straight line. To get around walls the enemy needs **pathfinding**: a search through the open spaces of the level for a route to the player, which it then walks one step at a time. On a level made of squares, a search called breadth-first search does this in about twenty lines, and this page builds it into a small maze game you can paste and play.
 

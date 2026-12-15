@@ -20,6 +20,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # Test a three.js game in Claude Code: inputs, frames, state checks
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Use paprika3d to test your three.js game in Claude Code: open the page, inspect the canvas with `look`, send input with `interact`, then read the score or player state with `observe`. Install the plugin with `claude plugin marketplace add Keeno-Corp/paprika3d` and `claude plugin install paprika3d@paprika3d`; in Cursor, Codex or another MCP client, register `npx -y paprika3d serve` as a stdio server. For repeatable regression checks, save an `interact` expectation and rerun it with `test` after an edit.
 

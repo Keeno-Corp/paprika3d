@@ -17,6 +17,8 @@ date: 2026-11-30
 review: weekly
 ---
 # Playwright vs paprika3d for a three.js canvas: one worked example
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Testing a three.js `<canvas>` with Playwright alone and testing the same scene with paprika3d answer different halves of the problem. On the rover pad below, Playwright verifies the HTML overlay, checks for zero console errors, clicks at viewport coordinates and runs keyboard input in real time. paprika3d opens the same page on a paused 1/60 s clock, lists every named mesh on screen with its pixel box, flags a coplanar z-fighting stripe and a mesh placed behind the camera, names the mesh under a click and traces movement to the exact frame.
 

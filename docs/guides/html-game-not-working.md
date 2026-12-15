@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # HTML game not working? Why a three.js game shows a blank page when opened as a file
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 You saved the code for a small game as `index.html`, double-clicked it, and the browser shows an empty page, or a dark one with a score in the corner and nothing moving. Nothing tells you why. On a first run this is almost never a bug in the game itself. It is one of four faults that stop the page before the game starts, and each one leaves a clue you can read in a minute.
 

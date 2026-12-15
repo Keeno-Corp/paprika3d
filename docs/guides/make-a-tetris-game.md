@@ -14,6 +14,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a tetris game in three.js: falling blocks and cleared lines
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A falling-block game like Tetris is a tall well, ten squares wide and twenty deep, and pieces of four blocks that fall into it one at a time. The player slides and turns each piece before it lands; a row filled from wall to wall disappears, and everything above it drops by one row. Every part of it is a grid, which makes it a good first game to build from rules rather than from art. It takes six parts:
 

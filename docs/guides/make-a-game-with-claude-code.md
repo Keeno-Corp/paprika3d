@@ -23,6 +23,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # Can Claude Code make a game? Yes: how to make a game with Claude Code in three.js that it opens and plays
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 Can Claude Code make a game? Yes: give it a folder and one sentence ("make a 3D game where...") and it writes a complete browser game in three.js. What it cannot do on its own is see the game it wrote; with the paprika3d plugin it opens the game, looks at it and plays it, so you get a game that runs instead of a black screen.
 

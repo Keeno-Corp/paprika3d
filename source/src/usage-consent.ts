@@ -79,7 +79,7 @@ export async function usageCommand(args: string[]) {
     for (const mode of ["basic", "diagnostics"] as const)
       console.log(mode, JSON.stringify(snapshot(example, { ...blank(mode), day, first: day, token: "0".repeat(32) }, "other")));
     console.log("Flags in bit order:", JSON.stringify(masks));
-    console.log("Basic counts tools, replies, failures, time bands (1 s and 10 s), page technology and images. Diagnostics adds the details flags. No arguments, pictures or project names. Daily tokens are removed on the next usage request after midnight UTC. Totals expire after 90 days on the next request.");
+    console.log("Basic counts tools, replies, failures, time bands (1 s and 10 s), page technology and images. Diagnostics adds the details flags. No arguments, pictures or project names. A daily keyed hash of your IP limits uploads. After midnight UTC the next valid submission or authorized aggregate read removes prior tokens and network counters and deletes totals older than 90 days. Idle periods delay cleanup. Downgrading or disabling cannot retract previously merged flags.");
     if (action === "preview") return;
     if (!allowed() || !process.stdin.isTTY || !process.stdout.isTTY) throw new Error("Sharing requires an interactive terminal and telemetry enabled.");
     const { createInterface } = await import("node:readline/promises");

@@ -26,6 +26,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # Why is my three.js scene slow? Measure frame time, FPS and draw calls
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 When a three.js scene is slow (a game at 20 FPS on mobile, a scroll animation that stutters, a page over its triangle and draw call budget in CI), measure the frame time before changing anything: a coding agent calls the paprika3d plugin's `perf` tool and reads the median and p95 frame time, FPS, draw calls and triangles split by named group, so the bottleneck has a name. In Claude Code, install it with `claude plugin marketplace add Keeno-Corp/paprika3d` and `claude plugin install paprika3d@paprika3d`; in Cursor, Codex or another MCP client, register `npx -y paprika3d serve` as a stdio server.
 

@@ -15,6 +15,8 @@ review: weekly
 reviewed: 2026-11-09
 ---
 # How to make a roguelike game in three.js: a new dungeon every run from a seed
+From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
+
 
 A roguelike is a dungeon game where the computer builds a new dungeon every time you play, and losing sends you back to the start of a fresh one. The name comes from Rogue, a game from 1980 that drew its dungeons in letters on the screen; dungeon crawlers are the same idea with less emphasis on starting over. To make one you need four things:
 
