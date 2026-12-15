@@ -89,7 +89,7 @@ function inSchema(node: unknown, parts: string[]): boolean {
 }
 
 /** Every problem with an `expectVisual` map, by its entry's place and never by its name: an object's name stays in the
-    project, and a failed reply's first line goes to telemetry. A map from a call holds a name once; a file's text is
+    project. A map from a call holds a name once; a file's text is
     read for one written twice before it is parsed (`repeatedVisualKey`). */
 export function expectVisualErrors(e: unknown): string[] {
   if (!isObj(e) || !Object.keys(e).length || Object.keys(e).length > 32) return ["expectVisual must name 1 to 32 objects, as { badge: { visible: true } }"];
@@ -102,7 +102,7 @@ export function expectVisualErrors(e: unknown): string[] {
 }
 /** A saved file's text as JSON. One that does not parse is refused in fixed words, with the place as a number alone
     where the parser gives one: the parser's own message quotes the text around the fault (Node's does), an object's
-    name with it, and a failed reply's first line is kept by telemetry. */
+    name with it. */
 function parseJson(text: string): unknown {
   try { return JSON.parse(text); }
   catch (e) { const at = / in JSON at position (\d+)/.exec(String((e as Error)?.message))?.[1]; throw new Error(`a syntax error${at ? ` at position ${at}` : ""}`); }

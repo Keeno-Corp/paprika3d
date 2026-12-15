@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.1
+
+- You can keep building without feedback prompts after a tool error or at the end of a session. The bundled
+  instructions reserve reports for when you ask. A public issue needs separate permission.
+- The Codex plugin now forwards both privacy settings, `DO_NOT_TRACK=1` and `PAPRIKA3D_TELEMETRY=0`. Either
+  disables install, update and active-day pings as well as feedback reports.
+- Feedback includes a broad error category in place of the first line of a failed tool reply.
+  Report text is sent as written, so leave out private details.
+
 ## 0.5.0
 
 - **Generative asset pipeline & subscription providers:** `sheet` now supports bring-your-own-key Scenario and fal.ai

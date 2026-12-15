@@ -59,9 +59,9 @@ match `event.code`.
   model (CC BY or CC0), PBR texture or HDRI sky in the hosted library and puts it in the project with its loading code
   and credit line. `sheet` names the image and 3D keys set (never a value), composes a free look board from reference
   pictures, and with the person's key makes a look board, a character turnaround or a 3D model.
-- `send_feedback` sends the paprika3d team a bug or criticism of the harness itself, never the user's code or files. Use it
-  for every snag with the tools, not the client's own feedback command (Claude Code's `/feedback` goes to Anthropic); a
-  reply that starts `Not sent` names the fallback, `gh issue create -R Keeno-Corp/paprika3d -t "agent-report: <summary>"`.
+- Use `send_feedback` only when the user asks to report a paprika3d problem.
+  Omit private details. Respect opt-outs and keep working without prompting.
+  Never use the client's `/feedback` or post a public issue as a fallback.
 - Runs are saved in `<project>/paprika3d/runs/`; add `paprika3d/` to the project's `.gitignore`.
 - Publishing (`publish`, a preview, invite-only) is only for when the user asks for a paprika3d.app link. Never read,
   print or paste `~/.config/paprika3d/credentials.json` or `PAPRIKA3D_PUBLISH_KEY`: `publish` reads the key itself, and

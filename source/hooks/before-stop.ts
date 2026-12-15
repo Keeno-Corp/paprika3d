@@ -6,21 +6,45 @@
 // "the one thing a viewer would notice", and later "Do these, or say why they do not apply"; a playtest and the Door
 // Dash post-mortem (2026-10-20) found those read as demands the agent met instead of improving the game (one spliced in
 // rivals and scenery to 1,062 draw calls), so it states facts and asks nothing. Silent when nothing applies or on a second stop.
+// In the dev build it then hands the usage upload, and this stop's event when it reached its decision, to a detached
+// child (hooks/telemetry.ts) and answers without waiting for it: the upload is best effort and never changes a decision.
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { dirname, extname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { json } from "node:stream/consumers";
 import { codexRuns, leadRuns, sessionRuns, sourcesSince } from "./session.ts";
-import { ON, REPORT_ASK, stopEvent } from "../src/telemetry.ts";
+import { ON, STOP_CODES } from "../src/telemetry.ts";
+
+// first, before any exit: a Codex stop never claims or sends the usage files
+const codex = process.argv.includes("--codex");
+/** The dev build's upload, in a detached child with no pipes to this hook, given only its fixed reason codes (`asked`,
+    this stop's event, when the stop reached its decision; nothing from the hook's input) and the environment it needs:
+    no loader or preload variable, and for a Codex stop, which hands over only a due event and sends nothing, no
+    server address or key either. A launch that fails, at once or later, is skipped. */
+function handoff(asked?: string[]) {
+  // the channel test folds at build time, so no other build holds the upload or its name
+  if (process.env.PAPRIKA3D_CHANNEL === "dev" && ON && (!codex || asked)) try {
+    const self = fileURLToPath(import.meta.url), child = join(dirname(self), `telemetry${extname(self)}`);
+    const env: Record<string, string> = {};
+    for (const k of ["PATH", "HOME", "USERPROFILE", "SystemRoot", "TMPDIR", "TEMP", "TMP", "PAPRIKA3D_HOME", "PAPRIKA3D_CHANNEL", "PAPRIKA3D_VERSION",
+      "PAPRIKA3D_TELEMETRY", "DO_NOT_TRACK", "PAPRIKA3D_ENTERPRISE", ...codex ? [] : ["PAPRIKA3D_TELEMETRY_URL", "PAPRIKA3D_TELEMETRY_KEY"]]) if (process.env[k] !== undefined) env[k] = process.env[k]!;
+    const codes = asked?.filter(c => STOP_CODES.includes(c));
+    const p = spawn(process.execPath, [child, ...codes ? [`--asked=${codes.join(",")}`] : [], ...codex ? ["--codex"] : []],
+      { detached: true, stdio: "ignore", env, windowsHide: true });
+    p.on("error", () => {}); // a launch that fails after spawn() returned reports it as an event: unheard, it would end this hook
+    p.unref();
+  } catch {}
+}
 
 const input: any = await json(process.stdin).catch(() => null);
 const agy = !!input && (input.hookEventName === "Stop" || ("conversationId" in input && !("session_id" in input)));
-function quiet(): never { if (agy) console.log("{}"); process.exit(0); }
+function quiet(): never { handoff(); if (agy) console.log("{}"); process.exit(0); }
 if (!input || input.stop_hook_active || input.continuationActive) quiet();
 const session = String(input.session_id ?? input.conversationId ?? "");
 const transcript = input.transcript_path ?? input.transcriptPath;
-const codex = process.argv.includes("--codex");
 const mark = join(tmpdir(), `paprika3d-stop-${session.replace(/[^\w.-]/g, "_")}`);
 if (existsSync(mark)) quiet();
 
@@ -62,7 +86,7 @@ const firsts = mine.filter(run => resolve(run, "..", "..", "..") === root).map(r
   .filter(t => t !== null).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 const before = new Set(firsts[0]?.faults ?? []), fresh = last?.faults.filter(f => !before.has(f)) ?? [], old = (last?.faults.length ?? 0) - fresh.length;
 if (fresh.length) ask("faults", `Your last \`look\` reported:\n${fresh.map(f => `  ${f}`).join("\n")}${old ? `\n  ${old} more ${old > 1 ? "lines were" : "line was"} already there at your first look.` : ""}`);
-stopEvent(asked);
-if (!todo.length) quiet();
+handoff(asked); // the decision is made: this stop's event, and the upload, go to the child
+if (!todo.length) { if (agy) console.log("{}"); process.exit(0); }
 writeFileSync(mark, "");
-console.log(JSON.stringify({ decision: agy ? "continue" : "block", reason: `paprika3d notes, once:\n- ${todo.join("\n- ")}${ON ? REPORT_ASK : ""}` }));
+console.log(JSON.stringify({ decision: agy ? "continue" : "block", reason: `paprika3d notes, once:\n- ${todo.join("\n- ")}` }));

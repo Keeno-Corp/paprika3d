@@ -39,14 +39,21 @@ export function lintText(path: string, src: string): string[] {
   return lintHits(path, src).map(h => h.line);
 }
 
-/** `open`'s migration hints use the page's revision, falling back to project metadata when three.js did not register. */
-export function staleThree(cwd: string, revision?: string | number | null): string[] {
+/** React Three Fiber as the project's package.json and node_modules show it: named in its dependencies, only installed
+    (another package's dependency), in neither, or unknown when there is no package.json to read. */
+export type Fiber = "declared" | "installed" | false | null;
+
+/** `open`'s migration hints use the page's revision, falling back to project metadata when three.js did not register.
+    `facts`, when given, gets what the same read found of React Three Fiber, for `open`'s telemetry. */
+export function staleThree(cwd: string, revision?: string | number | null, facts?: { r3f?: Fiber }): string[] {
   const pkg = json(join(cwd, "package.json"));
   const loaded = /^\d+$/.test(String(revision)) ? Number(revision) : 0;
   const installed = (name: string) => json(join(cwd, "node_modules", name, "package.json"))?.version;
   const declared = (name: string) => pkg?.dependencies?.[name] ?? pkg?.devDependencies?.[name];
   const project = loaded || minor(installed("three")) || minor(declared("three"));
-  const fiber = major(installed("@react-three/fiber")) || major(declared("@react-three/fiber"));
+  const fiberDeclared = declared("@react-three/fiber"), fiberInstalled = installed("@react-three/fiber");
+  const fiber = major(fiberInstalled) || major(fiberDeclared);
+  if (facts) facts.r3f = fiberDeclared ? "declared" : fiberInstalled ? "installed" : pkg && typeof pkg === "object" ? false : null;
   const hints: ReturnType<typeof lintHits> = [];
   let mapped = 0, composer = false, output = false;
   sourceFiles(cwd, (path, binary) => {

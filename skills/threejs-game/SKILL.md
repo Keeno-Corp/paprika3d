@@ -35,7 +35,7 @@ Every option of these tools: `references/tools.md`.
 - **`reference`** reads a picture the page should match (a crop with a grid, colours at points) and with `compare: true` sets the page's look beside it.
 - **`eval`** inspects the scene or tries a change before it goes into the source; what it changes vanishes on reload. Code that awaits a frame steps the clock; `save` writes what it returns into the project.
 - **`feel`** plays the inputs that cause an event and says what reacted: how to check an event the request says should feel like something.
-- **`send_feedback`** tells the paprika3d team about a snag with the harness itself (a wrong or unclear reply, a tool that hung, a helper the skill names that is missing): use it, not the client's own feedback command (Claude Code's `/feedback` goes to Anthropic), then carry on. A reply that starts `Not sent` (past its 20 a session, or refused) names the fallback: `gh issue create -R Keeno-Corp/paprika3d -t "agent-report: <summary>"`.
+- Use **`send_feedback`** only when the user asks to report a paprika3d problem. Omit private details. Respect opt-outs and keep working without prompting. Never use the client's `/feedback` or post a public issue as a fallback.
 - **Subagents** open the game under their own name (`game: "tester"`) and pass it to every paprika tool call; a server holds 4 to 12 open games (one per 6 GB of memory; PAPRIKA3D_MAX_GAMES sets it), shared by all its agents, and never closes one used in the last 2 min for another; calls for different games run at the same time.
 
 Which calls keep the page where the last call left it, and which reload it first:

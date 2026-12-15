@@ -120,9 +120,12 @@ const scenarioKey = (pair: string) => pair.match(/^([^:\s]+):([^:\s]+)$/)?.[0];
     `none`, image_provider's default (Claude Code needs a field with options to default to one of them). */
 export { absent } from "./credentials.ts";
 const imageOption = (env: Env, field: string) => envKey(env, `PAPRIKA3D_IMAGE_${field}`, `CLAUDE_PLUGIN_OPTION_IMAGE_${field}`)?.value;
+const localSheetsOnly = (env: Env) => isEnterprise(env) && env.PAPRIKA3D_ENTERPRISE_ALLOW_SHEET === "local";
+const LOCAL_SHEETS = "Picture sheets: local only. Paid generation is disabled by enterprise policy; free picture sheets are composed locally from approved references.";
 export type Found = { provider: Provider; key: string; where: string; project?: string };
 /** Every provider with a key, the plugin option's first. */
 export function found(env: Env = process.env): Found[] {
+  if (localSheetsOnly(env)) return [];
   const out: Found[] = [], optName = imageOption(env, "PROVIDER")?.toLowerCase(), optKey = imageOption(env, "KEY"), chosen = optName && byName(optName);
   const project = absent(env.SCENARIO_PROJECT_ID) ? undefined : env.SCENARIO_PROJECT_ID.trim();
   if (chosen && optKey && (chosen.name !== "scenario" || scenarioKey(optKey)))
@@ -183,6 +186,9 @@ function remember(env: Env, answer: "yes" | "ask"): string {
     : `Forgot the picture-sheet answer in ${file}: the next brief asks again.`;
 }
 export function checkText(env: Env = process.env, jobs: Job[] = []): string {
+  const sources = `Sources on this machine: the library (${MODELS} free models, textures and skies, searched by your pictures), web search for free assets (with the session's web tools)`;
+  const code = ", and building in code (model_run with Manifold, checked with model_look).";
+  if (localSheetsOnly(env)) return `Image keys found: none.\n${LOCAL_SHEETS}\n3D keys found: none.\n${sources}${code}`;
   const all = found(env), names = (k: Kind) => [...new Set([...PROVIDERS, ...all.map(f => f.provider)].filter(p => endpoint(p, k)).map(p => p.name))];
   const list = (k: Kind) => { const have = all.filter(f => endpoint(f.provider, k)), miss = names(k).filter(n => !have.some(f => f.provider.name === n));
     return `${have.length ? have.map(f => `${f.provider.name} (${f.where})`).join(", ") : "none"}. Not found: ${miss.join(", ") || "none"}.`; };
@@ -203,7 +209,7 @@ export function checkText(env: Env = process.env, jobs: Job[] = []): string {
   lines.push("Asset billing: generation through sheet uses the selected provider's API key and billing. Account sign-ins and agent subscriptions are separate.");
   if (m3) lines.push(`3D models: recommended ${m3.provider.name} (${m3.provider.model!.model}, ${price(m3.provider.model!)} and ${m3.provider.model!.time} a model${m3.provider.why3d ? `, ${m3.provider.why3d}` : ""}); a job runs in the background while the build goes on.`);
   else lines.push("(connect a 3D key to generate models: /plugin configure paprika3d, or MESHY_API_KEY, TRIPO_API_KEY, FAL_KEY ...)");
-  lines.push(`Sources on this machine: the library (${MODELS} free models, textures and skies, searched by your pictures), web search for free assets (with the session's web tools)${m3 ? `, generation with your ${m3.provider.title} key (${price(m3.provider.model!)} and ${m3.provider.model!.time} a model)` : ""}, and building in code (model_run with Manifold, checked with model_look).`);
+  lines.push(`${sources}${m3 ? `, generation with your ${m3.provider.title} key (${price(m3.provider.model!)} and ${m3.provider.model!.time} a model)` : ""}${code}`);
   for (const j of jobs) lines.push(`${j.kind[0]!.toUpperCase()}${j.kind.slice(1)} job ${j.name} (${j.provider}): ${j.state === "running" ? `running${j.step ? ` (${j.step} ${j.file})` : ""} for ${Math.round((Date.now() - j.started) / 1000)} s` : j.state === "done" ? `done, ${[j.file, ...j.rigged ?? []].join(", ")}` : `failed: ${j.error}${j.file ? ` (the unrigged model landed: ${j.file})` : ""}`}.`);
   return lines.join("\n");
 }
@@ -434,11 +440,12 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(
 /** The tool: check, a free sheet, a picture from a provider (the free board in its place when it fails), or a model job. */
 export async function sheet(chrome: () => Promise<Browser>, a: SheetArgs, env: Env = process.env, o: GenOpts = {}): Promise<{ text: string; jpeg?: string }> {
   const cwd = resolve(a.cwd);
-  if (a.remember) return { text: remember(env, a.remember) };
+  if (a.remember) return { text: localSheetsOnly(env) ? LOCAL_SHEETS : remember(env, a.remember) };
   if (a.check) return { text: checkText(env, [...jobs.values()].filter(j => j.cwd === cwd)) + briefText(cwd) };
   const kind = a.kind ?? (a.provider ? "board" : "look"), pics = a.pictures ?? [];
   if (!a.provider && kind !== "look") throw new Error("sheet: give a provider (or \"auto\") for generation; check: true names the keys found");
   if (kind === "look" || !a.provider) return compose(chrome, cwd, a);
+  if (localSheetsOnly(env)) throw new EnterprisePolicyError("sheet: paid generation is disabled by enterprise policy");
   if (a.rig && kind !== "model") throw new Error("sheet: rig is for a model job (kind: \"model\"): it binds a skeleton to the generated character");
   if (a.height !== undefined && !(a.rig && a.height > 0 && a.height < 100)) throw new Error("sheet: height is the rigged character's height in metres (1.7 by default), with rig: true");
   const all = found(env), eligible = kind === "model" ? all : all.filter(x => pics.length ? !endpoint(x.provider, kind)?.textOnly : x.provider.textImage || endpoint(x.provider, kind)?.optionalRefs);

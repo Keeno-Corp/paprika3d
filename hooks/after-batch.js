@@ -1051,7 +1051,7 @@ function deliver(text) {
     console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: input.hook_event_name ?? "PostToolBatch", additionalContext: text } })), process.exit(0);
   console.error(text), process.exit(2);
 }
-var READS = /^\s*(?:sudo\s+)?(?:git|cat|head|tail|less|more|grep|egrep|rg|wc|ls|diff|stat|file|bat|open|code|du|md5sum|shasum|(?:sed|g?awk)(?!.*\s(?:-[a-zA-Z]*i|--in-place)\b))\b/, esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+var READS = /^\s*(?:sudo\s+)?(?:git|cat|nl|head|tail|less|more|grep|egrep|rg|wc|ls|diff|stat|file|bat|open|code|du|md5sum|shasum|(?:sed|g?awk)(?!.*\s(?:-[a-zA-Z]*i|--in-place)\b))\b/, esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function segments(text) {
   let out = [], tags = [], cur = "", q = "", push = () => {
     if (cur.trim())

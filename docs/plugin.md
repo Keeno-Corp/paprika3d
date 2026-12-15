@@ -67,7 +67,7 @@ For Unreal Engine 5, `fx.js`'s `handoff` and `unrealScript`, run through `eval`,
 | Tool | Reach for it when | What it does |
 |---|---|---|
 | `publish` | Only when the user asks for a public link | Puts the built page on `https://<name>.paprika3d.app` (preview, invite-only); from 0.4.3, `playtest: true` also gives a link pinned to that build for 7 days with a Feedback button players use with no account, and `feedback: true` reads their notes |
-| `send_feedback` | A paprika3d reply was wrong, unclear or got in the way | Sends the paprika3d team a bug or criticism, with the last tool call's name, options and error; 20 stored reports a session, and a refused one says why (a 429 is the day limit for one network) and names the fallback, an `agent-report:` issue on Keeno-Corp/paprika3d; never the client's own `/feedback`, which goes to Anthropic |
+| `send_feedback` | Only when you ask your agent to report a paprika3d problem | Sends your report and details of the previous call to the team. Leave private details out. A refusal ends the attempt. A public issue needs separate permission. |
 
 ## The skills
 

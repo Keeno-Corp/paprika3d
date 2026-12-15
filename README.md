@@ -25,6 +25,8 @@ In Claude Code, use `/paprika3d:paprika-make <request>` and `/paprika3d:paprika-
 
 Needs Google Chrome and Node 20.11 or later; the Claude Code plugin needs Claude Code 2.1.118 or later.
 
+The public build sends an install or update ping and one ping per active day. To disable both and `send_feedback`, set `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` in the server environment before launch. [See what leaves your machine](#what-leaves-your-machine).
+
 | Agent | Install |
 |---|---|
 | **Claude Code** | `claude plugin marketplace add Keeno-Corp/paprika3d`<br>`claude plugin install paprika3d@paprika3d` |
@@ -276,7 +278,7 @@ From the first draft on, every stage runs on these tools. Your agent opens its p
 | **Check models** | Checks .glb, .gltf and USD files for size, triangles, textures and compression, with a site or Shopify verdict; `shrink` rewrites a .glb or .gltf smaller | `model_audit` |
 | **Hand off to an engine** | Moves the scene at its current frame into Unity 6 as a project (the GLB with glTFast, a scene built with the page's camera, fog and lights, the game state as C#, and a list of what does not carry over), or into Unreal Engine 5 as a GLB whose manifest lists what the import drops, with an editor Python script that imports it | `unity_export`, `fx.js` `handoff` and `unrealScript` |
 
-`open` also puts helper files in the project: `geo.js` (procedural geometry), `fx.js` (sound, textures, particle bursts with curves/streams/presets and `trail()`, a lighting setup, Gerstner water with opt-in ripples and `disturb()`, wind-swayed grass and trees, one-call post-processing with outline, SMAA/FXAA, pixelate, toon and LUT for WebGL or WebGPU, `navmesh.js` walkable mesh baking and pathfinding with navcat, and an engine handoff), and the skill can add `@paprika3d/game-state`, which keeps game state in typed arrays and runs Rapier physics in a worker (trimesh, heightfield and convex hull colliders, character controller, and hinge, weld and ball joints). `send_feedback` sends the team a report when a reply was wrong or a tool got in the way; the skills name it, not the client's own `/feedback` (Claude Code's goes to Anthropic), and past its 20 a session its reply names the fallback, an `agent-report:` issue filed with `gh issue create -R Keeno-Corp/paprika3d`. Every tool, with when to reach for it, the skills, the hooks and the files: [what the plugin adds](https://paprika3d.com/docs/plugin?ref=readme).
+`open` also puts helper files in the project: `geo.js` (procedural geometry), `fx.js` (sound, textures, particle bursts with curves/streams/presets and `trail()`, a lighting setup, Gerstner water with opt-in ripples and `disturb()`, wind-swayed grass and trees, one-call post-processing with outline, SMAA/FXAA, pixelate, toon and LUT for WebGL or WebGPU, `navmesh.js` walkable mesh baking and pathfinding with navcat, and an engine handoff), and the skill can add `@paprika3d/game-state`, which keeps game state in typed arrays and runs Rapier physics in a worker (trimesh, heightfield and convex hull colliders, character controller, and hinge, weld and ball joints). The skills tell agents to use `send_feedback` only when you ask to report a problem. Leave private details out. Posting a public issue requires separate permission. Every tool, with when to reach for it, the skills, the hooks and the files: [what the plugin adds](https://paprika3d.com/docs/plugin?ref=readme).
 
 ### What your agent sees
 
@@ -359,7 +361,7 @@ Here the mesh named `badge` must cover at least 1% of the canvas. The exact thre
 
 - **`look` and `interact`**, when the project has no matching three.js installed, have Chrome fetch that three.js version from `cdn.jsdelivr.net`.
 - **`asset_search`** sends your agent's searches (the words, or the crop of a picture it searches by) and what it picks to the asset library at `assets.keeno.dev`.
-- **`send_feedback`,** only when the agent calls it, sends its text, the last tool call's name, option names and error, the plugin version, OS and Node version, a random install id (kept in `~/.paprika3d/telemetry/id`) and a per-run id. `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` turns it off.
+- **`send_feedback`** sends report text as written when called. It includes a report ID, time, kind, random install and run IDs, plugin version, OS and Node version. It can include the previous tool's name, option names, fixed choices and error category. The install ID is kept in `~/.paprika3d/telemetry/id`. `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` turns reports off.
 - **Once per install and per update,** the MCP server sends the same install id, the plugin version, OS and Node version and your MCP client's name and version, so the team can count installs; nothing about your project. The same switches turn it off.
 - **Once a day, on a day a paprika3d tool runs,** it sends the same install id, the plugin version, the date and your MCP client's name, so the team can tell installs that are used from installs that are not; nothing about your project or the tools you ran. The same switches turn it off.
 - **`/paprika3d:paprika-make`'s reference search** sends words from your request to Wikimedia Commons and Openverse, and, after you say yes, to a web and YouTube search.

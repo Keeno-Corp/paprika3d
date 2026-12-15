@@ -1,4 +1,4 @@
-// @paprika3d/game-fx 0.5.0, written by paprika3d's open tool: ship it with the page; each open rewrites it unless it is newer
+// @paprika3d/game-fx 0.5.1, written by paprika3d's open tool: ship it with the page; each open rewrites it unless it is newer
 // every export's signature and docs: fx.d.ts beside this file
 /*! water(): the Gerstner spectrum and the fixed-point inversion of the sideways push follow WaterThreeJS (https://github.com/achrefelouafi/WaterThreeJS), under this licence:
 

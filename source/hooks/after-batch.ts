@@ -103,8 +103,9 @@ function deliver(text: string): never {
 
 // a command that only reads or stages a file (`git add`, a `cat`) names it but wrote nothing, so the line stayed for a
 // script holding a page as text (#217); a redirect into it, or any other command that names it, may have written it
-// sed and awk read unless told to edit in place (`sed -n 40,80p x.html` counted as a write)
-const READS = /^\s*(?:sudo\s+)?(?:git|cat|head|tail|less|more|grep|egrep|rg|wc|ls|diff|stat|file|bat|open|code|du|md5sum|shasum|(?:sed|g?awk)(?!.*\s(?:-[a-zA-Z]*i|--in-place)\b))\b/;
+// sed and awk read unless told to edit in place (`sed -n 40,80p x.html` counted as a write); `nl` prints numbered lines
+// (`nl -ba scripts/smoke.ts | sed -n '1,8p'` counted as a write, and its false line spent the session's one reminder)
+const READS = /^\s*(?:sudo\s+)?(?:git|cat|nl|head|tail|less|more|grep|egrep|rg|wc|ls|diff|stat|file|bat|open|code|du|md5sum|shasum|(?:sed|g?awk)(?!.*\s(?:-[a-zA-Z]*i|--in-place)\b))\b/;
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** The commands in a shell text: split at `&&`, `||`, `|`, `;` and line ends outside quotes, with here-document bodies
     left out, since they are text (a heredoc whose body named index.html counted as writing it). */

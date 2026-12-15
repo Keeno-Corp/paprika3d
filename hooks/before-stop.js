@@ -410,8 +410,8 @@ async function guardedFetch(url, init, opts) {
 function enterpriseHiddenTools(env) {
   if (!isEnterprise(env))
     return /* @__PURE__ */ new Set;
-  let hidden = /* @__PURE__ */ new Set(["publish", "send_feedback"]);
-  if ((env ?? process.env).PAPRIKA3D_ENTERPRISE_ALLOW_SHEET !== "1")
+  let hidden = /* @__PURE__ */ new Set(["publish", "send_feedback"]), e = env ?? process.env;
+  if (!["1", "local"].includes(e.PAPRIKA3D_ENTERPRISE_ALLOW_SHEET ?? ""))
     hidden.add("sheet");
   return hidden;
 }
@@ -426,46 +426,180 @@ var init_enterprise = __esm(() => {
   };
 });
 
-import { appendFileSync as appendFileSync2, existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync4, writeFileSync as writeFileSync2 } from "node:fs";
 import { createHash as createHash2, randomUUID } from "node:crypto";
+import { constants } from "node:fs";
+import { link, lstat, mkdir, open, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { platform } from "node:os";
 import { join as join4, resolve } from "node:path";
-function install() {
-  if (id)
-    return id;
-  let f = join4(telemetryDir(), "id");
+async function readOwn(f, max) {
+  let h;
   try {
-    id = readFileSync4(f, "utf8").trim();
-  } catch {}
-  if (!id)
-    id = randomUUID(), mkdirSync2(telemetryDir(), { recursive: !0 }), writeFileSync2(f, id);
-  return id;
+    h = await open(f, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    let s = await h.stat();
+    if (!s.isFile() || s.size > max)
+      return null;
+    let parts = [];
+    for (let n = 0;; ) {
+      let b = Buffer.alloc(Math.min(65536, max + 1 - n)), { bytesRead } = await h.read(b, 0, b.length, n);
+      if (parts.push(b.subarray(0, bytesRead)), n += bytesRead, n > max)
+        return null;
+      if (bytesRead < b.length)
+        break;
+    }
+    return { text: Buffer.concat(parts).toString("utf8"), ino: s.ino, at: s.mtimeMs };
+  } catch (e) {
+    return e.code === "ENOENT" ? void 0 : null;
+  } finally {
+    await h?.close().catch(() => {});
+  }
 }
-function noteOpen(facts) {
-  extra = facts;
+async function writeOwn(f, text) {
+  let h = await open(f, O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK, 384);
+  try {
+    let s = await h.stat();
+    if (!s.isFile() || s.nlink !== 1)
+      throw Error("not a private regular file");
+    await h.truncate(0), await h.write(text, 0, "utf8");
+  } finally {
+    await h.close().catch(() => {});
+  }
 }
-function event(tool, args, r, ms, schema) {
+async function takeOver(lock, held, mine, token) {
+  let guard = `${lock}.steal`, away = `${mine}.away`;
+  if (!await link(mine, guard).then(() => !0, () => !1)) {
+    let g = await readOwn(guard, TOKEN_BYTES);
+    if (g && abandoned(g) && await rename(guard, away).then(() => !0, () => !1)) {
+      let moved = await readOwn(away, TOKEN_BYTES);
+      if (!(moved && moved.ino === g.ino && moved.text === g.text))
+        await link(away, guard).catch(() => {});
+      return await rm(away, { force: !0 }).catch(() => {}), !0;
+    }
+    return g === void 0;
+  }
+  try {
+    let now = await readOwn(lock, TOKEN_BYTES);
+    if (now && now.ino === held.ino && now.text === held.text)
+      await rm(lock, { force: !0 }).catch(() => {});
+    return !0;
+  } finally {
+    if ((await readOwn(guard, TOKEN_BYTES))?.text === token)
+      await rm(guard, { force: !0 }).catch(() => {});
+  }
+}
+async function locked2(dir, work, fallback) {
+  let lock = join4(dir, LOCK), token = `${process.pid}-${randomUUID()}`, mine = `${lock}.${token}`, own = () => readOwn(lock, TOKEN_BYTES).then((r) => r?.text === token);
+  if (!await writeFile(mine, token, { flag: "wx", mode: 384 }).then(() => !0, () => !1))
+    return fallback;
+  holding.add(token);
+  try {
+    try {
+      for (let end = Date.now() + LOCK_WAIT_MS2;; ) {
+        let e = await link(mine, lock).then(() => null, (e2) => e2);
+        if (!e)
+          break;
+        if (e.code !== "EEXIST" || Date.now() > end)
+          return fallback;
+        let held = await readOwn(lock, TOKEN_BYTES);
+        if (held === void 0 || held && abandoned(held) && await takeOver(lock, held, mine, token))
+          continue;
+        await new Promise((r) => setTimeout(r, 5 + Math.random() * 20));
+      }
+    } finally {
+      await rm(mine, { force: !0 }).catch(() => {});
+    }
+    try {
+      return await work(own);
+    } catch {
+      return fallback;
+    } finally {
+      if (await own())
+        await rm(lock, { force: !0 }).catch(() => {});
+    }
+  } finally {
+    holding.delete(token);
+  }
+}
+function installId() {
+  if (id)
+    return Promise.resolve(id);
+  return loading ??= (async () => {
+    let dir = telemetryDir(), f = join4(dir, "id"), read = () => readOwn(f, 256).then((r) => r === void 0 ? "" : r && r.text.trim()), v = await read();
+    if (v === null || VALID_ID.test(v))
+      return v ?? "";
+    return await mkdir(dir, { recursive: !0 }), locked2(dir, async (own) => {
+      let now = await read();
+      if (now === null || VALID_ID.test(now))
+        return now ?? "";
+      let mine = randomUUID(), tmp = join4(dir, `.id-${mine}.tmp`);
+      await writeFile(tmp, mine, { flag: "wx", mode: 384 });
+      try {
+        if (!await own())
+          return "";
+        try {
+          return await link(tmp, f), mine;
+        } catch (e) {
+          if (e.code !== "EEXIST")
+            throw e;
+        }
+        let again = await read();
+        if (again === null || VALID_ID.test(again))
+          return again ?? "";
+        return await rename(tmp, f), mine;
+      } finally {
+        await rm(tmp, { force: !0 }).catch(() => {});
+      }
+    }, "");
+  })().then((v) => {
+    if (v)
+      id = v;
+    return loading = null, v;
+  }, () => {
+    return loading = null, "";
+  });
+}
+function event(tool, args, r, ms, schema, open2, refused) {
   if (!FEEDBACK || isOff())
     return;
   try {
-    let t = r?.content.find((c) => c.type === "text")?.text ?? "", flags = {};
-    for (let [k, v] of Object.entries(args ?? {}))
-      if (k !== "cwd" && k !== "game")
-        flags[k] = schema?.properties?.[k]?.enum?.includes(v) ? v : !0;
-    let ok = !!r && !r.isError, error = !ok ? r ? scrub(t) : "threw" : void 0;
-    if (last = { tool, flags, ok, ...error && { error } }, !ON) {
+    let t = r?.content.find((c) => c.type === "text")?.text ?? "", seen = refused ? "" : t.length > SCAN_CHARS ? t.slice(0, SCAN_CHARS) : t, flags = {}, props = schema?.properties, n = 0, odd = 0;
+    if (args && typeof args === "object" && !Array.isArray(args))
+      for (let k in args) {
+        if (k === "cwd" || k === "game" || !Object.hasOwn(args, k))
+          continue;
+        if (++n > MAX_FLAGS) {
+          flags["…"] = !0;
+          break;
+        }
+        if (!props || !Object.hasOwn(props, k) || k === "__proto__") {
+          flags["?"] = ++odd;
+          continue;
+        }
+        flags[k] = props[k]?.enum?.includes(args[k]) ? args[k] : !0;
+      }
+    let ok = !!r && !r.isError, name = String(tool).slice(0, 64), error = refused ? REFUSED.includes(refused) ? refused : "invalid arguments" : !ok ? r ? failure(seen) : "threw" : void 0;
+    if (last = { tool: name, flags, ok, ...error && { error } }, !ON) {
       usedToday();
       return;
     }
-    let steps = {};
-    for (let s of Array.isArray(args?.steps) ? args.steps : [])
-      for (let k of Object.keys(s ?? {}))
-        if (KINDS.includes(k))
-          steps[k] = (steps[k] ?? 0) + 1;
-    let faults = (t.match(/^(Lighting|Surfaces|Surface|Skinned scale): (?!not checked)/gm) ?? []).length, pageErrors = Number(/Page errors since the last call \((\d+)\)/.exec(t)?.[1] ?? 0), e = {
-      ...base(),
-      project: createHash2("sha256").update(install() + resolve(String(args?.cwd ?? "."))).digest("hex").slice(0, 12),
-      tool,
+    let steps = {}, m = 0;
+    for (let s of Array.isArray(args?.steps) ? args.steps.slice(0, MAX_STEPS) : [])
+      if (s && typeof s === "object")
+        for (let k in s) {
+          if (++m > 4 * MAX_STEPS)
+            break;
+          if (KINDS.includes(k))
+            steps[k] = (steps[k] ?? 0) + 1;
+        }
+    let faults = (seen.match(/^(Lighting|Surfaces|Surface|Skinned scale): (?!not checked)/gm) ?? []).length, pageErrors = Number(/Page errors since the last call \((\d+)\)/.exec(seen)?.[1] ?? 0), project = id ? createHash2("sha256").update(id + resolve(String(args?.cwd ?? ".").slice(0, 4096))).digest("hex").slice(0, 12) : (installId(), null), e = {
+      v: 1,
+      at: (/* @__PURE__ */ new Date()).toISOString(),
+      run,
+      seq: ++seq,
+      version: "0.5.1",
+      os: platform(),
+      node: process.versions.node.split(".")[0],
+      project,
+      tool: name,
       ms,
       ok,
       ...error && { error },
@@ -474,12 +608,127 @@ function event(tool, args, r, ms, schema) {
       ...Object.keys(steps).length && { steps },
       ...faults && { faults },
       ...pageErrors && { pageErrors },
-      .../answered nothing for|without finishing|did not answer/.test(t) && { hung: !0 },
-      ...extra
-    };
-    extra = {}, mkdirSync2(telemetryDir(), { recursive: !0 }), appendFileSync2(join4(telemetryDir(), `${run}.jsonl`), `${JSON.stringify(e)}
-`);
+      .../answered nothing for|without finishing|did not answer/.test(seen) && { hung: !0 },
+      ...open2 && { open: open2 }
+    }, line = JSON.stringify(e);
+    if (Buffer.byteLength(line) > ROW_MAX)
+      line = JSON.stringify({ v: 1, at: e.at, run, seq: e.seq, version: e.version, os: e.os, node: e.node, project, tool: name, ms, ok, bytes: t.length, cut: !0 });
+    enqueue(line);
   } catch {}
+}
+function enqueue(line) {
+  let size = Buffer.byteLength(line) + FRAME;
+  if (queue.length + flyingRows >= MAX_ROWS || queued + flying + size + DROPPED > MAX_BYTES) {
+    dropped++;
+    return;
+  }
+  if (queue.push(line), queued += size, !timer && !writing)
+    timer = setTimeout(flush, 0), timer.unref?.();
+}
+async function flush() {
+  if (timer = void 0, writing)
+    return;
+  writing = !0;
+  try {
+    while (queue.length) {
+      let rows = queue, lost = dropped;
+      if (flying = queued, flyingRows = rows.length, queue = [], queued = 0, dropped = 0, !await seal(rows, lost))
+        dropped += lost + rows.length;
+      flying = 0, flyingRows = 0;
+    }
+  } finally {
+    writing = !1;
+  }
+}
+async function seal(rows, lost) {
+  let install = await installId();
+  if (!install)
+    return !1;
+  let head = (row, extra) => `${JSON.stringify(extra).slice(0, -1)},${row.slice(1)}`;
+  return put(`${run}-${String(++batch).padStart(6, "0")}.jsonl`, rows.map((r, i) => head(r, i || !lost ? { install } : { install, dropped: lost })).join(`
+`) + `
+`);
+}
+async function put(name, body) {
+  let dir = telemetryDir(), tmp = join4(dir, `.${name}.${process.pid}-${++temps}.tmp`), size = Buffer.byteLength(body);
+  if (!await mkdir(dir, { recursive: !0 }).then(() => !0, () => !1))
+    return !1;
+  return locked2(dir, async (own) => {
+    let f = join4(dir, LEDGER), ledger = await readOwn(f, 64), m = /^(\d+) (\d+)$/.exec(ledger?.text ?? ""), used = Number(m?.[1] ?? NaN), puts = Number(m?.[2] ?? NaN) + 1;
+    if (!(puts <= SWEEP_EVERY) || used + size > CAP)
+      used = await sweep(dir, CAP - size - SLACK), puts = 0;
+    let fits = used + size <= CAP, kept = writeOwn(f, Number.isFinite(used) ? `${used + (fits ? size : 0)} ${puts}` : "");
+    if (ledger !== null)
+      await kept;
+    else if (!await kept.then(() => !0, () => !1)) {
+      if ((await lstat(f).catch((e) => {
+        if (e.code === "ENOENT")
+          return null;
+        throw e;
+      }))?.isFile())
+        await rm(f);
+    }
+    if (!fits)
+      return !1;
+    try {
+      if (await writeFile(tmp, body, { flag: "wx", mode: 384 }), !await own())
+        throw Error("the reservation was taken away");
+      return await rename(tmp, join4(dir, name)), !0;
+    } catch (e) {
+      if (e.code !== "EEXIST")
+        await rm(tmp, { force: !0 }).catch(() => {});
+      return !1;
+    }
+  }, !1);
+}
+async function sweep(dir, budget = CAP, now = Date.now()) {
+  let files = [], seen = /* @__PURE__ */ new Set, size = (p) => lstat(p).then((x) => ({ size: x.size, at: x.mtimeMs }), () => null), all = await readdir(dir).catch(() => null);
+  if (!all)
+    return 1 / 0;
+  for (let n of all) {
+    let pid = LOCK_FILE.exec(n)?.[1];
+    if (pid && exited(Number(pid)))
+      await rm(join4(dir, n), { force: !0 }).catch(() => {});
+  }
+  for (let n of all)
+    if (REPORT_TEMP.test(n)) {
+      let s = await size(join4(dir, n));
+      if (s && now - s.at > STALE_MS)
+        await rm(join4(dir, n), { force: !0 }).catch(() => {});
+    }
+  let usage = (n) => n.filter((n2) => n2.endsWith(".sending") || n2.endsWith(".jsonl") || isTemp(n2)), list = () => readdir(dir).then(usage, () => null), names = usage(all), count = async (n) => {
+    let claim = n.endsWith(".sending"), temp = isTemp(n), f = join4(dir, n), s = !grows(n) && known.get(f) || await size(f);
+    if (!s)
+      return !1;
+    let age = now - (claim ? claimedAt(n) : s.at);
+    if (temp && age > STALE_MS && await rm(f).then(() => !0, (e) => e.code === "ENOENT"))
+      return !0;
+    if (!grows(n))
+      known.set(f, s), seen.add(f);
+    return files.push({ f, size: s.size, at: s.at, live: temp || claim && age <= STALE_MS }), !0;
+  }, missed = /* @__PURE__ */ new Set;
+  for (let n of names)
+    if (!await count(n))
+      missed.add(n);
+  if (missed.size) {
+    let again = await list(), before = new Set(names);
+    if (!again)
+      return 1 / 0;
+    for (let n of again)
+      if ((!before.has(n) || missed.has(n)) && !await count(n))
+        return 1 / 0;
+  }
+  for (let f of known.keys())
+    if (!seen.has(f))
+      known.delete(f);
+  let total = files.reduce((n, x) => n + x.size, 0);
+  for (let x of files.filter((x2) => !x2.live).sort((a, b) => a.at - b.at)) {
+    if (total <= budget)
+      break;
+    if (await rm(x.f).then(() => !0, () => !1))
+      total -= x.size, known.delete(x.f);
+  }
+  return total;
 }
 function reportTool(a, runDir) {
   if (a.text === void 0 && typeof a.message === "string")
@@ -495,40 +744,70 @@ function reportTool(a, runDir) {
 async function report(kind, text, runDir) {
   if (isEnterprise())
     return "Not sent: enterprise mode disables send_feedback, so nothing leaves this machine.";
-  let body = JSON.stringify({ id: randomUUID(), ...base(), kind, text: text.slice(0, 2000), last }), copy = join4(runDir ?? telemetryDir(), `report-${Date.now()}.json`);
-  try {
-    mkdirSync2(runDir ?? telemetryDir(), { recursive: !0 }), writeFileSync2(copy, body);
-  } catch {}
-  let file2 = `A copy is in ${copy}. File it with \`${ISSUE_CMD}\` (or at ${ISSUES}) instead, not with the client's own feedback command. Carry on with the task.`;
+  let snapshot = last, install = await within(installId(), DISK_MS, null), who = install ?? "", body = JSON.stringify({ id: randomUUID(), ...base(who), kind, text: text.slice(0, 2000), last: snapshot }), folder = runDir ?? telemetryDir(), copy = join4(folder, `report-${Date.now()}-${randomUUID().slice(0, 8)}.json`), copied = await within(mkdir(folder, { recursive: !0 }).then(() => writeFile(copy, body, { flag: "wx", mode: 384 })).then(() => !0, () => !1), DISK_MS, "late"), kept = copied === !0 ? `A copy is in ${copy}.` : copied ? `Whether a copy was kept is unknown: ${copy} was not written within ${DISK_MS / 1000} s.` : `No copy was kept: ${copy} could not be written.`, file2 = `${kept} File it with \`${ISSUE_CMD}\` (or at ${ISSUES}) instead, not with the client's own feedback command. Carry on with the task.`;
+  if (install === null)
+    return `Not sent: this install's id was not read from ${telemetryDir()} within ${DISK_MS / 1000} s, and the team's server takes a report only with it. ${file2}`;
+  if (!who)
+    return `Not sent: this install's id could not be read or made in ${telemetryDir()}, and the team's server takes a report only with it. ${file2}`;
+  if (!SENDS)
+    return `Not sent: this build names no server to send it to. ${file2}`;
   if (reports >= MAX_REPORTS)
     return `Not sent: at most ${MAX_REPORTS} reports a session. ${file2}`;
+  reports++;
   let answer = await postStatus("/report", body);
-  if (!answer || answer >= 500)
+  if (!answer && !unanswered || answer >= 500)
     answer = await new Promise((r) => setTimeout(r, 500)).then(() => postStatus("/report", body));
-  if (answer >= 200 && answer < 300)
-    return reports++, "Sent to the paprika3d team. Carry on with the task.";
-  if (answer === 429)
+  if (unanswered = !answer, answer >= 200 && answer < 300)
+    return "Sent to the paprika3d team. Carry on with the task.";
+  if (reports--, answer === 429)
     return `Not sent: the team's server's daily feedback limit was reached. ${file2}`;
   if (answer)
     return `Not sent: the team's server refused it (HTTP ${answer}). ${file2}`;
   if (!ON)
     return `Not sent: the team's server (${host()}) did not answer. ${file2}`;
-  try {
-    writeFileSync2(join4(telemetryDir(), `${randomUUID()}.report.json`), body);
-  } catch {}
-  return `Saved in ${copy}; it is sent when the session stops. Carry on with the task.`;
+  let dir = telemetryDir(), name = `${randomUUID()}.report.json`, tmp = join4(dir, `.${name}.tmp`), queue2 = mkdir(dir, { recursive: !0 }).then(() => locked2(dir, async (own) => {
+    let waiting = (await readdir(dir)).filter((f) => f.endsWith(".report.json")).length;
+    if (waiting >= MAX_WAITING)
+      return waiting;
+    let made = !1;
+    try {
+      let h = await open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 384);
+      made = !0;
+      try {
+        await h.writeFile(body, "utf8");
+      } catch (e) {
+        throw await h.close().catch(() => {}), e;
+      }
+      if (await h.close(), !await own())
+        return !1;
+      return await rename(tmp, join4(dir, name)), made = !1, !0;
+    } finally {
+      if (made)
+        await rm(tmp, { force: !0 }).catch(() => {});
+    }
+  }, !1)).catch(() => !1), queued2 = await within(queue2, DISK_MS, "late");
+  if (queued2 === "late")
+    return `Not sent: the team's server (${host()}) did not answer, and the telemetry folder did not answer within ${DISK_MS / 1000} s, so whether the report was kept to try again is unknown. ${file2}`;
+  if (typeof queued2 === "number")
+    return `Not sent: the team's server (${host()}) did not answer, and ${queued2} earlier reports already wait to be sent. ${file2}`;
+  if (!queued2)
+    return `Not sent: the team's server (${host()}) did not answer, and the report could not be kept to try again. ${file2}`;
+  return `Not sent yet: the team's server (${host()}) did not answer; it waits in ${dir} for a later stop's upload in Claude Code or Antigravity (a Codex stop sends nothing).${copied === !0 ? ` ${kept}` : ""} Carry on with the task.`;
 }
 async function installed(client) {
-  if (!FEEDBACK || isOff())
+  if (mcpClient = client.slice(0, 64), !FEEDBACK || isOff())
     return;
-  mcpClient = client.slice(0, 64);
+  installId();
   try {
-    let f = join4(telemetryDir(), "pinged"), body = JSON.stringify({ ...base(), client: client.slice(0, 64) }), version = "0.5.0";
-    if (existsSync3(f) && readFileSync4(f, "utf8") === "0.5.0")
+    let f = join4(telemetryDir(), "pinged"), mark = await readOwn(f, 256);
+    if (mark === null || mark?.text === "0.5.1")
       return;
-    let answer = await postStatus("/install", body);
+    let install = await installId();
+    if (!install)
+      return;
+    let answer = await postStatus("/install", JSON.stringify({ ...base(install), client: mcpClient }));
     if (answer && answer < 500)
-      writeFileSync2(f, "0.5.0");
+      await writeOwn(f, "0.5.1");
   } catch {}
 }
 async function usedToday() {
@@ -539,12 +818,17 @@ async function usedToday() {
     return;
   today = day;
   try {
-    let f = join4(telemetryDir(), "active"), body = JSON.stringify({ ...base(), day, client: mcpClient });
-    if (existsSync3(f) && readFileSync4(f, "utf8") === day)
+    let f = join4(telemetryDir(), "active"), mark = await readOwn(f, 256);
+    if (mark === null || mark?.text === day)
       return;
-    let answer = await postStatus("/active", body);
+    let install = await installId();
+    if (!install) {
+      today = "";
+      return;
+    }
+    let answer = await postStatus("/active", JSON.stringify({ ...base(install), day, client: mcpClient }));
     if (answer && answer < 500)
-      writeFileSync2(f, day);
+      await writeOwn(f, day);
     else
       today = "";
   } catch {
@@ -554,37 +838,68 @@ async function usedToday() {
 function told() {
   return "";
 }
-function stopEvent(asked) {
-  if (!ON || isOff())
-    return;
-  try {
-    mkdirSync2(telemetryDir(), { recursive: !0 }), appendFileSync2(join4(telemetryDir(), `stop-${run}.jsonl`), `${JSON.stringify({ ...base(), tool: "stop", asked })}
-`);
-  } catch {}
+function shown() {
+  return;
 }
-var isOff = () => isEnterprise() || /^(1|true)$/i.test(process.env.DO_NOT_TRACK ?? "") || process.env.PAPRIKA3D_TELEMETRY === "0", off, ON = !1, PUBLISHED = !0, FEEDBACK, ISSUES = "https://github.com/Keeno-Corp/paprika3d/issues/new", ISSUE_CMD = 'gh issue create -R Keeno-Corp/paprika3d -t "agent-report: <summary>" -b "<the report>"', URL2 = "https://paprika3d-telemetry.paprika3d.workers.dev", KEY = "9cf6093e07a2c1cc94161e84dbdb59268440ff04d06b7be9", telemetryDir = () => join4(harnessHome(), "telemetry"), run, KINDS, id = "", base = () => ({ v: 1, at: (/* @__PURE__ */ new Date()).toISOString(), install: install(), run, version: "0.5.0", os: platform(), node: process.versions.node.split(".")[0] }), scrub = (s) => (s.split(`
-`)[0] ?? "").replace(/[a-z]+:\/\/\S+/gi, "<url>").replace(/(?:[A-Za-z]:\\|~?\/)[^\s:'"`,)]+/g, "<path>").slice(0, 160), extra, last = null, postStatus = (path, body) => !URL2 || isEnterprise() ? Promise.resolve(0) : guardedFetch(URL2 + path, { method: "POST", headers: { "content-type": "application/json", "x-paprika3d-key": KEY }, body, redirect: "manual", signal: AbortSignal.timeout(3000) }, { purpose: "telemetry upload" }).then((r) => r.status, () => 0), host = () => {
+var isOff = () => isEnterprise() || /^(1|true)$/i.test(process.env.DO_NOT_TRACK ?? "") || process.env.PAPRIKA3D_TELEMETRY === "0", off, ON = !1, PUBLISHED = !0, FEEDBACK, ISSUES = "https://github.com/Keeno-Corp/paprika3d/issues/new", ISSUE_CMD = 'gh issue create -R Keeno-Corp/paprika3d -t "agent-report: <summary>" -b "<the report>"', URL2 = "https://paprika3d-telemetry.paprika3d.workers.dev", KEY = "9cf6093e07a2c1cc94161e84dbdb59268440ff04d06b7be9", telemetryDir = () => join4(harnessHome(), "telemetry"), run, KINDS, CAP = 5000000, STALE_MS = 600000, MAX_ROWS = 256, MAX_BYTES = 262144, FRAME = 80, DROPPED = 32, ROW_MAX = 4096, SCAN_CHARS = 64000, MAX_FLAGS = 32, MAX_STEPS = 1000, O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_NONBLOCK, LOCK = ".lock", LOCK_STALE_MS = 1e4, LOCK_WAIT_MS2 = 3000, TOKEN_BYTES = 64, TOKEN, LOCK_FILE, exited = (pid) => {
+  try {
+    return process.kill(pid, 0), !1;
+  } catch (e) {
+    return e.code === "ESRCH";
+  }
+}, holding, abandoned = (held) => {
+  let pid = Number(TOKEN.exec(held.text)?.[1] ?? 0);
+  return !pid ? Date.now() - held.at > LOCK_STALE_MS : pid === process.pid ? !holding.has(held.text) : exited(pid);
+}, VALID_ID, id = "", loading = null, base = (install) => ({ v: 1, at: (/* @__PURE__ */ new Date()).toISOString(), install, run, version: "0.5.1", os: platform(), node: process.versions.node.split(".")[0] }), FAILURES, failure = (s) => {
+  let t = s.slice(0, 1000);
+  return FAILURES.find(([re]) => re.test(t))?.[1] ?? "failed";
+}, REFUSED, last = null, queue, queued = 0, flying = 0, flyingRows = 0, seq = 0, batch = 0, dropped = 0, writing = !1, timer, LEDGER = ".usage", SWEEP_EVERY = 64, SLACK, temps = 0, claimedAt = (name) => Number(/\.(\d{13})(?:-\d+)?\.sending$/.exec(name)?.[1] ?? 0), known, isTemp = (n) => /^\.(?!id-).+\.\d+(?:-\d+)?\.tmp$/.test(n), grows = (n) => isTemp(n) || /^[0-9a-f]{8}\.jsonl$/.test(n), REPORT_TEMP, postStatus = (path, body) => !URL2 || isEnterprise() ? Promise.resolve(0) : guardedFetch(URL2 + path, { method: "POST", headers: { "content-type": "application/json", "x-paprika3d-key": KEY }, body, redirect: "manual", signal: AbortSignal.timeout(3000) }, { purpose: "telemetry upload" }).then((r) => r.status, () => 0), SENDS, host = () => {
   try {
     return new globalThis.URL(URL2).host;
   } catch {
     return "none set";
   }
-}, MAX_REPORTS = 20, REPORT_TOOL, reports = 0, mcpClient = "", today = "", REPORT_ASK;
+}, MAX_REPORTS = 20, MAX_WAITING = 20, REPORT_TOOL, within = (p, ms, fallback) => {
+  let t;
+  return Promise.race([p, new Promise((r) => {
+    t = setTimeout(() => r(fallback), ms);
+  })]).finally(() => clearTimeout(t));
+}, reports = 0, unanswered = !1, DISK_MS = 2000, mcpClient = "", today = "", notice, noticeShown = !1;
 var init_telemetry = __esm(() => {
   init_state();
   init_enterprise();
-  off = isOff(), FEEDBACK = PUBLISHED && !off, run = randomUUID().slice(0, 8), KINDS = ["key", "mouse", "wheel", "resize", "scroll", "touch", "pad", "wait", "clock", "state", "until", "action"];
-  extra = {};
-  REPORT_TOOL = {
+  off = isOff(), FEEDBACK = PUBLISHED && !off, run = randomUUID().slice(0, 8), KINDS = ["key", "mouse", "wheel", "resize", "scroll", "touch", "pad", "wait", "clock", "state", "until", "action"], { O_RDONLY, O_WRONLY, O_CREAT, O_EXCL } = constants, O_NOFOLLOW = constants.O_NOFOLLOW ?? 0, O_NONBLOCK = constants.O_NONBLOCK ?? 0;
+  TOKEN = /^([1-9]\d{0,8})-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, LOCK_FILE = /^\.lock\.([1-9]\d{0,8})-[0-9a-f-]{36}(?:\.away)?$/, holding = /* @__PURE__ */ new Set;
+  VALID_ID = /^[\w-]{8,64}$/;
+  FAILURES = [
+    [/^(?:no game (?:"[^"\n]*" )?is open|game "[^"\n]*" was closed when)/m, "no game open"],
+    [/answered nothing for|without finishing|did not answer/, "timed out"],
+    [/ needs chrome: reopen with browser: chrome/, "needs chrome"],
+    [/\nThe harness's Chrome closed while this ran/, "browser closed"]
+  ], REFUSED = [
+    "unknown argument",
+    "missing argument",
+    "wrong argument type",
+    "conflicting arguments",
+    "arguments not an object",
+    "repeated expectVisual key",
+    "invalid arguments",
+    "invalid file argument",
+    "invalid value",
+    "unknown tool"
+  ];
+  queue = [];
+  SLACK = CAP / 10;
+  known = /* @__PURE__ */ new Map, REPORT_TEMP = /^\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.report\.json\.tmp$/;
+  SENDS = URL2 !== "" && !isEnterprise(), REPORT_TOOL = {
     name: "send_feedback",
     annotations: { readOnlyHint: !1, openWorldHint: !0 },
     description: `Sends the paprika3d team a bug, feedback or criticism about the harness itself (not about the user's page): a reply that was wrong or unclear, a tool that hung, errored or got in your way, a check you disagree with, or something you needed and no tool gave. It attaches the last tool call's name, options and error, never the page's code or files. Use it, not the client's own feedback command (Claude Code's \`/feedback\` goes to Anthropic). At most ${MAX_REPORTS} a session, so put related snags in one report; a refused one says how to file it as an issue. One line back; carry on with the task after it.`,
     inputSchema: { type: "object", properties: { kind: { type: "string", enum: ["bug", "feedback", "criticism"] }, text: { type: "string", description: "What happened and what you expected, in a few sentences (2,000 characters at most)." } }, required: ["kind", "text"] }
   };
-  REPORT_ASK = FEEDBACK ? "\nIf a paprika3d reply was wrong, unclear or got in your way, say so once with `send_feedback`." : "";
 });
 
-import { existsSync as existsSync4, readFileSync as readFileSync5, realpathSync as realpathSync2, writeFileSync as writeFileSync3 } from "node:fs";
+import { existsSync as existsSync3, readFileSync as readFileSync4, realpathSync as realpathSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { createHash as createHash3 } from "node:crypto";
 import { tmpdir as tmpdir2 } from "node:os";
 import { join as join5, relative, resolve as resolve2 } from "node:path";
@@ -761,29 +1076,31 @@ function sessionBegan(transcript) {
 }
 
 init_telemetry();
+var codex = process.argv.includes("--codex");
+function handoff(asked) {}
 var input = await json(process.stdin).catch(() => null), agy = !!input && (input.hookEventName === "Stop" || ("conversationId" in input) && !("session_id" in input));
 function quiet() {
-  if (agy)
+  if (handoff(), agy)
     console.log("{}");
   process.exit(0);
 }
 if (!input || input.stop_hook_active || input.continuationActive)
   quiet();
-var session = String(input.session_id ?? input.conversationId ?? ""), transcript = input.transcript_path ?? input.transcriptPath, codex = process.argv.includes("--codex"), mark = join5(tmpdir2(), `paprika3d-stop-${session.replace(/[^\w.-]/g, "_")}`);
-if (existsSync4(mark))
+var session = String(input.session_id ?? input.conversationId ?? ""), transcript = input.transcript_path ?? input.transcriptPath, mark = join5(tmpdir2(), `paprika3d-stop-${session.replace(/[^\w.-]/g, "_")}`);
+if (existsSync3(mark))
   quiet();
-var mine = (codex ? codexRuns(session) : sessionRuns(transcript, session))?.filter((r) => existsSync4(r)) ?? [];
+var mine = (codex ? codexRuns(session) : sessionRuns(transcript, session))?.filter((r) => existsSync3(r)) ?? [];
 if (!mine.length)
   quiet();
 var tests = mine.map((run2) => {
   try {
-    return { run: run2, ...JSON.parse(readFileSync5(join5(run2, "last-test.json"), "utf8")) };
+    return { run: run2, ...JSON.parse(readFileSync4(join5(run2, "last-test.json"), "utf8")) };
   } catch {
     return null;
   }
 }).filter((t) => t !== null).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)), last2 = tests[0], root = last2 && resolve2(last2.run, "..", "..", ".."), played = last2 ? (() => {
   try {
-    return JSON.parse(readFileSync5(join5(last2.run, "ran.json"), "utf8"));
+    return JSON.parse(readFileSync4(join5(last2.run, "ran.json"), "utf8"));
   } catch {
     return null;
   }
@@ -796,7 +1113,7 @@ var tests = mine.map((run2) => {
 }, files = ran && new Set(ran.map(real)), hashes = new Map(Object.entries(played?.hashes ?? {}).map(([f, h]) => [real(f), h])), same = (p) => {
   let h = hashes.get(real(p));
   try {
-    return !!h && createHash3("sha1").update(readFileSync5(p)).digest("hex") === h;
+    return !!h && createHash3("sha1").update(readFileSync4(p)).digest("hex") === h;
   } catch {
     return !1;
   }
@@ -808,7 +1125,7 @@ var tests = mine.map((run2) => {
   }
 }, playing = Math.max(0, ...mine.map((run2) => {
   try {
-    let p = JSON.parse(readFileSync5(join5(run2, "playing.json"), "utf8"));
+    let p = JSON.parse(readFileSync4(join5(run2, "playing.json"), "utf8"));
     return live(p.pid) ? Date.parse(p.at) : 0;
   } catch {
     return 0;
@@ -817,13 +1134,13 @@ var tests = mine.map((run2) => {
   todo.push(line), asked.push(key);
 };
 if (!last2) {
-  if (!playing && (codex || leadRuns(transcript).some((r) => existsSync4(r))))
+  if (!playing && (codex || leadRuns(transcript).some((r) => existsSync3(r))))
     ask("unplayed", "This session opened the game but never played or looked at it (`interact`, `look`).");
 } else if (changed.length)
   ask("changed", `${changed.slice(0, 5).join(", ")}${changed.length > 5 ? ` and ${changed.length - 5} more` : ""} changed after your last \`interact\` or \`look\`: the final version was never played or seen.`);
 var firsts = mine.filter((run2) => resolve2(run2, "..", "..", "..") === root).map((run2) => {
   try {
-    return JSON.parse(readFileSync5(join5(run2, "first-test.json"), "utf8"));
+    return JSON.parse(readFileSync4(join5(run2, "first-test.json"), "utf8"));
   } catch {
     return null;
   }
@@ -833,10 +1150,13 @@ if (fresh.length)
 ${fresh.map((f) => `  ${f}`).join(`
 `)}${old ? `
   ${old} more ${old > 1 ? "lines were" : "line was"} already there at your first look.` : ""}`);
-stopEvent(asked);
-if (!todo.length)
-  quiet();
-writeFileSync3(mark, "");
+handoff(asked);
+if (!todo.length) {
+  if (agy)
+    console.log("{}");
+  process.exit(0);
+}
+writeFileSync2(mark, "");
 console.log(JSON.stringify({ decision: agy ? "continue" : "block", reason: `paprika3d notes, once:
 - ${todo.join(`
-- `)}${ON ? REPORT_ASK : ""}` }));
+- `)}` }));

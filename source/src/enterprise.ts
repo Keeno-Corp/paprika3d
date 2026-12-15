@@ -133,6 +133,6 @@ export function enterpriseHiddenTools(env?: NodeJS.ProcessEnv): Set<string> {
   if (!isEnterprise(env)) return new Set();
   const hidden = new Set(["publish", "send_feedback"]);
   const e = env ?? process.env;
-  if (e.PAPRIKA3D_ENTERPRISE_ALLOW_SHEET !== "1") hidden.add("sheet");
+  if (!["1", "local"].includes(e.PAPRIKA3D_ENTERPRISE_ALLOW_SHEET ?? "")) hidden.add("sheet");
   return hidden;
 }

@@ -68,12 +68,12 @@ Besides the pages you open, which make their own requests, the stable build send
   name and version. The library logs model searches, picks and rejections; texture and HDRI searches are not logged.
   The proxy in front of the search API passes on a keyed hash of your IP address, never the address itself. Thumbnails
   and the file `pick` downloads into the project come from the library's public Cloudflare R2 bucket.
-- **`send_feedback`** sends the agent's report text as written (2,000 characters at most; it is not scrubbed, so the
-  agent decides what is in it), the kind of report, the last tool call's name, the names of the options it was given
-  (an option's value only when it is one of the tool's fixed choices), whether it failed and its error's first line with
-  URLs and paths taken out (160 characters at most), a random install id, the paprika3d version, the OS and Node's major
-  version. A copy is kept on your machine. At most 20 reports a session. `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` turns
-  it off. The stable build does not log or send per-tool usage telemetry.
+- **`send_feedback`** sends the report text as written (up to 2,000 characters). The skills tell agents to report
+  only when you ask. Leave private details out. A report includes its kind, time and ID, a random install ID, a
+  per-run ID, plugin version, OS and Node major version. It can include the previous tool name, option names and
+  fixed choices, whether the call failed and a broad error category. The tool tries to keep a local copy and
+  accepts up to 20 reports per session. `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` disables reports and both pings.
+  The stable build has no per-tool usage feed.
 - **`sheet`** sends the prompt and any reference pictures needed for generation to the configured provider (fal,
   Gemini, OpenAI, Meshy, Tripo or Scenario, depending on the request). A local contact sheet does not send them.
 - **The install ping:** when the MCP server first starts after an install or an update, it sends the random install

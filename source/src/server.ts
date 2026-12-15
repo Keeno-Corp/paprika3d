@@ -43,13 +43,13 @@ import { modelLook, modelRun, script } from "./model.ts";
 import { unityExport } from "./unity.ts";
 import { assetsOver } from "./assets.ts";
 import { checksDigest, contentHashes, fingerprint, fingerprints } from "./fingerprint.ts";
-import { staleThree } from "./lint.ts";
+import { staleThree, type Fiber } from "./lint.ts";
 import { enterpriseHiddenTools } from "./enterprise.ts";
 import { pacing } from "./pacing.ts";
 import { response } from "./response.ts";
 import { bundleVersion, newerBundle, openText } from "./open.ts";
 import { drainWrites, forgetCheck, harnessDir, issueContract, noteRun, pendingWrite, readState, recordRun, updateState, type Run } from "./state.ts";
-import { ON as TELEMETRY, FEEDBACK, PUBLISHED, REPORT_ASK, REPORT_TOOL, event, installed, noteOpen, reportTool, told as disclosure } from "./telemetry.ts";
+import { ON as TELEMETRY, PUBLISHED, REPORT_TOOL, event, installed, reportTool, shown as noticeShown, told as disclosure } from "./telemetry.ts";
 import type { CheckReply, Edit } from "./control.ts";
 
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
@@ -290,7 +290,7 @@ const listed = () => !COMPACT ? LISTED : [...(LISTED as { name: string }[]).filt
 let listChanged = () => {};
 function moreTools(a: Record<string, any>): Result {
   const g = typeof a?.group === "string" && Object.hasOwn(GROUPS, a.group) ? GROUPS[a.group] : undefined; // ["models"] is not a group: it would index as one and never show
-  if (!g) return fail(`more_tools: no group "${a?.group}"; one of ${Object.keys(GROUPS).join(", ")}`);
+  if (!g) { refusedAs("invalid value"); return fail(`more_tools: no group "${a?.group}"; one of ${Object.keys(GROUPS).join(", ")}`); }
   if (!shown.has(a.group)) { shown.add(a.group); listChanged(); }
   const visible = g.tools.filter(t => !HIDDEN.includes(t));
   return text(`Added to the tool list: ${visible.join(", ")}. A client that does not show them still reaches each by name; PAPRIKA3D_TOOLS=full in the server's environment lists every tool from the start.`);
@@ -840,7 +840,8 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     const cover = over.length ? `\n${coversText(over).join("\n")}${over.some(c => c.over) ? " A visitor sees it first; `look` opening: true shows how long it stays." : ""}` : "";
     const slow = visit ? `${visit.line} ${hostLoad()}` : slowStart(s.game.loadMs, s.game.software);
     // agents write three.js from an older release than the page loads: the removed API they used, before they debug it
-    const stale = [...staleThree(s.cwd, s.game.threeRevision), ...uniq(s.game.warned, 5).map(w => `three.js warned: ${w}`)].map(l => `\n${l}`).join("");
+    const fiber: { r3f?: Fiber } = {};
+    const stale = [...staleThree(s.cwd, s.game.threeRevision, fiber), ...uniq(s.game.warned, 5).map(w => `three.js warned: ${w}`)].map(l => `\n${l}`).join("");
     // a black page's server-side error, a canvas with no height, and what a crawler reads
     const around = (await openText(s.game, s.cwd)).map(l => `\n${l}`).join("");
     const lights = lightsText(await s.game.page.evaluate(LIGHTS).catch(() => null) as Lights | null), lit = lights && `\n${lights}`;
@@ -848,12 +849,19 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     const spaces = (await s.game.page.evaluate(COLOUR_SPACES).catch(() => []) as string[]).map(l => `\n${l}`).join("");
     const named = s.name === "main" ? "" : ` as game "${s.name}"${evicted ? ` (game "${evicted}" was closed: at most ${MAX_GAMES} games are open at once)` : ""}`;
     const at = viewport ? `${phone ? " as a phone (touch, coarse pointer, a phone's user agent)" : ""} at ${viewport.width} × ${viewport.height}${dpr || phone ? `, DPR ${viewport.deviceScaleFactor}` : ""}` : "";
-    if (TELEMETRY) {
-      const page = await s.game.page.evaluate("({ three: window.__THREE__ ?? null, game: !!window.__game, webgpu: !!window.__harness?.renderers?.some(r => r.isWebGPURenderer) })").catch(() => ({})) as object;
-      const models = s.game.loads.filter(l => /\.(glb|gltf|usd[acz]?)(\?|$)/i.test(l.name));
-      const r3f = (() => { try { return readFileSync(join(s.cwd, "package.json"), "utf8").includes('"@react-three/fiber"'); } catch { return false; } })();
-      noteOpen({ open: { via: a.command ? "command" : "url", ...page, r3f, models: models.length, mb: Math.round(s.game.loads.reduce((n, l) => n + (l.bytes ?? 0), 0) / 1e5) / 10, loadS: Math.round(s.game.loadMs / 1000), software: s.game.software } });
+    // the dev build's page facts, from what the open already read (no page query or file read of their own), and only
+    // for an `open` the agent called: a reopen under another call keeps its facts out of that call's event
+    const req = request.getStore(), asked = req?.tool === "open";
+    if (TELEMETRY && req && asked) {
+      const facts = s.game.info as Record<string, unknown> | undefined, loads = s.game.loads.slice(0, 2_000);
+      req.open = { via: a.command ? "command" : "url", three: s.game.threeRevision ?? null,
+        game: typeof facts?.hasConvention === "boolean" ? facts.hasConvention : null,
+        webgpu: facts ? /^WebGPURenderer on /.test(String(facts.renderer ?? "")) : null, r3f: fiber.r3f ?? null,
+        models: loads.filter(l => /\.(glb|gltf|usd[acz]?)(\?|$)/i.test(l.name)).length, mb: Math.round(loads.reduce((n, l) => n + (l.bytes ?? 0), 0) / 1e5) / 10,
+        loadS: Math.round(s.game.loadMs / 1000), software: s.game.software };
     }
+    // where the dev notice goes, should this explicit open's reply be sent as a success: serve() decides as it sends it
+    if (req && asked) req.runAt = `\n\nRun folder: ${s.game.runDir}`;
     // Chrome turns prerendering off while DevTools drives it (PrerenderingDisabledByDevTools), so a speculation-rules swap cannot be timed here
     const spec = await s.game.page.evaluate(`[...document.querySelectorAll('script[type="speculationrules"]')].flatMap(s => { try { return (JSON.parse(s.textContent).prerender ?? []).flatMap(r => r.urls ?? (r.where ? ["(document rules)"] : [])); } catch { return []; } })`).catch(() => []) as string[];
     const prerender = spec.length ? `\nSpeculation rules: the page asks to prerender ${[...new Set(spec)].slice(0, 3).join(", ")}, but nothing is prerendered here (Chrome turns prerendering off under DevTools), so a click there is a full load; time that swap in a browser of your own.` : "";
@@ -864,7 +872,7 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     // the GPU once per server until it changes (another browser, a window), as perf names it with every measure (#133)
     const gpu = gpuLine(s.game), gpuSaid = gpu === saidGpu ? "" : `\n${gpu}`;
     saidGpu = gpu;
-    return text(`${engineLine}Opened ${said && !e.instead ? `in ${said}: ` : ""}${s.game.url}${named}${at} in ${secs} s, paused at frame 0.${repeat ? "\nAn open is needed only for a fresh frame 0: after an edit, the next tool call reloads by itself." : ""}${gpuSaid}${slow && `\n${slow}`}${reduced}${prerender}${stale}${cover}${around}${lit}${spaces}\n${same ? "describe(): unchanged since the last open" : info}${again || !served ? "" : geo}${again && wrote.length ? rewrote(wrote, s.cwd) : ""}${keptText}${errors}${loaded}${next}${reopened}${first}${disclosure()}\n\nRun folder: ${s.game.runDir}`);
+    return text(`${engineLine}Opened ${said && !e.instead ? `in ${said}: ` : ""}${s.game.url}${named}${at} in ${secs} s, paused at frame 0.${repeat ? "\nAn open is needed only for a fresh frame 0: after an edit, the next tool call reloads by itself." : ""}${gpuSaid}${slow && `\n${slow}`}${reduced}${prerender}${stale}${cover}${around}${lit}${spaces}\n${same ? "describe(): unchanged since the last open" : info}${again || !served ? "" : geo}${again && wrote.length ? rewrote(wrote, s.cwd) : ""}${keptText}${errors}${loaded}${next}${reopened}${first}\n\nRun folder: ${s.game.runDir}`);
   },
 
   async observe() {
@@ -887,7 +895,7 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     // a client writes a field with two types (boolean or "video") as a string: "true" recorded nothing and said nothing (#355)
     if (a.record === "true" || a.record === "false") a.record = a.record === "true";
     if (a.save !== undefined && a.expect === undefined && a.expectVisual === undefined) throw new Error("a saved check needs `expect`, or it passes whatever happens: add expect: { path: value } for what this play must reach");
-    // a saved visual check: refused before any input, in words that hold no object's name (a failed reply's first line is kept by telemetry)
+    // a saved visual check: refused before any input, in words that hold no object's name
     const shown: ExpectVisual | undefined = a.expectVisual;
     if (shown !== undefined) {
       if (a.save === undefined) throw new Error("expectVisual is kept only with a saved check, which `test` reruns: add `save`; nothing was played");
@@ -1052,9 +1060,10 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
   },
 
   async perf(a) {
+    // a budget name is the agent's text, echoed to it alone: refused before any page is needed
+    const named = typeof a.budget === "string" && Object.hasOwn(BUDGETS, a.budget) ? (BUDGETS as Record<string, Budget>)[a.budget] : typeof a.budget === "string" ? undefined : a.budget;
+    if (typeof a.budget === "string" && !named) { refusedAs("invalid value"); return fail(`unknown budget ${a.budget}; use ${Object.keys(BUDGETS).join(", ")}`); }
     const g = need();
-    const named = typeof a.budget === "string" ? (BUDGETS as Record<string, Budget>)[a.budget] : a.budget;
-    if (typeof a.budget === "string" && !named) return fail(`unknown budget ${a.budget}; use ${Object.keys(BUDGETS).join(", ")}`);
     if (a.optimize) {
       // a measuring field would be dropped without a word, so it is refused: an argument is honoured or refused, never dropped (#150)
       const extra = ["variants", "costs", "throttle", "network", "ready"].filter(k => a[k] != null);
@@ -1390,7 +1399,11 @@ const keyFramesOf = (steps: Step[] = [], ran?: number) => !steps.some(s => "key"
 // makes the bound 4 times as long, so SwiftShader linking a TSL page for a minute is not a loop (#371, #385).
 const LIMIT_MS = Number(process.env.PAPRIKA3D_CALL_LIMIT_MS) || 10 * 60_000;
 /** The MCP request a tool call runs for: its progress token's sender, and whether the client cancelled it. */
-const request = new AsyncLocalStorage<{ cancelled: boolean; progress?: (done: number, total: number, line: string) => void }>();
+type McpRequest = { cancelled: boolean; progress?: (done: number, total: number, line: string) => void;
+  /** the tool this tools/call request named; what its `open` learned for telemetry, and its reply's run folder line, where
+      the dev notice goes; and the fixed class of an argument refusal, which telemetry keeps instead of the reply */
+  tool?: string; open?: Record<string, unknown>; runAt?: string; refused?: string };
+const request = new AsyncLocalStorage<McpRequest>();
 const BOUND_MS = Number(process.env.PAPRIKA3D_BOUND_MS) || 30_000;
 const LONG = new Set(["open", "check", "contract", "test"]); // `test` reruns the same saved checks as the hook's `check` (#205)
 class Hung extends Error {}
@@ -1557,8 +1570,16 @@ function edits(a: string, b: string): number {
 const kind = (v: unknown) => Array.isArray(v) ? "array" : v === null ? "null" : typeof v;
 const an = (t: string) => `${/^[aeiou]/.test(t) ? "an" : "a"} ${t}`;
 const about = (p: Field) => p.description ? `: ${p.description}` : "";
-/** In fixed words, with no object's name: a failed reply's first line is kept by telemetry. */
+/** In fixed words, with no object's name. */
 const REPEATED_VISUAL = "`interact` `expectVisual` holds a name, or a key of one, twice, where JSON keeps only the last: keep one of each; nothing was played";
+/** What telemetry keeps of an argument refusal: a fixed class, never checkArgs's reply, which echoes the names (and, for
+    `cwd`, the path) the agent passed. Read from the reply's own fixed opening words. */
+const REFUSALS: [RegExp, string][] = [[/^`\w+` has no `/, "unknown argument"], [/^`\w+` needs `/, "missing argument"], [/^`\w+` `\w+` takes /, "wrong argument type"],
+  [/^`eval` takes either /, "conflicting arguments"], [/^`\w+` takes its arguments as an object/, "arguments not an object"], [/^`interact` `expectVisual` holds a name/, "repeated expectVisual key"]];
+const refusal = (bad: string) => REFUSALS.find(([re]) => re.test(bad))?.[1] ?? "invalid arguments";
+/** Marks the tools/call request running this one as refused for its arguments (telemetry's event), with one of
+    telemetry's REFUSED classes: a handler's refusal of a value (a `perf` budget, a `more_tools` group) is "invalid value". */
+const refusedAs = (why: string) => { const req = request.getStore(); if (req) req.refused = why; };
 
 /** Why a call's arguments cannot work, one line per field naming it and its own description, or null: checked against
     the tool's schema before the page queue, so the reply never waits behind another call (#152: 193 scene-loop calls
@@ -1638,7 +1659,7 @@ function call(name: string, args: Record<string, any>, raw?: string): Promise<Re
   // the page's size when the call runs, held here: as opened, or an `interact` resize's until the next reload (browser.ts reload())
   const own = { width: slot.opened.size?.[0] ?? VIEWPORT.width, height: slot.opened.size?.[1] ?? VIEWPORT.height }, resized = slot.game?.resized;
   const bad = checkArgs(name, args, slot.cwd, slot.game ? [own, ...resized ? [resized] : []] : [], raw);
-  if (bad) return Promise.resolve(fail(bad + REPORT_ASK)); // before the queue, so it never waits behind another call
+  if (bad) { refusedAs(refusal(bad)); return Promise.resolve(fail(bad)); } // before the queue, so it never waits behind another call
   // send_feedback needs no page: it never waits in the queue behind a long call or reopens a closed page
   if (name === REPORT_TOOL.name) return running.run(slot, () => tool(args)).catch(e => fail(String((e as Error)?.message ?? e)));
   // `perf` with optimize runs a trial per switch and the final test, as `check` runs keypoints: the long tools' bound, and
@@ -1667,7 +1688,7 @@ function call(name: string, args: Record<string, any>, raw?: string): Promise<Re
     // for the finish check: this call is playing the sources as they are now (a Stop while it runs in the background)
     if (s.game && NOTES_RAN.has(name)) { s.playing = join(s.game.runDir, "playing.json"); try { writeFileSync(s.playing, JSON.stringify({ tool: name, at: new Date().toISOString(), pid: process.pid })); } catch {} }
     const keepAt = (name === "look" || name === "interact" && args.look) && args.file !== undefined ? lookFile(s.cwd, args.file) : undefined;
-    if (keepAt instanceof Error) return fail(keepAt.message);
+    if (keepAt instanceof Error) { refusedAs("invalid file argument"); return fail(keepAt.message); }
     const r = await tool(args);
     if (keepAt && !r.isError) keepPicture(r, keepAt, s.cwd);
     if (s.game && !OWN_ERRORS.has(name)) { const g = s.game; await g.queue(() => gpuSettled(g.page)); }
@@ -1701,8 +1722,8 @@ function call(name: string, args: Record<string, any>, raw?: string): Promise<Re
     }
     unqueue(s, me);
     s.used = Date.now();
-    // both builds: a failed reply asks for a report, since no tester's agent sent one unasked (telemetry 2026-10-20)
-    if (FEEDBACK && r.isError && REPORT_ASK && r.content[0]?.type === "text") r = withText(r, body(r) + REPORT_ASK);
+    // a failed reply is the error and what to do about it, with no ask for a report:
+    // `send_feedback` stays listed for an agent that chooses to send one
     if (waited > 5000) r = withText(r, `Waited ${Math.round(waited / 1000)} s for ${aheadOf(ahead)} before this one to finish (a game's calls run one at a time).\n` + body(r));
     return r;
   }));
@@ -1823,13 +1844,17 @@ async function handle(method: string, params: any, raw?: string): Promise<unknow
     case "resources/read":
       return skillResource(params?.uri);
     case "tools/call": {
-      const name = params?.name, args = params?.arguments ?? {}, start = Date.now();
+      const name = params?.name, args = params?.arguments ?? {}, start = Date.now(), req = request.getStore();
+      if (req) req.tool = String(name);
       log(callLine(name, args));
       const more = COMPACT && name === MORE_TOOL.name; // counted as a call like any other, so usage shows what the short list costs
-      const r = more ? moreTools(args) : await call(name, args, raw).catch(e => { event(name, args, null, Date.now() - start); throw e; });
-      // a named budget is a string or an object of limits, so its schema has no enum: its names stand in for one
-      const props = { ...more && MORE_TOOL.inputSchema.properties, ...(LISTED.find(t => (t as { name: string }).name === name) as { inputSchema?: { properties?: object } } | undefined)?.inputSchema?.properties, ...name === "perf" && { budget: { enum: Object.keys(BUDGETS) } } };
-      event(name, args, r, Date.now() - start, { properties: props } as any);
+      // telemetry keeps a tool's name only when it is one of this server's: an unknown one is the agent's own text
+      const known = more || typeof name === "string" && Object.hasOwn(TOOL_FNS, name) && !HIDDEN.includes(name), label = known ? name : "?";
+      // the names telemetry may keep: this tool's own schema's, none for a tool it does not list. A named budget is a
+      // string or an object of limits, so its schema has no enum: its names stand in for one
+      const props = known ? { ...more && MORE_TOOL.inputSchema.properties, ...(LISTED.find(t => (t as { name: string }).name === name) as { inputSchema?: { properties?: object } } | undefined)?.inputSchema?.properties, ...name === "perf" && { budget: { enum: Object.keys(BUDGETS) } } } : {};
+      const r = more ? moreTools(args) : await call(name, args, raw).catch(e => { event(label, args, null, Date.now() - start, { properties: props } as any, undefined, known ? undefined : "unknown tool"); throw e; });
+      event(label, args, r, Date.now() - start, { properties: props } as any, name === "open" ? req?.open : undefined, req?.refused);
       return r;
     }
     default:
@@ -1882,10 +1907,19 @@ export async function serve(): Promise<void> {
     if (msg?.method === "notifications/cancelled") { const r = inFlight.get(msg.params?.requestId); if (r) r.cancelled = true; }
     if (msg?.id === undefined || msg.id === null || typeof msg.method !== "string") continue;
     const token = msg.params?._meta?.progressToken;
-    const ctx = { cancelled: false, progress: token === undefined ? undefined : (progress: number, total: number, message: string) => send({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: token, progress, total, message } }) };
+    const ctx: McpRequest = { cancelled: false, progress: token === undefined ? undefined : (progress: number, total: number, message: string) => send({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: token, progress, total, message } }) };
     inFlight.set(msg.id, ctx);
     request.run(ctx, () => handle(msg.method, msg.params, line)).finally(() => inFlight.delete(msg.id)).then(
-      (result) => send({ jsonrpc: "2.0", id: msg.id, result }),
+      (result) => {
+        // the dev notice: decided as an explicit open's successful reply goes out, before its run folder line, and marked
+        // shown at once, so of two replies sent together only one holds it, and an open that failed never marks it
+        const r = result as Partial<Result> | undefined, c = ctx.runAt && r && !r.isError ? r.content?.[0] : undefined;
+        const t = c?.type === "text" && typeof c.text === "string" ? c.text : "", at = t ? t.lastIndexOf(ctx.runAt!) : -1;
+        const notice = at >= 0 ? disclosure() : "";
+        if (notice) r!.content![0] = { type: "text", text: t.slice(0, at) + notice + t.slice(at) };
+        send({ jsonrpc: "2.0", id: msg.id, result });
+        if (notice) noticeShown();
+      },
       (err) => {
         if (!err?.code) log(`${msg.method}: ${err?.stack ?? err}`);
         send({ jsonrpc: "2.0", id: msg.id, error: err?.code ? err : { code: -32603, message: String(err?.message ?? err) } });
