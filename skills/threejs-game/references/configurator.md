@@ -4,7 +4,7 @@ A configurator shows one product in many variants (colours, materials, parts). G
 
 ## A click on a part
 
-`look` lists each named part with its box in page pixels; a click at the box's centre is the test of that part's hit area, saved as a check:
+`look` lists each named part with its box in page pixels; check a point on the visible surface with `look { at: [[640, 380]] }` before saving a click. The centre of a hollow part or a group such as the stool legs can hit the ground. Choose a pixel on a leg and verify that both `selected` and `trim` change. Here is a seat check.
 
 ```json
 { "steps": [{ "mouse": "click", "x": 640, "y": 380 }], "expect": { "selected": "seat" }, "save": "pick-seat" }

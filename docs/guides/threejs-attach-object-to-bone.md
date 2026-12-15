@@ -1,8 +1,8 @@
 ---
-title: three.js attach object to bone, so a sword stays in the hand at its own size through the animation
+title: three.js attach object to bone: a weapon in hand, right size
 phrase: three.js attach object to bone
 description: How to put a weapon, hat or tool on a three.js character's bone so it follows the animation, keeps its size under a rig scaled 0.01 and does not trail a frame behind, with Object3D.attach rather than add or a copied position; and how a coding agent with the paprika3d plugin checks it with look's on-screen list, an interact trace of the gap between hand and grip, and look at the hand's pixel.
-meta: three.js attach object to bone: hand.attach(sword) keeps its size under a 0.01 rig, add() shrinks it, a copied position trails a frame. Checked with paprika3d.
+meta: three.js attach object to bone: hand.attach(sword), not add(), keeps a weapon its size under a 0.01 Mixamo rig and in the hand with no frame of lag.
 intent: attach-object-to-bone
 queries:
   - "Three.js attaching object to bone"
@@ -14,7 +14,7 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# three.js attach object to bone, so a sword stays in the hand at its own size through the animation
+# three.js attach object to bone: a weapon in hand, right size
 
 ## A bone is an Object3D
 

@@ -54,8 +54,9 @@ export const CONTACT = `(subject) => {
         if (!o.visible) continue;
         mesh.updateWorldMatrix(true, false);
         const other = offset.clone().applyMatrix4(mesh.matrixWorld);
-        if (Math.abs(centre.y - other.y) >= ownH + h) continue; // one is above the other: a jump over it is no overlap
-        const depth = own + r - Math.hypot(centre.x - other.x, centre.z - other.z);
+        const vertical = ownH + h - Math.abs(centre.y - other.y);
+        if (vertical <= 0) continue;
+        const depth = Math.min(vertical, own + r - Math.hypot(centre.x - other.x, centre.z - other.z));
         if (depth > 0 && (!deepest || depth > deepest.depth)) deepest = { depth, radius: Math.min(own, r), reach: own + r, peer: o.name || o.type, frame };
       }
     },

@@ -292,12 +292,14 @@ export function loadContract(cwd: string, opts: { ci?: boolean; file?: string } 
   return loadChecks(cwd, opts).contract;
 }
 
+export class MissingChecks extends Error {}
+
 /** `loadContract`, with the file's name and the digest of the bytes it read (one read), which bind a check's result
     to the checks it ran (state.ts `Checks`). */
 export function loadChecks(cwd: string, opts: { ci?: boolean; file?: string } = {}): { contract: Contract; checks: Checks } {
   const project = realpathSync(cwd), file = opts.file ?? FILE;
   const path = join(project, file);
-  if (!existsSync(path)) throw new Error(file === FILE ? `no ${FILE} in ${project}; run \`contract\` with the user's prompt` : `no ${file} in ${project}`);
+  if (!existsSync(path)) throw new MissingChecks(file === FILE ? `no ${FILE} in ${project}; run \`contract\` with the user's prompt` : `no ${file} in ${project}`);
   const bytes = readFileSync(path), text = bytes.toString("utf8");
   let c: unknown;
   try { c = parseJson(text); } catch (e) { throw new Error(`${file} is not JSON: ${(e as Error).message}`); }

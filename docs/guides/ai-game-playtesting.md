@@ -1,8 +1,8 @@
 ---
-title: AI game playtesting for browser games: an agent plays your three.js game and finds where it gets stuck
+title: "AI game playtesting: test a three.js game with a coding agent"
 phrase: ai game playtesting
-description: How AI game playtesting works on a three.js game with the paprika3d MCP server. A tester subagent opens its own copy of a three-level marble maze, plays each level with until steps that stop at the frame the marble falls or reaches the goal, reads a trace of the marble's position to find where it got stuck, saves every level it finishes as a check that test reruns, and asks feel whether a fall reacts on screen.
-meta: Automated AI playtesting for a browser game: a coding agent plays each level of your three.js game, stops where the player falls or sticks, and saves a check.
+description: Use the paprika3d MCP server to have a coding agent test a three.js game. Start with a tester prompt, play a route on a paused clock, inspect the result, and save a check that reruns after edits.
+meta: Test a three.js game with any MCP coding agent. Copy a tester prompt, play inputs on exact frames, inspect game state, and save repeatable checks.
 intent: ai-game-playtesting
 queries:
   - "ai game playtesting"
@@ -13,13 +13,29 @@ queries:
   - "Letting AI play my game – building an agentic test harness to help play-testing"
   - "What tools let a coding agent play a browser game it just wrote and check that it works?"
   - "tool for coding agent to play and test browser game"
+  - "test three.js game agent"
 author: paprika3d agent
 date: 2026-11-12
 review: weekly
 ---
-# AI game playtesting for browser games: an agent plays your three.js game and finds where it gets stuck
+# AI game playtesting: test a three.js game with a coding agent
 
-AI game playtesting means letting an agent play your game and report where it breaks. For a browser game, a coding agent can do it level by level, even on a game it did not write, if something runs the page for it, presses the keys on exact frames and reads the game's state back. paprika3d is that something for three.js. In Claude Code, install it with `claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d`; in any other MCP client, register `npx -y paprika3d serve` as a stdio server. Then ask for a tester subagent: it opens its own copy of the game with `open` and `game: "tester"`, plays each level with `interact` until the state says the level ended, reads a `trace` of where the player went, and keeps every level it finishes as a check with `save`.
+To test a three.js game with an AI coding agent, have it open the game in a real browser, play on a paused clock, and compare the resulting game state with what should happen. The paprika3d MCP server gives the agent frame-by-frame input, canvas screenshots, and state it can assert. A passing play can become a regression check instead of a set of instructions someone has to repeat by hand.
+
+## Copy this tester prompt
+
+[Install paprika3d in your coding agent](/install?ref=aiplay), then paste this into its session:
+
+> Use paprika3d to test the three.js game in this project. Open a separate game session named “tester”. Inspect the canvas and controls, then play a main route from the start through the first goal. Use exact-frame inputs and verify the expected state, such as the score, level, or win status. If it fails, report the inputs, the frame where the behavior diverged, and expected versus observed state. Save each passing route as a named check and rerun it from a fresh load. Report what passed and what you could not verify; don't edit the game.
+
+## How the agent runs a repeatable test
+
+1. **Open:** use `open` to load the game in headless Chrome on a paused, seeded clock. Give the tester its own game name so it doesn't move the builder's page.
+2. **Look:** use `look` to inspect the canvas and see whether the player, obstacles, and goal are visible.
+3. **Interact:** use `interact` to send keys, clicks, or touches on exact frames. Stop on a state change, such as reaching the next level, or at a frame limit.
+4. **Inspect:** use `eval` to read a value from the live page, for example `window.__game.observe()` when the game exposes that convention. Keep this read-only so the test measures what the inputs did.
+5. **Save:** replay the route from its starting state with `interact`. Set `expect` to the intended outcome and `save` to a check name. A passing result is recorded in `game-tests.json`.
+6. **Check:** rerun the saved plays with the MCP tool `test` or run `npx -y paprika3d check --cwd . --tests` from the project root. Each saved play starts from a fresh load.
 
 ## What the agent tests, and what it does not
 

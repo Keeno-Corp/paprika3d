@@ -16,11 +16,13 @@ let started = false;
 
 function step(dt: number) {
   const p = game.player;
-  p.x += ((held.has('ArrowRight') ? 1 : 0) - (held.has('ArrowLeft') ? 1 : 0)) * SPEED * dt;
-  p.y += ((held.has('ArrowUp') ? 1 : 0) - (held.has('ArrowDown') ? 1 : 0)) * SPEED * dt;
+  const dx = (held.has('ArrowRight') ? 1 : 0) - (held.has('ArrowLeft') ? 1 : 0), dy = (held.has('ArrowUp') ? 1 : 0) - (held.has('ArrowDown') ? 1 : 0);
+  const len = Math.hypot(dx, dy) || 1;   // a diagonal at SPEED too, not 1.41x
+  p.x += dx / len * SPEED * dt; p.y += dy / len * SPEED * dt;
   if (Math.hypot(p.x - game.coin.x, p.y - game.coin.y) < 0.8) {
     game.score++;
     game.coin = { x: Math.round(Math.random() * 8 - 4), y: Math.round(Math.random() * 6 - 3) };   // the harness seeds Math.random
+    if (Math.hypot(p.x - game.coin.x, p.y - game.coin.y) < 0.8) game.coin.x = p.x > 0 ? -2 : 2;
   }
 }
 
@@ -28,6 +30,7 @@ function step(dt: number) {
 const act = ({ key, down = true }: { key: string; down?: boolean }) => { if (down) held.add(key); else held.delete(key); };
 addEventListener('keydown', e => act({ key: e.code }));
 addEventListener('keyup', e => act({ key: e.code, down: false }));
+addEventListener('blur', () => held.clear());
 
 const copy = (v: Vec) => ({ x: +v.x.toFixed(3), y: +v.y.toFixed(3) });
 // Installed from the Canvas's onCreated, not here: the harness starts stepping frames once __game exists, and before

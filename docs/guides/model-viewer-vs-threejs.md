@@ -1,8 +1,8 @@
 ---
-title: model-viewer vs three.js for a product page with AR, and moving a model or a colour change between them
+title: model-viewer vs three.js: AR product page, GLB and material swap
 phrase: model-viewer vs three.js
 description: What model-viewer adds on top of three.js for a product page (one model, camera controls, AR, a material API), when a page needs three.js itself, how to pass a GLB from a three.js scene to model-viewer with or without a file, and how to change a material by name in each, with the paprika3d plugin's eval, model_audit and look replies on both kinds of page.
-meta: model-viewer or three.js for a product page with AR: pass a three.js GLB to model-viewer and change a material by name in each.
+meta: model-viewer or three.js for an AR product page: when you need three.js itself, how to pass a GLB to model-viewer, and how to change a material by name.
 intent: model-viewer-vs-threejs
 queries:
   - "Passing a GLB model from three.js to Model-Viewer (AR scene)"
@@ -14,7 +14,7 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# model-viewer vs three.js for a product page with AR, and moving a model or a colour change between them
+# model-viewer vs three.js: AR product page, GLB and material swap
 
 ## model-viewer is built on three.js
 

@@ -92,6 +92,7 @@ export interface AgentAdapter {
 /** Environment variables forwarded by Codex to its paprika MCP server. */
 export const CODEX_MCP_ENV_VARS = [
   "PAPRIKA3D_CHROME",
+  "PAPRIKA3D_CHROME_ARGS",
   "PAPRIKA3D_FIREFOX",
   "PAPRIKA3D_IMAGE_PROVIDER",
   "PAPRIKA3D_IMAGE_KEY",

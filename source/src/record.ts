@@ -268,6 +268,7 @@ export async function startVideo(game: Game, o: VideoOpts = {}): Promise<{ frame
     async frame() {
       if (stepped >= VIDEO_MAX_S * 60) { unfilmed++; return; }
       if (stepped++ % every) return;
+      await page.evaluate("window.__clock?.present?.()").catch(() => {});
       const jpeg = await page.screenshot({ type: "jpeg", quality: 92, optimizeForSpeed: true, encoding: "base64" }) as string;
       chunks.push(...await world(`window.__harnessVideo.add(${JSON.stringify(jpeg)})`).catch(e => { throw lost(e); }));
       if (frames % (KEEP * fps / 60) === 0) kept.push([frames, jpeg]);

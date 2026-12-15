@@ -1,5 +1,15 @@
 # Changelog
 
+## Upcoming minor release — public usage pilot
+
+- Pilot builds share basic daily counts of tool use, replies, latency bands, page technology and picture delivery by default. Run `paprika3d usage disable` to stop both new tiers or use either existing telemetry opt-out. Diagnostics requires confirmation with `paprika3d usage enable`. See `paprika3d usage preview` and the README for the exact scope, retention and controls.
+
+## 0.5.2
+
+- `send_feedback` descriptions and opt-out refusals stay strictly voluntary across both plugin and standalone MCP installs, without suggesting automatic GitHub issue creation.
+- `look` camera and multi-camera views now preserve per-pass clear color, `overrideMaterial`, and full-screen quad materials so `fx` `post()` ambient occlusion renders lit views instead of black frames. WebGPU `look` isolates cut-pass objects on a dedicated layer so sprites parented under drawn meshes and bursts stay visible, while gating ID passes on screen draws and shader links.
+- Improved server, browser, and timing reliability: resource-scoped queues and publish/model locks, cooperative stall aborts with early software-renderer detection, Vite timer and reload isolation, pipeline-windowed `perf` timing, cross-platform hook IPC fixes, phone input and Codex launch fixes, and stricter `asset_search` format filtering.
+
 ## 0.5.1
 
 - You can keep building without feedback prompts after a tool error or at the end of a session. The bundled

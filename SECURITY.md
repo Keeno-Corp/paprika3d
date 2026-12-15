@@ -73,7 +73,7 @@ Besides the pages you open, which make their own requests, the stable build send
   per-run ID, plugin version, OS and Node major version. It can include the previous tool name, option names and
   fixed choices, whether the call failed and a broad error category. The tool tries to keep a local copy and
   accepts up to 20 reports per session. `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` disables reports and both pings.
-  The stable build has no per-tool usage feed.
+  The current release has no per-tool usage feed. The upcoming pilot below changes this for builds that announce it.
 - **`sheet`** sends the prompt and any reference pictures needed for generation to the configured provider (fal,
   Gemini, OpenAI, Meshy, Tripo or Scenario, depending on the request). A local contact sheet does not send them.
 - **The install ping:** when the MCP server first starts after an install or an update, it sends the random install
@@ -94,6 +94,12 @@ Besides the pages you open, which make their own requests, the stable build send
   Each publish also sends the key's identity record (install id, agent client and version, model, OS, plugin version);
   the server adds a keyed hash of your IP address. `DO_NOT_TRACK` does not turn this off, since publishing is a request
   to host.
+
+### Upcoming daily usage pilot
+
+The default pilot tier sends cumulative daily flags for tool use, normal and error replies, one- and ten-second latency thresholds, page technology and picture delivery. Diagnostics adds fixed flags for selected features, same-page workflows, save and test outcomes, performance issues, error categories and retries. Only the local `paprika3d usage enable` terminal prompt enables diagnostics. Run `paprika3d usage preview`, `status`, `basic` or `disable` to inspect or change the setting. `disable` stops both new tiers. Both existing opt-outs take precedence. These settings apply across projects. The preference, first measured date and current daily token live in `~/.paprika3d/usage/v1.json`.
+
+The separate endpoint receives only the flags, schema, UTC date, first measured day flag, release, broad client family and a random daily token. No persistent ID, client-supplied name, project content, error text, image or tool argument is included. Multiple updates can arrive during a day. The service sees the network address when handling a request. It stores a separate keyed daily network hash for throttling. After midnight the next authenticated usage request combines prior days into totals and clears the temporary tokens and rate counters. Totals older than 90 days are removed on the next request. Idle periods can delay cleanup. Only aggregated counts are available through the admin report. Small breakdowns with fewer than ten eligible days are withheld.
 
 ### The publish key
 

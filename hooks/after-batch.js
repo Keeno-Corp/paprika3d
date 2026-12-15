@@ -572,7 +572,7 @@ ${errs.join(`
 function loadChecks(cwd, opts = {}) {
   let project = realpathSync2(cwd), file2 = opts.file ?? FILE, path = join3(project, file2);
   if (!existsSync2(path))
-    throw Error(file2 === FILE ? `no ${FILE} in ${project}; run \`contract\` with the user's prompt` : `no ${file2} in ${project}`);
+    throw new MissingChecks(file2 === FILE ? `no ${FILE} in ${project}; run \`contract\` with the user's prompt` : `no ${file2} in ${project}`);
   let bytes = readFileSync3(path), text = bytes.toString("utf8"), c;
   try {
     c = parseJson(text);
@@ -769,7 +769,7 @@ var drawnOn = (info) => {
   if (!tests)
     return SAFE_KEYPOINT_ID.test(id);
   return id.length <= 128 && id.trim().length > 0 && !id.startsWith(".") && !/[\\/\x00-\x1f\x7f]/.test(id);
-}, REPEATED = "holds expectVisual, or a key inside one, twice in one object, where JSON keeps only the last: keep one of each", REPLAY_KEYS, isReplay = (r) => isObj(r) && Object.keys(r).every((key) => REPLAY_KEYS.includes(key)) && Array.isArray(r.viewport) && r.viewport.length === 3 && r.viewport.every(isPositiveNumber) && (r.device === void 0 || r.device === "phone") && Array.isArray(r.buffer) && r.buffer.length === 2 && r.buffer.every((n) => isCount(n) && n > 0) && (r.camera === "perspective" || r.camera === "orthographic") && isCount(r.frame) && typeof r.software === "boolean", canonical = (x) => Array.isArray(x) ? `[${x.map(canonical).join(",")}]` : isObj(x) ? `{${Object.keys(x).sort().map((k) => `${JSON.stringify(k)}:${canonical(x[k])}`).join(",")}}` : JSON.stringify(x), hashOf = (c) => createHash2("sha256").update(canonical(c)).digest("hex"), isTime = (x) => typeof x === "string" && !Number.isNaN(Date.parse(x)), isPair = (x) => typeof x.hash === "string" && /^[0-9a-f]{64}$/.test(x.hash) && isTime(x.issued), isIssued = (r) => isObj(r) && typeof r.project === "string" && !!r.project && (r.pending === void 0 ? isPair(r) : isObj(r.pending) && isPair(r.pending) && Object.keys(r.pending).every((k) => k === "hash" || k === "issued") && (isPair(r) || r.hash === null && r.issued === null)), pathValue = (o, path) => path.split(".").reduce((v, k) => v?.[k], o), show = (v) => {
+}, REPEATED = "holds expectVisual, or a key inside one, twice in one object, where JSON keeps only the last: keep one of each", REPLAY_KEYS, isReplay = (r) => isObj(r) && Object.keys(r).every((key) => REPLAY_KEYS.includes(key)) && Array.isArray(r.viewport) && r.viewport.length === 3 && r.viewport.every(isPositiveNumber) && (r.device === void 0 || r.device === "phone") && Array.isArray(r.buffer) && r.buffer.length === 2 && r.buffer.every((n) => isCount(n) && n > 0) && (r.camera === "perspective" || r.camera === "orthographic") && isCount(r.frame) && typeof r.software === "boolean", canonical = (x) => Array.isArray(x) ? `[${x.map(canonical).join(",")}]` : isObj(x) ? `{${Object.keys(x).sort().map((k) => `${JSON.stringify(k)}:${canonical(x[k])}`).join(",")}}` : JSON.stringify(x), hashOf = (c) => createHash2("sha256").update(canonical(c)).digest("hex"), isTime = (x) => typeof x === "string" && !Number.isNaN(Date.parse(x)), isPair = (x) => typeof x.hash === "string" && /^[0-9a-f]{64}$/.test(x.hash) && isTime(x.issued), isIssued = (r) => isObj(r) && typeof r.project === "string" && !!r.project && (r.pending === void 0 ? isPair(r) : isObj(r.pending) && isPair(r.pending) && Object.keys(r.pending).every((k) => k === "hash" || k === "issued") && (isPair(r) || r.hash === null && r.issued === null)), MissingChecks, pathValue = (o, path) => path.split(".").reduce((v, k) => v?.[k], o), show = (v) => {
   let s = v === void 0 ? "nothing" : JSON.stringify(v) ?? String(v);
   return s.length > 200 ? `${s.slice(0, 200)}…` : s;
 }, SYM, pathOf = (page) => /^https?:/.test(page) ? new URL(page).pathname : page.replace(/\?.*$/, ""), queryOf = (page) => {
@@ -782,6 +782,8 @@ var init_contract = __esm(() => {
   OPS = ["==", "!=", "<", "<=", ">", ">=", "in", "exists"], MAX_ACTION_FRAMES = MAX_FRAMES, SAFE_KEYPOINT_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/i, VIEWPORT = { width: 1280, height: 800 }, VIEWPORTS = { phone: [390, 844, 3], tablet: [820, 1180, 2], laptop: [1440, 900, 2], desktop: [1920, 1080, 1] };
   ACTION_KINDS = ["key", "mouse", "touch", "wait", "action"], TEST_KINDS = [...ACTION_KINDS, "state", "until", "wheel", "scroll", "resize", "pad"], HAND_EDITED = `${FILE} was changed by hand; run \`contract\` again with the user's prompt`;
   REPLAY_KEYS = ["viewport", "device", "buffer", "camera", "frame", "software"];
+  MissingChecks = class MissingChecks extends Error {
+  };
   SYM = { "!=": "not", "<": "<", "<=": "≤", ">": ">", ">=": "≥" };
   EXAMPLE = {
     v: 1,
@@ -823,27 +825,69 @@ init_contract();
 import { existsSync as existsSync4, readFileSync as readFileSync5, realpathSync as realpathSync3, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { createHash as createHash3 } from "node:crypto";
 import { tmpdir as tmpdir2 } from "node:os";
-import { dirname as dirname4, extname as extname2, isAbsolute as isAbsolute3, join as join5, relative, resolve, sep as sep2 } from "node:path";
-import { spawnSync } from "node:child_process";
+import { dirname as dirname4, extname as extname2, isAbsolute as isAbsolute3, join as join5, relative, resolve, sep as sep3 } from "node:path";
+import { spawn, spawnSync } from "node:child_process";
 import { json } from "node:stream/consumers";
 
 init_state();
+var DEFAULT_CONTROL_TIMEOUT_MS = 150000;
+function controlTimeoutMs() {
+  let raw = Number(process.env.PAPRIKA3D_CONTROL_TIMEOUT_MS);
+  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_CONTROL_TIMEOUT_MS;
+}
+function isTimeoutError(e) {
+  let err = e;
+  return err?.name === "TimeoutError" || err?.name === "AbortError" || err?.code === "ABORT_ERR";
+}
 async function askServer(dir, body, s = readState(dir).server) {
   if (!s)
-    return null;
-  let res;
+    return { kind: "gone" };
+  let timeoutMs = controlTimeoutMs(), timeoutMsg = `control socket timed out after ${timeoutMs >= 1000 ? `${Math.round(timeoutMs / 1000)} s` : `${timeoutMs} ms`}`, res;
   try {
-    res = await fetch(`http://127.0.0.1:${s.port}/check`, { method: "POST", body: JSON.stringify({ token: s.token, ...body }) });
-  } catch {
-    return null;
+    res = await fetch(`http://127.0.0.1:${s.port}/check`, { method: "POST", body: JSON.stringify({ token: s.token, ...body }), signal: AbortSignal.timeout(timeoutMs) });
+  } catch (e) {
+    if (isTimeoutError(e))
+      return { kind: "timeout", message: timeoutMsg };
+    return { kind: "gone" };
   }
-  if (res.status === 500)
-    throw Error((await res.json()).error);
-  return res.ok ? await res.json() : null;
+  if (res.status === 403 || res.status === 409) {
+    let text = await res.text().catch(() => "");
+    return { kind: "refused", status: res.status, message: text.trim() || void 0 };
+  }
+  if (!res.ok) {
+    let raw = "";
+    try {
+      raw = await res.text();
+    } catch (e) {
+      if (isTimeoutError(e))
+        return { kind: "timeout", message: timeoutMsg };
+    }
+    let message;
+    try {
+      let parsed = JSON.parse(raw);
+      if (typeof parsed?.error === "string" && parsed.error)
+        message = parsed.error;
+    } catch {}
+    return { kind: "error", status: res.status, message: message ?? (raw.trim() || `HTTP ${res.status}`) };
+  }
+  let data;
+  try {
+    data = await res.json();
+  } catch (e) {
+    if (isTimeoutError(e))
+      return { kind: "timeout", message: timeoutMsg };
+    return { kind: "error", status: res.status, message: `malformed JSON from control socket: ${e.message}` };
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data))
+    return { kind: "error", status: res.status, message: "malformed reply from control socket" };
+  let reply = data;
+  if (reply.cancelled === !0)
+    return { kind: "cancelled" };
+  return { kind: "ok", reply };
 }
 
 import { appendFileSync, closeSync as closeSync2, existsSync as existsSync3, openSync as openSync2, readdirSync as readdirSync3, readFileSync as readFileSync4, readSync as readSync2, statSync as statSync3 } from "node:fs";
-import { basename as basename2, dirname as dirname3, isAbsolute as isAbsolute2, join as join4 } from "node:path";
+import { basename as basename2, dirname as dirname3, isAbsolute as isAbsolute2, join as join4, sep as sep2 } from "node:path";
 import { tmpdir } from "node:os";
 var mtime = (f) => {
   try {
@@ -937,8 +981,9 @@ function sessionRuns(transcript, sessionId, batch = []) {
 var leadRuns = (transcript) => typeof transcript === "string" && existsSync3(transcript) ? runsIn([transcript]) : [];
 function runsIn(files, batch = []) {
   let ids = /* @__PURE__ */ new Set, runs = /* @__PURE__ */ new Set, named = (json) => {
-    for (let m of json.matchAll(/(?:Run folder|Picture): (\/[^"\\]*?\/paprika3d\/runs\/[^"\\/]+)/g))
-      runs.add(m[1]);
+    let text = json.replace(/\\\\/g, "/");
+    for (let m of text.matchAll(/(?:Run folder|Picture): ((?:\/|[A-Za-z]:\/)(?:[^"\\\r\n]*?\/)?paprika3d\/runs\/[^"\\/\r\n]+)/g))
+      runs.add(sep2 === "\\" ? m[1].replace(/\//g, "\\") : m[1]);
   };
   for (let c of batch)
     if (c.tool_name.startsWith("mcp__plugin_paprika3d_paprika__"))
@@ -1046,7 +1091,14 @@ var dir = edits.map((e) => project(dirname4(resolve(inputCwd, e.file)))).find(Bo
 function deliver(text) {
   if (agy)
     console.log(JSON.stringify(input.hookEventName === "PostInvocation" || input.hookEventName === "PreInvocation" ? { injectSteps: [{ systemMessage: { systemMessage: text } }] } : {})), process.exit(0);
-  let parent = !codex && process.env.CLAUDE_PID ? spawnSync("ps", ["-o", "args=", "-p", process.env.CLAUDE_PID], { encoding: "utf8" }).stdout : "", inline = /(^|\s)(-p|--print)(\s|$)/.test(parent) && !/--input-format[ =]stream-json/.test(parent);
+  let inline = !1;
+  if (!codex && process.env.CLAUDE_PID)
+    if (process.platform === "win32")
+      inline = !0;
+    else {
+      let p = spawnSync("ps", ["-o", "args=", "-p", process.env.CLAUDE_PID], { encoding: "utf8" });
+      inline = !!p.error || p.status !== 0 || !(p.stdout ?? "").trim() || /(^|\s)(-p|--print)(\s|$)/.test(p.stdout) && !/--input-format[ =]stream-json/.test(p.stdout);
+    }
   if (codex || inline)
     console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: input.hook_event_name ?? "PostToolBatch", additionalContext: text } })), process.exit(0);
   console.error(text), process.exit(2);
@@ -1131,7 +1183,7 @@ function remind() {
   if (existsSync4(mark))
     quiet();
   let cwd = resolve(inputCwd), page = (f) => /\.(html|jsx?|tsx?)$/.test(f) && THREE.test(readOr(f)), pages = edits.map((e) => resolve(cwd, e.file)).filter(page), commands = shell.map((c) => String(c.tool_input?.command ?? c.tool_input?.CommandLine ?? "")).join(`
-`), since = !pages.length && shell.length && !cwd.split(sep2).includes("node_modules") ? sessionBegan(transcript) : 0;
+`), since = !pages.length && shell.length && !cwd.split(sep3).includes("node_modules") ? sessionBegan(transcript) : 0;
   if (since)
     pages.push(...sourcesSince(cwd, since, (f) => writes(commands, f, cwd) && page(f), 1));
   if (!pages.length)
@@ -1144,7 +1196,7 @@ function remind() {
   let roots = [cwd, ...pages.map((p) => dirname4(p))], mine = opened();
   if (!!mine && roots.some((r) => {
     let p = real(r);
-    return mine.some((o) => p === o || p.startsWith(o + sep2));
+    return mine.some((o) => p === o || p.startsWith(o + sep3));
   }))
     quiet();
   let rel = relative(cwd, pages[0]);
@@ -1170,25 +1222,91 @@ if (!ready.length)
 var chosen = ready.find((g) => g.server) ?? ready[0], { mine, target } = checkTarget({ url: null, command: null, server: null, games: Object.fromEntries(ready.map((g) => [g.name, g])) }, chosen.url ?? void 0, chosen.command ?? void 0, !0), print = fingerprint(dir), last = state.lastCheck, page = (mine[0] ?? chosen).page, ran = (c) => c.file === FILE2 && checksDigest(dir, FILE2) === c.digest && (!c.page || !page || c.page === page);
 if (last?.fingerprint === print && (last.checks ? ran(last.checks) : !saved))
   quiet();
-var edit = edits.at(-1) ?? { ref: shell.at(-1).tool_use_id ?? "", file: "" }, ref = { ref: edit.ref, file: edit.file ? resolve(inputCwd, edit.file) : "", time: (/* @__PURE__ */ new Date()).toISOString(), session }, out = "", err = "", status = 0;
-try {
-  for (let g of mine) {
-    let r = g.server && await askServer(dir, { game: g.name, edit: ref, ...!CONTRACT && { tests: saved, faults: !0 } }, g.server);
-    if (r) {
-      out = JSON.stringify(r);
-      break;
+var edit = edits.at(-1) ?? { ref: shell.at(-1).tool_use_id ?? "", file: "" }, ref = { ref: edit.ref, file: edit.file ? resolve(inputCwd, edit.file) : "", time: (/* @__PURE__ */ new Date()).toISOString(), session };
+async function runFallbackCli(args) {
+  let win = process.platform === "win32", child = spawn(process.execPath, args, { detached: !win, stdio: ["ignore", "pipe", "pipe"], windowsHide: !0 }), stdout = "", stderr = "", timedOut = !1, killed = !1, MAX = 67108864;
+  child.stdout.setEncoding("utf8").on("data", (s) => {
+    if (stdout.length < MAX)
+      stdout += s;
+  }), child.stderr.setEncoding("utf8").on("data", (s) => {
+    if (stderr.length < MAX)
+      stderr += s;
+  });
+  let killGroup = (sig) => {
+    if (killed || !child.pid || child.exitCode !== null || child.signalCode !== null)
+      return;
+    if (killed = !0, win)
+      try {
+        spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore", windowsHide: !0, detached: !0 }).unref();
+      } catch {
+        try {
+          child.kill();
+        } catch {}
+      }
+    else
+      try {
+        process.kill(-child.pid, sig);
+      } catch {
+        try {
+          child.kill(sig);
+        } catch {}
+      }
+  }, onSignal = (sig) => {
+    killGroup("SIGTERM");
+    let code = sig === "SIGINT" ? 130 : 143;
+    if (win) {
+      process.exit(code);
+      return;
     }
+    let force = setTimeout(() => {
+      if (child.pid && child.exitCode === null && child.signalCode === null)
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch {}
+      process.exit(code);
+    }, 1000);
+    child.once("close", () => {
+      clearTimeout(force), process.exit(code);
+    });
+  }, onTerm = () => onSignal("SIGTERM"), onInt = () => onSignal("SIGINT");
+  process.on("SIGTERM", onTerm), process.on("SIGINT", onInt);
+  let timer = setTimeout(() => {
+    timedOut = !0, killGroup("SIGKILL");
+  }, 170000);
+  try {
+    let status = await new Promise((ok, fail) => {
+      child.once("error", fail), child.once("close", (code) => ok(code));
+    });
+    return { stdout, stderr, status, timedOut };
+  } finally {
+    clearTimeout(timer), process.off("SIGTERM", onTerm), process.off("SIGINT", onInt);
   }
-} catch (e) {
-  err = `paprika3d check: ${e.message}`, status = 1;
+}
+var out = "", err = "", status = 0, canFallback = !0;
+for (let g of mine) {
+  if (!g.server)
+    continue;
+  let r = await askServer(dir, { game: g.name, edit: ref, ...!CONTRACT && { tests: saved, faults: !0 } }, g.server);
+  if (r.kind === "ok") {
+    out = JSON.stringify(r.reply);
+    break;
+  }
+  if (r.kind === "cancelled")
+    quiet();
+  if (r.kind === "gone" || r.kind === "refused")
+    continue;
+  canFallback = !1, err = `paprika3d check: ${r.message ?? (r.kind === "timeout" ? "control socket timed out" : `control socket error${r.status ? ` (${r.status})` : ""}`)}`, status = 1;
+  break;
 }
 if (!out && !err) {
+  if (!canFallback)
+    quiet();
   if (!saved)
     remind();
   let g = target;
   if (g.url && !g.command && /^https?:\/\//.test(g.url) && !await fetch(g.url, { signal: AbortSignal.timeout(3000) }).then(() => !0, () => !1))
     quiet();
-  let cli = join5(import.meta.dirname, "../src", `cli${extname2(import.meta.filename)}`), p = spawnSync(process.execPath, [
+  let cli = join5(import.meta.dirname, "../src", `cli${extname2(import.meta.filename)}`), p = await runFallbackCli([
     cli,
     "check",
     "--cwd",
@@ -1204,8 +1322,8 @@ if (!out && !err) {
     ref.time,
     "--session",
     session
-  ], { encoding: "utf8", maxBuffer: 67108864, timeout: 170000, killSignal: "SIGKILL" });
-  if ({ stdout: out = "", stderr: err = "", status } = p, p.signal === "SIGKILL")
+  ]);
+  if ({ stdout: out, stderr: err, status } = p, p.timedOut)
     out = "", err = `paprika3d check: did not finish in 170 s: ${CONTRACT ? "a keypoint's" : "a saved check's"} page may hang; run \`${CONTRACT ? "check" : "test"}\` to see which`;
 }
 var after = edit.file ? "edit" : "shell command", unchecked = join5(tmpdir2(), `paprika3d-unchecked-${sessionId.replace(/[^\w.-]/g, "_")}-${createHash3("sha1").update(dir).digest("hex").slice(0, 12)}`), changed, report, faults;

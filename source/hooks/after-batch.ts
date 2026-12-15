@@ -20,7 +20,7 @@ import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "n
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { json } from "node:stream/consumers";
 import { checksDigest, fingerprint } from "../src/fingerprint.ts";
 import { forgetCheck, readState, type Checks, type GameEntry } from "../src/state.ts";
@@ -91,8 +91,16 @@ function deliver(text: string): never {
   }
   // shortcut: Claude Code (2.1.296) gives hooks no flag for "ran inline", so this reads the session's command line;
   // replace it if Claude Code ever passes that in the hook input or environment
-  const parent = !codex && process.env.CLAUDE_PID ? spawnSync("ps", ["-o", "args=", "-p", process.env.CLAUDE_PID], { encoding: "utf8" }).stdout : "";
-  const inline = /(^|\s)(-p|--print)(\s|$)/.test(parent) && !/--input-format[ =]stream-json/.test(parent);
+  let inline = false;
+  if (!codex && process.env.CLAUDE_PID) {
+    if (process.platform === "win32") inline = true;
+    else {
+      const p = spawnSync("ps", ["-o", "args=", "-p", process.env.CLAUDE_PID], { encoding: "utf8" });
+      // blocked or missing `ps` (sandbox-exec, minimal container) defaults safely to JSON delivery instead of exit 2
+      inline = !!p.error || p.status !== 0 || !(p.stdout ?? "").trim()
+        || (/(^|\s)(-p|--print)(\s|$)/.test(p.stdout) && !/--input-format[ =]stream-json/.test(p.stdout));
+    }
+  }
   if (codex || inline) {
     console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: input.hook_event_name ?? "PostToolBatch", additionalContext: text } }));
     process.exit(0);
@@ -245,27 +253,77 @@ const ref = { ref: edit.ref, file: edit.file ? resolve(inputCwd, edit.file) : ""
 // the running MCP server answers in-process, so the common case starts no second process; only without one does the
 // CLI open its own Chrome, for the saved checks only (cli.ts beside this source under Bun, cli.js beside the Node build's
 // after-batch.js)
-let out = "", err = "", status: number | null = 0;
-try {
-  for (const g of mine) { // that game's server, or one that has the same page open under another name
-    const r = g.server && await askServer(dir, { game: g.name, edit: ref, ...(!CONTRACT && { tests: saved, faults: true }) }, g.server);
-    if (r) { out = JSON.stringify(r); break; }
+/** Runs the fallback `cli check` in its own process group so SIGTERM/SIGINT on this hook also kills Chrome and any dev server. */
+async function runFallbackCli(args: string[]): Promise<{ stdout: string; stderr: string; status: number | null; timedOut: boolean }> {
+  const win = process.platform === "win32";
+  const child = spawn(process.execPath, args, { detached: !win, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+  let stdout = "", stderr = "", timedOut = false, killed = false;
+  const MAX = 64 << 20;
+  child.stdout!.setEncoding("utf8").on("data", (s: string) => { if (stdout.length < MAX) stdout += s; });
+  child.stderr!.setEncoding("utf8").on("data", (s: string) => { if (stderr.length < MAX) stderr += s; });
+  const killGroup = (sig: NodeJS.Signals) => {
+    if (killed || !child.pid || child.exitCode !== null || child.signalCode !== null) return;
+    killed = true;
+    if (win) {
+      try { spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore", windowsHide: true, detached: true }).unref(); }
+      catch { try { child.kill(); } catch {} }
+    } else {
+      try { process.kill(-child.pid, sig); } catch { try { child.kill(sig); } catch {} }
+    }
+  };
+  const onSignal = (sig: NodeJS.Signals) => {
+    killGroup("SIGTERM");
+    const code = sig === "SIGINT" ? 130 : 143;
+    if (win) { process.exit(code); return; }
+    const force = setTimeout(() => {
+      if (child.pid && child.exitCode === null && child.signalCode === null) try { process.kill(-child.pid, "SIGKILL"); } catch {}
+      process.exit(code);
+    }, 1_000);
+    child.once("close", () => { clearTimeout(force); process.exit(code); });
+  };
+  const onTerm = () => onSignal("SIGTERM"), onInt = () => onSignal("SIGINT");
+  process.on("SIGTERM", onTerm);
+  process.on("SIGINT", onInt);
+  // Claude Code kills this hook at its 180 s timeout (hooks.json) but not the check under it, which ran on in its own Chrome;
+  // SIGKILL ends Chrome (its pipe closes) and a dev command (its watcher) with it
+  const timer = setTimeout(() => { timedOut = true; killGroup("SIGKILL"); }, 170_000);
+  try {
+    const status = await new Promise<number | null>((ok, fail) => {
+      child.once("error", fail);
+      child.once("close", code => ok(code));
+    });
+    return { stdout, stderr, status, timedOut };
+  } finally {
+    clearTimeout(timer);
+    process.off("SIGTERM", onTerm);
+    process.off("SIGINT", onInt);
   }
-} catch (e) { err = `paprika3d check: ${(e as Error).message}`; status = 1; } // the same line cli.ts prints for it
+}
+
+let out = "", err = "", status: number | null = 0, canFallback = true;
+for (const g of mine) { // that game's server, or one that has the same page open under another name
+  if (!g.server) continue;
+  const r = await askServer(dir, { game: g.name, edit: ref, ...(!CONTRACT && { tests: saved, faults: true }) }, g.server);
+  if (r.kind === "ok") { out = JSON.stringify(r.reply); break; }
+  if (r.kind === "cancelled") quiet();
+  if (r.kind === "gone" || r.kind === "refused") continue;
+  canFallback = false;
+  err = `paprika3d check: ${r.message ?? (r.kind === "timeout" ? "control socket timed out" : `control socket error${r.status ? ` (${r.status})` : ""}`)}`;
+  status = 1;
+  break;
+}
 if (!out && !err) {
+  if (!canFallback) quiet();
   if (!saved) remind(); // no server answered for this project, and the fault lines are never rechecked in a second Chrome
   const g = target; // the game the servers were asked for, both named so the CLI reads the same one
   // a page served from elsewhere that no longer answers (a dev server since stopped) has nothing to check
   if (g.url && !g.command && /^https?:\/\//.test(g.url) && !await fetch(g.url, { signal: AbortSignal.timeout(3000) }).then(() => true, () => false)) quiet();
   const cli = join(import.meta.dirname, "../src", `cli${extname(import.meta.filename)}`);
   // --tests: the saved checks, as the server was asked for above, even in a project that also holds a contract
-  const p = spawnSync(process.execPath, [cli, "check", "--cwd", dir, "--json", ...(CONTRACT ? [] : ["--tests"]), ...(g.url ? ["--url", g.url] : []), ...(g.command ? ["--command", g.command] : []),
-    "--edit-ref", ref.ref, ...(ref.file ? ["--edit-file", ref.file] : []), "--edit-time", ref.time, "--session", session],
-    // Claude Code kills this hook at its 180 s timeout (hooks.json) but not the check under it, which ran on in its own Chrome;
-    // SIGKILL ends Chrome (its pipe closes) and a dev command (its watcher) with it
-    { encoding: "utf8", maxBuffer: 64 << 20, timeout: 170_000, killSignal: "SIGKILL" });
-  ({ stdout: out = "", stderr: err = "", status } = p);
-  if (p.signal === "SIGKILL") { out = ""; err = `paprika3d check: did not finish in 170 s: ${CONTRACT ? "a keypoint's" : "a saved check's"} page may hang; run \`${CONTRACT ? "check" : "test"}\` to see which`; }
+  const p = await runFallbackCli([cli, "check", "--cwd", dir, "--json", ...(CONTRACT ? [] : ["--tests"]), ...(g.url ? ["--url", g.url] : []), ...(g.command ? ["--command", g.command] : []),
+    "--edit-ref", ref.ref, ...(ref.file ? ["--edit-file", ref.file] : []), "--edit-time", ref.time, "--session", session]);
+  ({ stdout: out, stderr: err, status } = p);
+  if (p.timedOut) { out = ""; err = `paprika3d check: did not finish in 170 s: ${CONTRACT ? "a keypoint's" : "a saved check's"} page may hang; run \`${CONTRACT ? "check" : "test"}\` to see which`; }
 }
 
 // `changed` compares with the check recorded just before this one, under the state lock, so two hooks whose checks

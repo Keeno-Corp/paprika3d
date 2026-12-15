@@ -1,4 +1,4 @@
-// @paprika3d/game-fx 0.5.1, written by paprika3d's open tool: ship it with the page; each open rewrites it unless it is newer
+// @paprika3d/game-fx 0.5.2, written by paprika3d's open tool: ship it with the page; each open rewrites it unless it is newer
 // every export's signature and docs: fx.d.ts beside this file
 /*! water(): the Gerstner spectrum and the fixed-point inversion of the sideways push follow WaterThreeJS (https://github.com/achrefelouafi/WaterThreeJS), under this licence:
 
@@ -524,8 +524,9 @@ class Burst extends Points {
     this.random = seeded(seed);
     this.p = new Float32Array(max * S);
     this.glsl();
+    const viewport = new THREE.Vector4;
     this.onBeforeRender = (renderer, _s, camera) => {
-      this.k.value = 1 / Math.tan((camera.fov ?? 90) * Math.PI / 360);
+      this.k.value = camera.isOrthographicCamera && renderer.isWebGLRenderer ? renderer.getCurrentViewport(viewport).w * Math.abs(camera.projectionMatrix.elements[5]) / 2 : 1 / Math.tan((camera.fov ?? 90) * Math.PI / 360);
       this.material.size = this.mean * this.k.value;
       if (renderer?.isWebGPURenderer && !this.gpu)
         this.webgpu(renderer);
@@ -558,6 +559,7 @@ void main() {`).replace("#include <map_particle_fragment>", `vec2 fq = vec2( gl_
   }
   webgpu(renderer) {
     const build = (T, PointsNode) => {
+      const viewport = new THREE.Vector4;
       const g = this.geometry.attributes, mk = (a) => new InstancedInterleavedBuffer(a.array, a.itemSize);
       const buffers2 = [g.position, g.color, g.fxv, g.fxd].map((a) => mk(a));
       const [P, C, V, D] = buffers2.map((b, i) => T.instancedBufferAttribute(b, ["vec3", "vec4", "vec4", "vec3"][i]));
@@ -579,8 +581,8 @@ void main() {`).replace("#include <map_particle_fragment>", `vec2 fq = vec2( gl_
       sprite.frustumCulled = false;
       sprite.count = 0;
       sprite.visible = false;
-      sprite.onBeforeRender = (_r, _s, camera) => {
-        k.value = 1 / Math.tan((camera.fov ?? 90) * Math.PI / 360);
+      sprite.onBeforeRender = (r, _s, camera) => {
+        k.value = camera.isOrthographicCamera ? r.getViewport(viewport).w * Math.abs(camera.projectionMatrix.elements[5]) / 2 : 1 / Math.tan((camera.fov ?? 90) * Math.PI / 360);
         persp.value = camera.isPerspectiveCamera ? 1 : 0;
       };
       this.add(sprite);

@@ -1,8 +1,8 @@
 ---
-title: How to add controller support to a game: the Gamepad API in a three.js game
+title: How to add controller support to a game (Gamepad API, three.js)
 phrase: how to add controller support to a game
 description: How to add controller support to a browser game with the Gamepad API, no library needed: the pad appears after a button press, navigator.getGamepads() is read every frame, a dead zone stops a resting stick from drifting, a press is told apart from a held button, and keys and pad fill one input object. Shown on a small three.js hovercraft game, with paprika3d testing the gamepad code by faking a pad in the page.
-meta: How to add controller support to a game with the Gamepad API: sticks, dead zones and button presses in a small three.js game.
+meta: Add controller support to a browser game with the Gamepad API: read pads every frame, dead zones, press vs hold, keys and pad in one input. three.js example.
 intent: add-controller-support-to-a-game
 queries:
   - "how to add controller support to a game"
@@ -14,7 +14,7 @@ date: 2026-10-31
 review: weekly
 reviewed: 2026-11-09
 ---
-# How to add controller support to a game: the Gamepad API in a three.js game
+# How to add controller support to a game (Gamepad API, three.js)
 
 A browser game can read an Xbox, PlayStation or most other USB and Bluetooth controllers with no extra library: the browser has the Gamepad API built in. It works differently from the keyboard, and that difference is where first attempts go wrong. Keys send events when they go down and up; a gamepad sends none for its buttons and sticks. Instead, the game asks for the pad's current state once every frame with `navigator.getGamepads()` and decides for itself what changed. This page shows the four pieces that make that work, in a small three.js game (three.js is a JavaScript library that draws 3D graphics in a web page) that plays with a controller or the keyboard.
 

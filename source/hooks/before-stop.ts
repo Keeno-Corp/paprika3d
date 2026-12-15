@@ -52,15 +52,38 @@ if (existsSync(mark)) quiet();
 const mine = (codex ? codexRuns(session) : sessionRuns(transcript, session))?.filter(r => existsSync(r)) ?? [];
 if (!mine.length) quiet();
 
-const tests = mine.map(run => { try { return { run, ...(JSON.parse(readFileSync(join(run, "last-test.json"), "utf8")) as { at: string; faults: string[] }) }; } catch { return null; } })
-  .filter(t => t !== null).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+function readJsonFile<T>(file: string, valid?: (v: Record<string, unknown>) => boolean): T | null {
+  let text: string;
+  try { text = readFileSync(file, "utf8"); }
+  catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    console.error(`paprika3d before-stop: failed to read ${file}: ${(e as Error).message}`);
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || (valid && !valid(parsed as Record<string, unknown>))) {
+      console.error(`paprika3d before-stop: invalid JSON state in ${file}`);
+      return null;
+    }
+    return parsed as T;
+  } catch (e) {
+    console.error(`paprika3d before-stop: corrupt JSON in ${file}: ${(e as Error).message}`);
+    return null;
+  }
+}
+
+const tests = mine.map(run => {
+  const data = readJsonFile<{ at: string; faults: string[] }>(join(run, "last-test.json"), v => typeof v.at === "string" && Array.isArray(v.faults));
+  return data ? { run, ...data } : null;
+}).filter(t => t !== null).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 const last = tests[0];
 // a run is <project>/paprika3d/runs/<run>, so the sources are the last-tested game's wherever the shell cd'd (gpu-4x4-4
 // bowling stopped in node_modules/…/dist), and each of two games opened in two folders has its own
 const root = last && resolve(last.run, "..", "..", "..");
 // only what the page ran (ran.json, written with each look or play), so a fetched copy of another site or a script run
 // by node is no final version unseen (#174); null: a build or a remote page, whose sources the page never fetched by name
-const played = last ? (() => { try { return JSON.parse(readFileSync(join(last.run, "ran.json"), "utf8")) as { files: string[] | null; hashes?: Record<string, string> }; } catch { return null; } })() : null;
+const played = last ? readJsonFile<{ files: string[] | null; hashes?: Record<string, string> }>(join(last.run, "ran.json"), v => v.files === null || Array.isArray(v.files)) : null;
 const ran = played?.files;
 const real = (p: string) => { try { return realpathSync(p); } catch { return p; } };
 const files = ran && new Set(ran.map(real));
@@ -71,7 +94,10 @@ const same = (p: string) => { const h = hashes.get(real(p)); try { return !!h &&
 // a look, play or check still running (playing.json, the server's, gone when the call answers), as a background task is:
 // it started on the sources as they were then, so a file changed before it is being played now
 const live = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } };
-const playing = Math.max(0, ...mine.map(run => { try { const p = JSON.parse(readFileSync(join(run, "playing.json"), "utf8")) as { at: string; pid: number }; return live(p.pid) ? Date.parse(p.at) : 0; } catch { return 0; } }));
+const playing = Math.max(0, ...mine.map(run => {
+  const p = readJsonFile<{ at: string; pid: number }>(join(run, "playing.json"), v => typeof v.at === "string" && typeof v.pid === "number");
+  return p && live(p.pid) ? Date.parse(p.at) : 0;
+}));
 const changed = root && last ? sourcesSince(root, Math.max(Date.parse(last.at), playing), p => (!files || files.has(real(p))) && !same(p)).map(p => relative(root, p)) : [];
 
 const todo: string[] = [], asked: string[] = []; // asked: the items by key, for the dev build's telemetry (src/telemetry.ts)
@@ -82,7 +108,8 @@ if (!last) { if (!playing && (codex || leadRuns(transcript).some(r => existsSync
 else if (changed.length) ask("changed", `${changed.slice(0, 5).join(", ")}${changed.length > 5 ? ` and ${changed.length - 5} more` : ""} changed after your last \`interact\` or \`look\`: the final version was never played or seen.`);
 // only lines this session's work may have opened: those at the session's first look of this game (first-test.json, the
 // earliest of its runs in the same project) were there before its changes, and agents dismissed them at every stop
-const firsts = mine.filter(run => resolve(run, "..", "..", "..") === root).map(run => { try { return JSON.parse(readFileSync(join(run, "first-test.json"), "utf8")) as { at: string; faults: string[] }; } catch { return null; } })
+const firsts = mine.filter(run => resolve(run, "..", "..", "..") === root)
+  .map(run => readJsonFile<{ at: string; faults: string[] }>(join(run, "first-test.json"), v => typeof v.at === "string" && Array.isArray(v.faults)))
   .filter(t => t !== null).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 const before = new Set(firsts[0]?.faults ?? []), fresh = last?.faults.filter(f => !before.has(f)) ?? [], old = (last?.faults.length ?? 0) - fresh.length;
 if (fresh.length) ask("faults", `Your last \`look\` reported:\n${fresh.map(f => `  ${f}`).join("\n")}${old ? `\n  ${old} more ${old > 1 ? "lines were" : "line was"} already there at your first look.` : ""}`);

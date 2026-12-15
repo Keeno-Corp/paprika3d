@@ -94,6 +94,30 @@ export function chromeArgs(platform: NodeJS.Platform = process.platform, env: No
 
 export const CHROME_ARGS = chromeArgs();
 
+/** Whether Chrome launch flags explicitly force a software renderer (SwiftShader / llvmpipe). */
+export function hasSoftwareLaunchFlag(args: readonly string[]): boolean {
+  return args.some(a => /^--use-(?:angle|vulkan|gl)=(?:swiftshader|angle-swiftshader|llvmpipe)$/i.test(a));
+}
+
+/** Explicit Puppeteer protocolTimeout aligned with the active silence bound and scaled higher for software renderers. */
+export function chromeProtocolTimeout(args: readonly string[], env: NodeJS.ProcessEnv = process.env): number {
+  const explicit = Number(env.PAPRIKA3D_PROTOCOL_TIMEOUT_MS);
+  if (Number.isFinite(explicit) && explicit > 0) return explicit;
+  const bound = Number(env.PAPRIKA3D_BOUND_MS) || 30_000;
+  const software = hasSoftwareLaunchFlag(args);
+  return Math.max(software ? 360_000 : 180_000, bound * (software ? 12 : 6));
+}
+
+/** Raised by a tool when it stops cleanly on a cooperative AbortSignal without abandoning the page. */
+export class CooperativeAbort extends Error {
+  readonly reason: string;
+  constructor(message: string, reason = "aborted") {
+    super(message);
+    this.name = "CooperativeAbort";
+    this.reason = reason;
+  }
+}
+
 const UNIDENTIFIED_GPU = /^(?:unknown|none|null|undefined|n\/a|nothing|webkit\s+webgl|mozilla|opengl(?:\s+es)?|webgl(?:\s*2)?)$/i;
 
 /** Whether a WebGL/WebGPU renderer string positively identifies a hardware GPU. Rejects software renderers, empty or
@@ -193,16 +217,19 @@ export interface OpenOptions {
 export function launchChrome({ window = false, viewport = VIEWPORT, args = [] }: { window?: boolean; viewport?: OpenOptions["viewport"]; args?: string[] } = {}): Promise<Browser> {
   if (!existsSync(CHROME)) return Promise.reject(new Error(`No Chrome at ${CHROME}${process.env.PAPRIKA3D_CHROME ? "" : " and none on PATH or in Playwright's or Puppeteer's cache"}: set PAPRIKA3D_CHROME to the path of Chrome or Chromium.`));
   launching++;
+  const fullArgs = [...chromeArgs(), ...args, `${OWNER}${process.pid}`];
   return puppeteer.launch({
     executablePath: CHROME,
     headless: !window,
     defaultViewport: viewport,
-    args: [...chromeArgs(), ...args, `${OWNER}${process.pid}`],
+    args: fullArgs,
+    protocolTimeout: chromeProtocolTimeout(fullArgs),
     // over a pipe rather than a port, Chrome exits when the pipe closes, so it dies with its owner even on SIGKILL
     // (Claude Code kills a slow MCP server; a port-mode Chrome then ran on at 53% CPU for hours)
     pipe: true,
     handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false, // only the owner's close() ends Chrome, after the queue drains
-  }).finally(() => { launching--; }).then(b => {
+  }).catch(e => { throw new Error(`Chrome launch failed (${CHROME}): ${e.message}`, { cause: e }); })
+    .finally(() => { launching--; }).then(b => {
     launched.push(b.process());
     const pid = b.process()?.pid;
     if (pid) {
@@ -273,6 +300,36 @@ const versions = new WeakMap<Browser, Promise<string>>();
 /** Chrome's version ("155.0.8059.80"), asked once per launch: a shared Chrome serves many opens. */
 const chromeVersion = (b: Browser) => versions.get(b) ?? (versions.set(b, b.version().then(v => v.replace(/^\D*\//, ""), () => "")), versions.get(b)!);
 
+/** Active game slots sharing a Chrome Browser, so abandoning one slot checks healthy siblings before killing Chrome. */
+const browserSlots = new WeakMap<Browser, Set<{ page: HarnessPage; alive: () => Promise<boolean> }>>();
+/** Cached pre-navigation software-renderer probe per Browser launch via CDP SystemInfo.getInfo. */
+const browserSoftware = new WeakMap<Browser, Promise<boolean>>();
+async function detectSoftwareBeforeGoto(b: Browser | undefined, args: readonly string[]): Promise<boolean> {
+  if (hasSoftwareLaunchFlag(args)) return true;
+  if (!b) return false;
+  const cached = browserSoftware.get(b);
+  if (cached) return cached;
+  const probe = (async () => {
+    try {
+      const client = await b.target().createCDPSession();
+      try {
+        const info = await Promise.race([
+          client.send("SystemInfo.getInfo") as Promise<{ gpu?: { devices?: { vendorString?: string; deviceString?: string }[]; auxAttributes?: Record<string, unknown> } }>,
+          sleep(1_000).then(() => null),
+        ]);
+        if (!info?.gpu) return false;
+        const glRenderer = String(info.gpu.auxAttributes?.glRenderer ?? "");
+        if (glRenderer && SOFTWARE_GL.test(glRenderer)) return true;
+        const devices = info.gpu.devices ?? [];
+        if (devices.length && devices.every(d => SOFTWARE_GL.test(`${d.vendorString ?? ""} ${d.deviceString ?? ""}`))) return true;
+      } finally { await client.detach().catch(() => {}); }
+    } catch {}
+    return false;
+  })();
+  browserSoftware.set(b, probe);
+  return probe;
+}
+
 export interface Game {
   /** Chrome, through puppeteer; none in another engine (engine). */
   browser?: Browser;
@@ -281,6 +338,8 @@ export interface Game {
   engine: { name: "chromium" | EngineName; version: string; instead?: string };
   page: HarnessPage;
   url: string;
+  /** The originally opened URL; immutable, used as reload()'s default target so navigating steps never shift later reloads. */
+  readonly homeUrl: string;
   /** The folder served for a file or folder target; cwd for an http(s) URL or a dev command. */
   root: string;
   /** The harness's static server over root, so a page on any origin can load the project's node_modules/three
@@ -318,8 +377,12 @@ export interface Game {
       evaluates), and is put back and run again as a lost page is. */
   strayNavs: number;
   /** What the page told the server while its main thread may be too busy for a ping (a CDP binding, heard mid-task): when
-      it last stepped a frame or started or ended a compile, and the GPU shader and pipeline compiles in flight. */
-  progress?: { at: number; compiles: number };
+      it last stepped a frame, advanced a harness phase, or started/ended a compile, plus active GPU/Wasm compile counts. */
+  progress?: { at: number; compiles: number; wasm?: number; phase?: string };
+  /** Shader/pipeline compile summary recorded on the latest open or reload (count, total ms, slowest entries). */
+  compiles?: { count: number; totalMs: number; slowest: { label: string; ms: number }[] };
+  /** True once abandon() has been invoked on this game, so gone() triggers reopen even if page.close() raced. */
+  abandoned?: boolean;
   /** WebGL runs on a software renderer (SwiftShader on a machine with no GPU), so frame times say nothing of a real one. */
   software: boolean;
   /** The WebGL renderer string (the GPU), which `perf` names: an M3's frame time says little of a phone's. */
@@ -366,28 +429,43 @@ export function readyWait(load = loadavg()[0]!, cores = cpus().length): { ms: nu
   const per = load / cores, ms = Math.round(10_000 * Math.min(4, Math.max(1, per)));
   return { ms, busy: per > 1 ? ` (the machine is busy: load ${load.toFixed(1)} on ${cores} cores, so the page may only have loaded slowly; try again once other work on it has stopped)` : "" };
 }
-async function ready(page: HarnessPage, errors: string[], requests: Set<unknown>) {
-  const { ms, busy } = readyWait(), end = Date.now() + ms;
+async function ready(
+  page: HarnessPage,
+  errors: string[],
+  requests: Set<unknown>,
+  opts: { software?: boolean; progress?: { at: number; compiles: number; wasm?: number }; onRequestDone?: () => number } = {},
+) {
+  const { ms, busy } = readyWait(), start = Date.now();
+  const baseMs = ms * (opts.software ? 2 : 1);
+  const hardEnd = start + Math.max(baseMs * 3, opts.software ? 60_000 : 30_000);
+  let lastProgress = start;
   let quiet = false, idleSince = 0, unframedSince = 0, wait = 5;
   for (;;) {
     const late = unframedSince > 0 && Date.now() - unframedSince >= 3_000;
     const s: unknown = await page.evaluate(`__clock.endBoot(${quiet && !requests.size}, ${late})`).catch(() => null); // null while the page's context is replaced
     if (s === "booted") return;
+    const now = Date.now();
+    if (opts.progress?.at && opts.progress.at > lastProgress) lastProgress = opts.progress.at;
+    const reqDone = opts.onRequestDone?.() ?? 0;
+    if (reqDone > lastProgress) lastProgress = reqDone;
     // polls start at 5 ms and back off to 50, so a game whose __game appears just after load (R3F's onCreated) is not
     // kept waiting a whole 50 ms on every reload; quiet still needs the page idle, with nothing in flight, for 50 ms.
     // "unframed": idle, but the game has neither asked for a frame nor drawn one, so it is still setting up; it boots
     // once quiet that way for 3 s.
     const idle = (s === "idle" || s === "unframed") && !requests.size;
-    idleSince = idle ? idleSince || Date.now() : 0;
-    unframedSince = idle && s === "unframed" ? unframedSince || Date.now() : 0;
-    quiet = idle && Date.now() - idleSince >= 50;
+    idleSince = idle ? idleSince || now : 0;
+    unframedSince = idle && s === "unframed" ? unframedSince || now : 0;
+    quiet = idle && now - idleSince >= 50;
     if (quiet && s === "unframed" && !late) { await sleep(wait); wait = Math.min(50, wait * 1.5); continue; }
-    if (Date.now() > end) {
+    const activeCompile = (opts.progress?.compiles ?? 0) > 0 || (opts.progress?.wasm ?? 0) > 0;
+    const deadline = Math.min(hardEnd, lastProgress + baseMs * (activeCompile ? 2 : 1));
+    if (now > deadline) {
       if (await page.evaluate("!!(window.__harness?.renderers.length || window.__harness?.gl.size) && (__clock.booted(), true)").catch(() => false)) return;
       // hooks/after-batch.ts matches "game not ready" (after cli.ts's prefix) to stay silent while no game is open
       // what the page itself says (ocean-noniv: "WebGPU is not available in this browser."), so a page that needs what headless has not is not read as broken (#44)
       const says = String(await page.evaluate("(document.body?.innerText ?? '').trim().slice(0, 300)").catch(() => "")).replace(/\s+/g, " ");
-      throw new Error(`game not ready after ${Math.round(ms / 1000)} s: no window.__game, three.js renderer or WebGL canvas on ${page.url()}${busy}${says ? `\nThe page shows: "${says}"` : ""}${errors.length ? `\n${errors.join("\n")}` : ""}`);
+      const waitedS = Math.round((now - start) / 1000);
+      throw new Error(`game not ready after ${waitedS} s: no window.__game, three.js renderer or WebGL canvas on ${page.url()}${busy}${says ? `\nThe page shows: "${says}"` : ""}${errors.length ? `\n${errors.join("\n")}` : ""}`);
     }
     if (quiet) continue; // the poll that ends boot follows at once
     await sleep(idle ? Math.max(1, Math.min(wait, idleSince + 50 - Date.now())) : wait); // idle: wake when it turns quiet
@@ -453,8 +531,26 @@ export async function startCommand(command: string, cwd: string, wait = 30, host
   // `exec a && b` drops b. sh waits for it, so close still fires when the command exits.
   // A server that ignores SIGTERM gets SIGKILL 5 s later (the watcher ignores TERM to live that long): close() waited
   // for its exit for ever, and it outlived a killed harness.
+  const win = process.platform === "win32";
   const watch = `exec 3<&0 </dev/null; (trap '' TERM; read _ <&3; kill -TERM 0; sleep 5; kill -KILL 0) >/dev/null 2>&1 & exec 3<&-\n${command}`;
-  const proc = spawn("sh", ["-c", watch], { cwd, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+  const proc = win
+    ? spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${command}"`], { cwd, windowsHide: true, windowsVerbatimArguments: true, stdio: ["pipe", "pipe", "pipe"] })
+    : spawn("sh", ["-c", watch], { cwd, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+  if (win) {
+    let killed = false;
+    const killTree = (onExit: boolean) => {
+      if (killed || !proc.pid || proc.exitCode !== null || proc.signalCode !== null) return;
+      killed = true;
+      const args = ["/pid", String(proc.pid), "/t", "/f"];
+      if (onExit) { try { spawn("taskkill", args, { stdio: "ignore", windowsHide: true, detached: true }).unref(); } catch { try { proc.kill(); } catch {} } }
+      else execFile("taskkill", args, { windowsHide: true }, err => { if (err && proc.exitCode === null && proc.signalCode === null) try { proc.kill(); } catch {} });
+    };
+    const onExit = () => killTree(true);
+    process.once("exit", onExit);
+    proc.stdin!.once("finish", () => killTree(false));
+    proc.stdin!.once("close", () => killTree(false));
+    proc.once("exit", () => process.off("exit", onExit));
+  }
   // stderr was inherited, so a server-side error (Next's "window is not defined") behind a black page never reached the agent
   const log: string[] = [], part = ["", ""];
   let url = "";
@@ -731,13 +827,40 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
 
     // Requests the page still waits on keep boot going; streams that never end do not count.
     const requests = new Set<unknown>();
+    let lastRequestDone = 0;
+    // Initialize the watch CDP session, progress binding, and pre-navigation software detection BEFORE page.goto() so
+    // the very first load receives software config, compile heartbeats, and request progress in ready() and guarded().
+    const preSoftware = !racked && await detectSoftwareBeforeGoto(browser, chromeArgs());
+    if (preSoftware) config = { ...config, software: true };
+    const watch = racked ? null : await page.createCDPSession();
+    const progress: NonNullable<Game["progress"]> = { at: 0, compiles: 0, wasm: 0 };
+    if (watch) {
+      watch.on("Runtime.bindingCalled", (e: { name: string; payload: string }) => {
+        if (e.name !== "__paprika3dProgress") return;
+        progress.at = Date.now();
+        const c = /^c(\d+)$/.exec(e.payload);
+        if (c) { progress.compiles = Number(c[1]); return; }
+        const w = /^w(\d+)$/.exec(e.payload);
+        if (w) { progress.wasm = Number(w[1]); return; }
+        if (e.payload.startsWith("p:")) progress.phase = e.payload.slice(2);
+      });
+      watch.on("Runtime.consoleAPICalled", (e: { args?: { objectId?: string }[] }) => {
+        // Runtime.enable on this second CDP session retains logged RemoteObjects unless released here too.
+        for (const a of e.args ?? []) if (a.objectId) watch.send("Runtime.releaseObject", { objectId: a.objectId }).catch(() => {});
+      });
+      await watch.send("Runtime.enable").catch(() => {});
+      await watch.send("Runtime.addBinding", { name: "__paprika3dProgress" }).catch(() => {});
+    }
     page.on("request", r => { if (!["eventsource", "websocket"].includes(r.resourceType())) requests.add(r); });
-    page.on("requestfinished", r => requests.delete(r));
-    page.on("requestfailed", r => requests.delete(r));
+    page.on("requestfinished", r => { requests.delete(r); lastRequestDone = progress.at = Date.now(); });
+    page.on("requestfailed", r => { requests.delete(r); lastRequestDone = progress.at = Date.now(); });
 
     let injected = (await page.evaluateOnNewDocument(`window.__harnessConfig = ${JSON.stringify(config)};\n${INJECT}`)).identifier;
+    const readyOpts = () => ({ software: !!config.software, progress, onRequestDone: () => lastRequestDone });
     const load = async (go: () => Promise<unknown>) => {
       requests.clear(); // a navigation drops the old page's requests
+      progress.compiles = 0;
+      progress.wasm = 0;
       // the page's session can be swapped under a reload the page started itself (a location.reload() from `eval`):
       // `perf`'s reload then failed with "Not attached to an active page" twice in an AA-3D atlantis cell, and the
       // same call run again worked
@@ -758,7 +881,7 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
           await go();
         }
       }
-      await ready(page, errors, requests);
+      await ready(page, errors, requests, readyOpts());
     };
     const loadStart = Date.now();
     await load(() => page.goto(url));
@@ -779,21 +902,30 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
     // evaluate, but nothing that waits on a task, so every page call goes through the queue. Firefox has no freeze
     // and needs none: a page there on the paused clock idles at 0-2% of a core (cubes, snake, store-platformer, T2b).
     const cdp = opts.window || racked ? null : await page.createCDPSession();
-    let pending = 0, frozen = false, idle: ReturnType<typeof setTimeout> | undefined;
+    let pending = 0, frozen = false, idleNav = false, idle: ReturnType<typeof setTimeout> | undefined;
     const freezeMs = Number(process.env.PAPRIKA3D_FREEZE_MS) || 10_000;
+    const devAttached = !!opts.command;
     // Freezing hides the page and waking leaves it hidden, and a hidden page runs no real-time frame: `perf` read "no
     // frames ran" on every page idle 10 s (AA-3D P1). Focus emulation shows it again, so it is on only while awake.
     const life = async (state: "frozen" | "active") => {
       if (state === "frozen") await cdp!.send("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
       await cdp!.send("Page.setWebLifecycleState", { state }).catch(() => {});
-      if (state === "active") await cdp!.send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+      if (state === "active") {
+        await cdp!.send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+        await page.evaluate("window.__clock?.present?.()").catch(() => {});
+      }
     };
     const rest = () => {
       clearTimeout(idle);
-      if (!cdp) return;
+      if (!cdp || devAttached) return;
       idle = setTimeout(() => {
         chain = chain.then(async () => {
-          if (pending || frozen || !await page.evaluate("window.__clock?.paused?.() ?? false").catch(() => false)) return;
+          if (pending || frozen || !await page.evaluate(`(() => {
+            if (!window.__clock?.paused?.()) return false;
+            if (window.__harness?.devReload || window.__clock?.devClient?.()) return false;
+            if (document.querySelector('script[src*="/@vite/"], script[src*="@vite/client"]')) return false;
+            return true;
+          })()`).catch(() => false)) return;
           frozen = true;
           await life("frozen");
         }).catch(() => {});
@@ -801,36 +933,48 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
       idle.unref?.();
     };
     const b = browser;
-    // pings and terminateExecution go on a session of their own, so nothing the page's own session waits on is ahead of them
-    const watch = racked ? null : await page.createCDPSession();
-    // clock.js calls the binding on each frame (a quarter second apart at most) and each compile it starts or ends
-    const progress = { at: 0, compiles: 0 };
-    if (watch) {
-      watch.on("Runtime.bindingCalled", (e: { name: string; payload: string }) => {
-        if (e.name !== "__paprika3dProgress") return;
-        progress.at = Date.now();
-        const c = /^c(\d+)$/.exec(e.payload);
-        if (c) progress.compiles = Number(c[1]);
-      });
-      await watch.send("Runtime.addBinding", { name: "__paprika3dProgress" }).catch(() => {});
+    const aliveFn = () => watch!.send("Runtime.evaluate", { expression: "1" }, { timeout: 1_000 }).then(() => true, e => !/timed out/.test(String(e?.message)));
+    const slotEntry = { page, alive: aliveFn };
+    if (b) {
+      let set = browserSlots.get(b);
+      if (!set) browserSlots.set(b, set = new Set());
+      set.add(slotEntry);
+      page.once("close", () => set!.delete(slotEntry));
     }
     // the page's browser as the game's alive, abandon and close see it: another engine's from rack(), else Chrome's
     const seat: Pick<Rack, "alive" | "abandon" | "close"> & { version: string | Promise<string> } = racked ?? {
       version: chromeVersion(b!),
-      alive: () => watch!.send("Runtime.evaluate", { expression: "1" }, { timeout: 1_000 }).then(() => true, e => !/timed out/.test(String(e?.message))),
+      alive: aliveFn,
       // Target.closeTarget answers at once but leaves a spinning renderer running; closing the context ends it (3 ms on a
-      // `while (true)` page)
+      // `while (true)` page). When context.close() is slow and healthy sibling game slots share this Chrome, ping one
+      // sibling first so we only SIGKILL Chrome when the browser process itself is wedged.
       abandon: async () => {
+        browserSlots.get(b!)?.delete(slotEntry);
         watch!.send("Runtime.terminateExecution").catch(() => {});
         // puppeteer marks the page closed a moment after the close answers; callers test page.isClosed() next
         const closed = context && Promise.all([context.close(), page.isClosed() || new Promise(r => page.once("close", r))]).then(() => true, () => false);
-        if (!closed || !await Promise.race([closed, sleep(2_000).then(() => false)])) await stopChrome(b!);
+        if (closed && await Promise.race([closed, sleep(2_000).then(() => false)])) return;
+        const siblings = [...browserSlots.get(b!) ?? []].filter(s => !s.page.isClosed());
+        if (siblings.length) {
+          const siblingHealthy = await Promise.race([siblings[0]!.alive().catch(() => false), sleep(2_000).then(() => false)]);
+          if (siblingHealthy) {
+            await Promise.race([(page as Page).close().catch(() => {}), sleep(2_000)]);
+            if (closed) await Promise.race([closed, sleep(2_000).then(() => false)]);
+            return;
+          }
+        }
+        await stopChrome(b!);
       },
-      close: async () => { await end(b!); },
+      close: async () => {
+        if (b) browserSlots.get(b)?.delete(slotEntry);
+        await end(b!);
+      },
     };
     let dropped: Promise<void> | undefined;
+    const readCompiles = () => page.evaluate("window.__clock?.compiles?.() ?? null").catch(() => null) as Promise<Game["compiles"] | null>;
     const [info, loads, threeRevision] = await page.evaluate(`[${DESCRIBE}, window.__harness?.loads ?? [], window.__harness?.revision ?? null]`) as [Game["info"], Game["loads"], Game["threeRevision"]];
     const gpu = await page.evaluate(GPU_NAME) as string, adapter = await page.evaluate(ADAPTER).catch(() => "") as string;
+    const initialCompiles = await readCompiles();
     // puppeteer keeps the pressed keys and buttons on the page, not the document, so a navigation leaves them down (Game.held)
     const letGo = async () => {
       for (const key of game.held) {
@@ -839,18 +983,24 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
       }
       game.held.clear();
     };
+    const software = preSoftware || SOFTWARE_GL.test(gpu) || /fallback|swiftshader/i.test(adapter);
+    let reloadUrl = url;
     const game: Game = {
       strayNavs: 0,
-      browser: b, engine: { name: other ?? "chromium", version: await seat.version, ...instead && { instead } }, page, url, root, files, runDir, config, errors, warned, serverLog, held: new Set(), played: [], info, loads,
+      browser: b, engine: { name: other ?? "chromium", version: await seat.version, ...instead && { instead } }, page, url, homeUrl: url, root, files, runDir, config, errors, warned, serverLog, held: new Set(), played: [], info, loads,
       loadMs, threeRevision,
-      gpu, adapter, software: SOFTWARE_GL.test(gpu) || /fallback|swiftshader/i.test(adapter),
+      gpu, adapter, software,
       alive: seat.alive,
       ...watch && { progress },
+      ...initialCompiles && { compiles: initialCompiles },
       // a second caller (the control socket's check and a call both saw it hang) waits on the first
-      abandon: () => dropped ??= (async () => {
-        clearTimeout(idle);
-        await seat.abandon();
-      })(),
+      abandon: () => {
+        game.abandoned = true;
+        return dropped ??= (async () => {
+          clearTimeout(idle);
+          await seat.abandon();
+        })();
+      },
       stop: async () => !!watch && await Promise.race([watch.send("Runtime.terminateExecution").then(() => true, () => false), sleep(2_000).then(() => false)]),
       queue<T>(fn: () => T | Promise<T>) {
         if (inQueue.getStore()) return Promise.resolve().then(fn);
@@ -860,6 +1010,10 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
           // terminateExecution ends the hung fn before its context is closed: the next waits for the close, so it sees it
           if (dropped) await dropped;
           if (frozen) { frozen = false; await life("active"); }
+          if (idleNav) {
+            idleNav = false;
+            if (await page.evaluate("window.__clock?.booting?.() ?? false").catch(() => true)) await ready(page, errors, requests, readyOpts()).catch(() => {});
+          }
           return inQueue.run(true, fn);
         });
         chain = run.catch(() => {});
@@ -887,13 +1041,19 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
           const t0 = Date.now();
           game.loading = true;
           progress.compiles = 0;
-          try { await load(() => to ? page.goto(to) : page.reload()); }
+          progress.wasm = 0;
+          const target = to ?? (page.url() !== reloadUrl ? reloadUrl : undefined);
+          try { await load(() => target ? page.goto(target) : page.reload()); }
           finally { game.loading = false; }
+          game.url = page.url();
+          if (to) reloadUrl = game.url;
           game.loadMs = Date.now() - t0; // `perf` reports this reload's load-to-first-frame time (warm cache)
+          const c = await readCompiles();
+          if (c) game.compiles = c;
         });
       },
       settle() {
-        return game.queue(async () => { await letGo(); await ready(page, errors, requests); return page.url(); });
+        return game.queue(async () => { await letGo(); await ready(page, errors, requests, readyOpts()); return page.url(); });
       },
       async close() {
         clearTimeout(idle);
@@ -903,9 +1063,9 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
         if (proc && proc.exitCode === null && proc.signalCode === null) { const exited = once(proc, "exit"); proc.stdin!.end(); await exited; }
       },
     };
-    page.on("framenavigated", f => { if (!f.parentFrame() && !game.loading) game.strayNavs++; }); // the main frame only
-    // known only once the page has loaded, so the page loaded now learns it here and every reload from its config
-    if (game.software) { await game.configure({ software: true }); await page.evaluate("window.__harnessConfig && (window.__harnessConfig.software = true)"); }
+    page.on("framenavigated", f => { if (!f.parentFrame() && !game.loading) { game.strayNavs++; if (!pending) idleNav = true; } }); // the main frame only
+    // If software rendering was discovered from the WebGL/WebGPU string rather than pre-goto flags/SystemInfo, update config now.
+    if (game.software && !config.software) { await game.configure({ software: true }); await page.evaluate("window.__harnessConfig && (window.__harnessConfig.software = true)"); }
     return game;
   } catch (e) {
     const opened = racked ?? browser;

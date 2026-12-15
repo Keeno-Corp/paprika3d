@@ -3,7 +3,7 @@
      Needs `bun add three` (the import map points into node_modules); the `open` tool puts geo.js (shapes) and fx.js (stage, sound,
      particles) in the project, so open it with `open { cwd: <this folder's absolute path>, url: "index.html" }`. Replace the rules, keep the shape:
      state in plain variables, step(dt) once per frame, one input path for keys and act(), window.__game at the end. -->
-<html><head><meta charset="utf-8"><title>Game</title>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Game</title>
 <style>html,body{margin:0;background:#1a2030;overflow:hidden}</style></head>
 <body>
 <div id="hud" style="position:fixed;top:12px;left:16px;color:#fff;font:600 20px system-ui;pointer-events:none">Score 0</div>
@@ -32,8 +32,9 @@ function step(dt) {
     score++; hud.textContent = `Score ${score}`;
     sfx.play('coin');                  // a synthesized sound, no file
     sparks.emit(new THREE.Vector3(coin.x, 1.1, coin.z), { count: 24, speed: 3, spread: Math.PI / 2, color: 0xffe14d });   // above the player's box, where the chase camera sees it
-    // the next coin 1.5 to 3 units ahead of the player (away from the camera), so it stays in view; Math.random: the harness seeds it
-    coin = { x: clamp(player.x + Math.random() * 4 - 2, EDGE.x), z: clamp(player.z - 1.5 - Math.random() * 1.5, EDGE.z) };
+    // At the far edge, spawn back toward the centre so the next pickup takes another move.
+    const x = clamp(player.x + Math.random() * 4 - 2, EDGE.x), gap = 1.5 + Math.random() * 1.5;
+    coin = { x, z: player.z - gap < -EDGE.z ? player.z + gap : player.z - gap };
   }
 }
 

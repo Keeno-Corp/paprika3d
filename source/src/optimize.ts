@@ -19,7 +19,7 @@ import type { Game } from "./browser.ts";
 import type { Contract } from "./contract.ts";
 import { BUDGETS, SOFTWARE_NOTE, type Budget } from "./budgets.ts";
 import { check, type CheckResult } from "./check.ts";
-import { perf, type PerfResult } from "./perf.ts";
+import { perf, pairedRatioInterval, decided, DECIDED_WIDTH, DECIDED_FLOOR, type PerfResult, type RatioInterval } from "./perf.ts";
 import { listAssets, type AssetIssue } from "./assets.ts";
 import { fingerprint } from "./fingerprint.ts";
 import { noteRun, recordRun } from "./state.ts";
@@ -70,6 +70,68 @@ const SAME_PICTURE = new Set<SwitchName>(["instancing", "defaults", "dispose"]);
 const PICTURE_LIMIT = 0.005; // share of pixels that may differ before a switch "changed the picture"
 const LOOK_FRAMES = 240; // past two instancing passes (every 120 frames) and the defaults' 60-frame shadow freeze
 const FEWER_CALLS = 0.8;
+const CLEAR_MULT = 2; // beyond 2× the noise floor, a clearly slower gain does not need paired confirmation
+const PAIR_ROUNDS = 3; // maximum paired rounds per ambiguous switch decision
+const STEP_MS = 0.1;
+
+export interface SwitchDecision {
+  kept: boolean;
+  reason?: "no gain" | "slower";
+  /** Paired `[baseMs, candMs]` observations used for the decision. */
+  pairs: [number, number][];
+  /** Paired ratio interval when 2+ paired rounds were collected. */
+  interval?: RatioInterval;
+}
+
+/** Decides whether a candidate switch earns its keep (`gain`) or stays safe (`guard`) using paired baseline/candidate
+    measurements. When the first pair sits near the noise floor — or would reject a guard or accept a frame-time gain —
+    runs additional interleaved `(baseline, candidate)` pairs (up to `PAIR_ROUNDS`) and judges with `pairedRatioInterval()`
+    so host-load drift cancels out instead of flipping decisions on single-load `noiseMs`. */
+export async function judgeSwitch(opts: {
+  kind: "gain" | "guard";
+  baseMs: number;
+  candMs: number;
+  baseCalls: number;
+  candCalls: number;
+  noiseMs: number;
+  software: boolean;
+  measurePair: () => Promise<[number, number]>;
+}): Promise<SwitchDecision> {
+  const { kind, baseMs, candMs, baseCalls, candCalls, noiseMs, software, measurePair } = opts;
+  const b0 = Math.max(0.01, baseMs), c0 = Math.max(0.01, candMs);
+  const fewerCalls = candCalls <= baseCalls * FEWER_CALLS;
+  const pairs: [number, number][] = [[b0, c0]];
+
+  if (software) {
+    // On a software renderer frame time is no GPU signal: fewer draw calls alone earns a gain, and guards stay.
+    if (kind === "gain") return fewerCalls ? { kept: true, pairs } : { kept: false, reason: "no gain", pairs };
+    return { kept: true, pairs };
+  }
+
+  const floor = Math.max(noiseMs, 0.05 * b0);
+  // Pair 1 alone is unambiguous only for clearly safe keeps (guard or call-reducing gain that is no slower)
+  // or a clearly slower non-call-reducing gain; anything near the noise floor, a guard that looks slower,
+  // or a gain claiming a speedup runs paired confirmation rounds.
+  if (kind === "guard" && c0 <= b0) return { kept: true, pairs };
+  if (kind === "gain" && fewerCalls && c0 <= b0) return { kept: true, pairs };
+  if (kind === "gain" && !fewerCalls && c0 > b0 + CLEAR_MULT * floor) return { kept: false, reason: "no gain", pairs };
+
+  let r = pairedRatioInterval(pairs);
+  while (pairs.length < PAIR_ROUNDS) {
+    const [bi, ci] = await measurePair();
+    pairs.push([Math.max(0.01, bi), Math.max(0.01, ci)]);
+    r = pairedRatioInterval(pairs);
+    if (decided(r, { width: DECIDED_WIDTH, floor: DECIDED_FLOOR })) break;
+  }
+
+  const mid = [...pairs.map(([b]) => b)].sort((a, b) => a - b)[pairs.length >> 1]!;
+  const slower = r.lo > 1 && (r.ratio - 1) * mid > STEP_MS;
+  const faster = r.hi < 1 && (1 - r.ratio) * mid > STEP_MS;
+
+  if (kind === "guard") return slower ? { kept: false, reason: "slower", pairs, interval: r } : { kept: true, pairs, interval: r };
+  if (faster || (fewerCalls && !slower)) return { kept: true, pairs, interval: r };
+  return { kept: false, reason: "no gain", pairs, interval: r };
+}
 
 /** The titles of the checks a switch lost: those that passed without it and do not with it, and, each apart from the
     other, a saved visual check's picture and its state that passed without it and do not with it. A check whose state
@@ -195,16 +257,29 @@ export function optimize(game: Game, opts: { contract?: Contract | null; tests?:
           if (SAME_PICTURE.has(name) && row.pictureDiff > PICTURE_LIMIT) { row.reason = "picture changed"; continue; }
           const p = await perfAt(cand);
           const noise = Math.max(base.noiseMs, p.noiseMs);
-          Object.assign(row, { after: ms(p), noiseMs: noise });
-          const faster = cost(base) - cost(p) > noise, notWorse = cost(p) <= cost(base) + noise;
-          // on a software renderer frame time is no signal (SOFTWARE_NOTE), so fewer calls alone is the gain: 500 instanced calls
-          // to 1 with the same picture read "no gain" at 15.3 -> 17.3 ms (#33)
-          if (kind === "gain" && !faster && !(p.calls <= base.calls * FEWER_CALLS && (notWorse || game.software))) { row.reason = "no gain"; continue; }
-          if (kind === "guard" && !notWorse) { row.reason = "slower"; continue; }
+          let lastBase = base, lastCand = p;
+          const decision = await judgeSwitch({
+            kind,
+            baseMs: cost(base),
+            candMs: cost(p),
+            baseCalls: base.calls,
+            candCalls: p.calls,
+            noiseMs: noise,
+            software: !!game.software,
+            measurePair: async () => {
+              lastBase = await perfAt(kept);
+              lastCand = await perfAt(cand);
+              return [cost(lastBase), cost(lastCand)];
+            },
+          });
+          const medOf = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1]!;
+          if (decision.pairs.length > 1) row.before = { median: medOf(decision.pairs.map(([b]) => b)), calls: lastBase.calls };
+          Object.assign(row, { after: { median: decision.pairs.length > 1 ? medOf(decision.pairs.map(([, c]) => c)) : cost(p), calls: lastCand.calls }, noiseMs: noise });
+          if (!decision.kept) { row.reason = decision.reason; continue; }
           row.kept = true;
           if (!SAME_PICTURE.has(name) && row.pictureDiff) row.lookChanged = true; // nothing to review when the pictures match
           kept = cand;
-          base = p;
+          base = lastCand;
         } catch (e) { // the page would not load, draw or run frames with this switch on
           Object.assign(row, { reason: "error", error: String((e as Error)?.message ?? e).split("\n")[0] });
         }

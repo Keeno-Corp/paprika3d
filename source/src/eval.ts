@@ -260,6 +260,9 @@ export function evaluate(game: Game, code: string, save?: string, cwd = game.roo
       if (!await game.page.evaluate("!!__harness.main()?.[1].screen")) await game.page.evaluate(FIRST);
       // a const cannot be declared conditionally in the page, so find the page's three first, from the scene that drew
       const three = /\bTHREE\b/.test(code) && await game.page.evaluate(`${PAGE_THREE}.then(T => !!(__harness.evalThree = T), () => false)`);
+      // Draw stepped frames when the code reads back the canvas or saves a result so toDataURL() and similar readbacks
+      // see a rendered frame instead of a cleared drawing buffer; non-readback stepping keeps fast-skip.
+      const wantsDraw = Boolean(save) || /\b(?:toDataURL|toBlob|convertToBlob|drawImage|getImageData|readPixels|createImageBitmap)\b/.test(code);
       // Code that awaits a timer or an animation frame waits on the paused clock, which nothing moves: it hung until the
       // 180 s protocol timeout in two AA-3D cells. When the code is still pending and has scheduled a timer or frame,
       // the clock steps a frame at a time until it settles, and the reply says how far it moved. It races stopEval (AFTER_STOP).
@@ -285,7 +288,7 @@ ${code.replace(IMPORT_AS, "__imp_(")}
     const net = flying();
     if (net.length && realNow() - last < ${FRAME_MS}) { await c.realSleep(${FRAME_MS} - (realNow() - last)); if (done || stopped) continue; } // a load in flight: real frames
     if (stepped >= ${STEP_MAX}) throw new Error("the code still waits after the harness stepped the clock " + stepped + " frames (" + (stepped / 60).toFixed(1) + " s of game time), the most one \`eval\` steps." + (net.length ? (${INFLIGHT})(net) : " A loop over more frames than that ends here, as does one waiting for a state the game never reaches: split a long run into calls (the next call carries on where this one left the page; keep what you need on window), or cap the loop and return the state it reached.") + " " + ${JSON.stringify(INSTEAD)});
-    window.__harness.skip = true; try { await c.step(1); } finally { window.__harness.skip = false; } stepped++; last = realNow(); // no draw, as interact's steps
+    ${wantsDraw ? "await c.step(1);" : "window.__harness.skip = true; try { await c.step(1); } finally { window.__harness.skip = false; }"} stepped++; last = realNow(); // skip drawing unless code reads back pixels
   }
   if (error) { // the harness learns camera from the first render call
     // puppeteer reports a thrown plain object as "Object" and a cyclic one as nothing: show its JSON, or its keys
@@ -333,7 +336,8 @@ ${code.replace(IMPORT_AS, "__imp_(")}
       out = `${out.slice(0, HEAD)}\n… cut: ${out.length} characters, full result in ${path}\n${out.slice(out.lastIndexOf("\n") + 1).slice(-300)}`;
     }
     const errors = uniq(game.errors.slice(before).map(e => e.split("\n")[0]!), 5).map(e => `errors: ${e}`);
-    const clock = stepped ? [`(the code awaited the paused clock, so the harness stepped it ${stepped} frames, ${(stepped / 60).toFixed(2)} s of game time, without drawing, until the code finished)`] : [];
+    const wantsDraw = Boolean(save) || /\b(?:toDataURL|toBlob|convertToBlob|drawImage|getImageData|readPixels|createImageBitmap)\b/.test(code);
+    const clock = stepped ? [`(the code awaited the paused clock, so the harness stepped it ${stepped} frames, ${(stepped / 60).toFixed(2)} s of game time${wantsDraw ? "" : ", without drawing"}, until the code finished)`] : [];
     return { text: [out, ...new Set(notes), ...clock, ...logs(), ...errors].join("\n"), stepped, ...saved && { saved } };
   });
 }

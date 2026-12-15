@@ -102,33 +102,57 @@ export async function realize(game: Game, state: Record<string, unknown>, since 
   return missing;
 }
 
+/** Shared startup for a keypoint or `interact ... save` on a freshly reloaded page: waits for `window.__game`
+    (skipping both wait and setter on a picture-only visual check, and skipping setState when `state` is empty),
+    realizes `state` when non-empty, and returns `""` on success, a detail string for `state_not_realized`, or `null` if aborted. */
+export async function prepareKeypoint(
+  game: Game,
+  state: Record<string, unknown>,
+  { pictureOnly = false, wait = { on: true }, since = 0, signal }: { pictureOnly?: boolean; wait?: Paused["wait"]; since?: number; signal?: AbortSignal } = {},
+): Promise<string | null> {
+  if (signal?.aborted) return null;
+  const { page } = game, threw = () => game.errors.length > since;
+  // an empty state sets nothing, so its setter is neither waited for nor called: a game with observe() alone waited the
+  // whole GAME_WAIT_S for a setState no step of the check runs. The observer is still waited for, so a game that comes
+  // up after an async init has its listeners before the first step, as `interact`'s save plays it (server.ts)
+  const setup = Object.keys(state).length > 0;
+  if (!pictureOnly && wait.on && !(setup && wait.setter === false) && !await gameUp(game, setup ? ["setState", "observe"] : ["observe"], signal)) {
+    if (signal?.aborted) return null;
+    if (setup && await page.evaluate("!!window.__game?.observe").catch(() => false)) wait.setter = false;
+    else wait.on = false;
+  }
+  if (signal?.aborted) return null;
+  if (setup) {
+    const unreal = await realize(game, state, since);
+    if (signal?.aborted) return null;
+    return unreal;
+  }
+  if (!pictureOnly && !wait.on && threw() && !await page.evaluate("!!window.__game?.observe").catch(() => false))
+    return pageThrew(game);
+  return "";
+}
+
 /** Runs one keypoint on the already reloaded page. */
 // `wait`: what a keypoint of this check waited for in vain, so each costs the wait once, not per keypoint: `on` is false
 // once observe() did not come (a page with no __game), `setter` once setState alone did not. They are apart because a
 // game with no setter failed a keypoint with a state and then lost the wait for its late observer on every keypoint with none
 // `since`: game.errors.length before this keypoint's reload. Only errors after it are this keypoint's: reload() keeps the
 // list, and an earlier load's error stopped a game that comes up on the check's own wait step before it played
-async function runKeypoint(game: Game, k: Keypoint, stepped: { ms: number; frames: number }, tests: boolean, wait: Paused["wait"], since: number): Promise<Pick<KeypointResult, "outcome" | "detail" | "mismatch" | "failedExpect" | "visual" | "state">> {
+async function runKeypoint(game: Game, k: Keypoint, stepped: { ms: number; frames: number }, tests: boolean, wait: Paused["wait"], since: number, signal?: AbortSignal): Promise<Pick<KeypointResult, "outcome" | "detail" | "mismatch" | "failedExpect" | "visual" | "state"> | null> {
+  if (signal?.aborted) return null;
   const { page } = game, threw = () => game.errors.length > since;
-  // an empty state sets nothing, so its setter is neither waited for nor called: a game with observe() alone waited the
-  // whole GAME_WAIT_S for a setState no step of the check runs. The observer is still waited for, so a game that comes
-  // up after an async init has its listeners before the first step, as `interact`'s save plays it (server.ts)
   const setup = Object.keys(k.state).length > 0;
   // a saved visual check (the agent's saved checks only); one of the picture alone, with no state to set or read, asks
   // nothing of window.__game: no wait for it, and none needed after the play
   const vis = tests ? k.expectVisual : undefined, pictureOnly = !!vis && !setup && !k.expect.length;
-  if (!pictureOnly && wait.on && !(setup && wait.setter === false) && !await gameUp(game, setup ? ["setState", "observe"] : ["observe"])) {
-    if (setup && await page.evaluate("!!window.__game?.observe").catch(() => false)) wait.setter = false;
-    else wait.on = false;
-  }
-  if (setup) {
-    const unreal = await realize(game, k.state, since);
-    if (unreal) return { outcome: "state_not_realized", detail: unreal };
-  } else if (!pictureOnly && !wait.on && threw() && !await page.evaluate("!!window.__game?.observe").catch(() => false))
-    return { outcome: "state_not_realized", detail: pageThrew(game) };
+  const unreal = await prepareKeypoint(game, k.state, { pictureOnly, wait, since, signal });
+  if (unreal === null) return null;
+  if (unreal) return { outcome: "state_not_realized", detail: unreal };
+  if (signal?.aborted) return null;
 
-  try { await play(game, k.actions as Step[]); }
-  catch (e) { return { outcome: "actions_incomplete", detail: (e as Error).message }; }
+  try { await play(game, k.actions as Step[], { signal }); }
+  catch (e) { return signal?.aborted ? null : { outcome: "actions_incomplete", detail: (e as Error).message }; }
+  if (signal?.aborted) return null;
   const frames = k.frames ?? DEFAULT_FRAMES;
   // the frames, a GPU sync and the observe() after them in one round trip; a throw from observe comes back as { threw }.
   // Without the sync the frame line counts only the CPU side: an AA-3D black hole read 3 to 4 ms a frame against 50 to 130 ms real.
@@ -139,17 +163,24 @@ async function runKeypoint(game: Game, k: Keypoint, stepped: { ms: number; frame
   let after: { state?: unknown; threw?: string; none?: boolean }, seen: Visual | undefined;
   const STEP = last ? `await __clock.step(${last}); await __harness.sync();` : "";
   try {
-    for (let left = frames - last; left > 0; left -= 10) await page.evaluate("__clock.step(10)");
+    for (let left = frames - last; left > 0; left -= 10) {
+      if (signal?.aborted) return null;
+      await page.evaluate("__clock.step(10)");
+    }
+    if (signal?.aborted) return null;
     if (vis) {
       // counted on the play's last frame before observe() runs: one that updates a matrix leaves the frame changed since its draw
       if (STEP) await page.evaluate(`(async () => { ${STEP} })()`);
+      if (signal?.aborted) return null;
       seen = await measureVisual(game, Object.keys(vis));
+      if (signal?.aborted) return null;
     }
     // a check of the picture alone reads no state: an observe() of the page's own that throws or returns nothing is not its business
     after = pictureOnly ? { none: true } : await page.evaluate(`(async () => { ${vis ? "" : STEP}
       if (!window.__game?.observe) return { none: true };
       try { return { state: __game.observe() }; } catch (e) { return { threw: String(e?.message ?? e) }; } })()`) as typeof after;
-  } catch (e) { return { outcome: "outcome_mismatch", mismatch: "unobserved", detail: `stepping or observe() failed: ${firstLine(e)}` }; }
+  } catch (e) { return signal?.aborted ? null : { outcome: "outcome_mismatch", mismatch: "unobserved", detail: `stepping or observe() failed: ${firstLine(e)}` }; }
+  if (signal?.aborted) return null;
   if (frames) { stepped.ms += performance.now() - t; stepped.frames += frames; }
   // the picture's verdict beside the state's, never folded into it: no evidence of the picture is no pass, whatever the
   // state, and a picture that passed stays passed when the state could not be read
@@ -211,6 +242,10 @@ export interface CheckOptions {
   print?: string;
   tests?: boolean;
   yieldTo?: () => boolean;
+  /** Optional cooperative abort signal (used by background hook checks and guarded() calls). */
+  signal?: AbortSignal;
+  /** When true (background hook checks), aborting returns an empty cancelled result instead of formatting partial keypoints. */
+  cancelSilent?: boolean;
   resume?: Paused;
   /** false: an edit does not stop it */
   restart?: boolean;
@@ -225,10 +260,10 @@ export interface CheckOptions {
 /** True only when the contract has keypoints, every keypoint executed (never paused/stopped/skipped), and every one passed. */
 export function allKeypointsExecuted(
   contract: Pick<Contract, "keypoints">,
-  result: Pick<CheckResult, "passed" | "failed" | "outcomes"> & { paused?: Paused; stopped?: string },
+  result: Pick<CheckResult, "passed" | "failed" | "outcomes"> & { paused?: Paused; stopped?: string; cancelled?: boolean },
 ): boolean {
   const total = contract.keypoints.length;
-  if (total === 0 || result.paused || result.stopped) return false;
+  if (total === 0 || result.paused || result.stopped || result.cancelled) return false;
   if (result.outcomes.length !== total || result.failed !== 0 || result.passed !== total) return false;
   const expected = new Set(contract.keypoints.map(k => k.id));
   if (expected.size !== total) return false;
@@ -248,7 +283,7 @@ const safeFileId = (id: string) => id.replace(/[\\/\x00-\x1f\x7f]|\.\./g, "_");
     when the sources changed since it began, and returns `paused`; `resume` (a paused check's, on the same sources) goes on from the keypoint it stopped at. */
 /** `progress`: told after each keypoint, with its line; `stop`: before each keypoint, given the mean keypoint time so far, a
     reason to stop there (a cancelled call, its limit near), after which the result holds the keypoints that ran. */
-export function check(game: Game, contract: Contract, { cwd = game.root, print = "", tests = false, yieldTo, resume, restart = true, progress, stop, runsDir, strict = false }: CheckOptions = {}): Promise<CheckResult & { paused?: Paused; stopped?: string }> {
+export function check(game: Game, contract: Contract, { cwd = game.root, print = "", tests = false, yieldTo, signal, cancelSilent = false, resume, restart = true, progress, stop, runsDir, strict = false }: CheckOptions = {}): Promise<CheckResult & { paused?: Paused; stopped?: string; cancelled?: boolean }> {
   return game.queue(async () => {
     const start = Date.now();
     print ||= fingerprint(cwd); // the sources this result describes
@@ -257,13 +292,17 @@ export function check(game: Game, contract: Contract, { cwd = game.root, print =
     }
     if (strict || resume?.print !== print) resume = undefined; // strict never trusts partial resume; an edit since the pause restarts from keypoint 0
     const outcomes: KeypointResult[] = [...resume?.outcomes ?? []];
+    const cancelledResult = () => ({ passed: 0, failed: 0, outcomes, durationMs: (resume?.ms ?? 0) + Date.now() - start, fingerprint: print, text: "", cancelled: true as const });
+    const abortReason = () => signal?.reason === "cancelled" ? "the call was cancelled" : "the call reached its time limit";
+    if (signal?.aborted && cancelSilent) return cancelledResult();
     let launch = "";
     // the frames the keypoints step anyway: frame time with no extra measuring
     const stepped = resume?.stepped ?? { ms: 0, frames: 0 }, wait = resume?.wait ?? { on: true };
-    let stopped = "";
+    let stopped = signal?.aborted ? abortReason() : "";
     const outDir = runsDir ?? game.runDir;
     const told = (o: KeypointResult) => progress?.(outcomes.length, contract.keypoints.length, o.outcome === "passed" ? `✓ ${o.id}` : `✗ ${o.id}: ${o.outcome}`);
-    for (const k of contract.keypoints.slice(outcomes.length)) {
+    if (!stopped) for (const k of contract.keypoints.slice(outcomes.length)) {
+      if (signal?.aborted) { if (cancelSilent) return cancelledResult(); stopped = abortReason(); break; }
       const base = { id: k.id, title: k.title };
       if (stop && (stopped = stop(outcomes.length ? (Date.now() - start) / outcomes.length : 0))) break;
       // an edit since it began (the next file of a multi-file change): the keypoints left would run on a page the result
@@ -284,13 +323,22 @@ export function check(game: Game, contract: Contract, { cwd = game.root, print =
       const refused = !vis ? "" : !visualReplay(game.engine) ? "saved visual checks replay in Chrome only" : replayRefusal(vis, pageView(game), drawsSoftware(game));
       if (refused) { outcomes.push({ ...base, outcome: "outcome_mismatch", mismatch: "unobserved", visual: "unavailable", detail: `visual: not replayed, ${refused}` }); told(outcomes.at(-1)!); continue; }
       let armed = !vis;
+      let keypointLaunch = launch;
       const run = async () => {
+        if (signal?.aborted) return null;
         armed = true;
-        if (!launch) {
-          try { await game.reload(); }
-          catch (e) { launch = launchLine(e); }
+        if (!keypointLaunch) {
+          try { await game.reload(undefined, game.homeUrl); }
+          catch (e) {
+            if (signal?.aborted) return null;
+            keypointLaunch = launchLine(e);
+            // Only latch launch failure for all remaining keypoints when the browser/page is disconnected;
+            // a single transient boot or reload timeout fails only this keypoint so later ones retry fresh.
+            if (game.page.isClosed() || !game.page.browser().connected) launch = keypointLaunch;
+          }
         }
-        return launch ? null : runKeypoint(game, k, stepped, tests, wait, since);
+        if (signal?.aborted) return null;
+        return keypointLaunch ? null : runKeypoint(game, k, stepped, tests, wait, since, signal);
       };
       // the page keeps what a count stands on from this reload to the count (look.ts): armed before the reload, off after
       // the keypoint, also when it throws; on this queue already, so it runs here and nothing comes between
@@ -298,16 +346,18 @@ export function check(game: Game, contract: Contract, { cwd = game.root, print =
       // a guard that could not be armed) still says so of its picture: left out, `perf` with optimize read it as no
       // visual check at all and tried its switches
       const blind = vis ? { visual: "unavailable" as const } : {};
-      const ran = await (vis && !launch ? withVisualEvidence(game, run).catch((e): Awaited<ReturnType<typeof run>> => {
+      const ran = await (vis && !keypointLaunch ? withVisualEvidence(game, run).catch((e): Awaited<ReturnType<typeof run>> => {
+        if (signal?.aborted) return null;
         if (armed) throw e;
         return { outcome: "outcome_mismatch", mismatch: "unobserved", detail: "visual: not replayed, the page could not be set to keep what a count stands on" };
       }) : run());
-      // a page that will not load fails every keypoint left the same way, instead of waiting 10 s for each
-      if (!ran) { outcomes.push({ ...base, outcome: "launch_failed", detail: launch, ...blind }); told(outcomes.at(-1)!); continue; }
+      if (signal?.aborted) { if (cancelSilent) return cancelledResult(); stopped = abortReason(); break; }
+      if (!ran) { outcomes.push({ ...base, outcome: "launch_failed", detail: keypointLaunch || launch, ...blind }); told(outcomes.at(-1)!); continue; }
       const r = { ...blind, ...ran };
       const picture = join(outDir, `kp-${safeFileId(k.id)}.png`);
       // an earlier failure's picture beside a pass read as a passing check's picture
       if (r.outcome === "passed") { rmSync(picture, { force: true }); outcomes.push({ ...base, ...r }); told(outcomes.at(-1)!); continue; }
+      if (signal?.aborted) { if (cancelSilent) return cancelledResult(); stopped = abortReason(); break; }
       if (runsDir) mkdirSync(outDir, { recursive: true });
       const saved = await game.page.screenshot({ path: picture }).then(() => true, () => false);
       outcomes.push({ ...base, ...r, detail: r.detail + backendNote(k, game), ...(saved ? { picture } : {}) });
@@ -343,7 +393,7 @@ export function check(game: Game, contract: Contract, { cwd = game.root, print =
     const text = [
       ...tests ? outcomes.map(o => o.outcome === "passed" ? `✓ ${o.id}` : `✗ ${o.id}: ${why(o)}`) : lines,
       `${passed} of ${outcomes.length} ${tests ? "saved checks" : "keypoints"} passed in ${(durationMs / 1000).toFixed(1)} s`,
-      ...tests ? queryLine(contract.keypoints.filter((_, i) => outcomes[i] && outcomes[i]!.outcome !== "passed"), pageOf(game.url)) : [],
+      ...tests ? queryLine(contract.keypoints.filter((_, i) => outcomes[i] && outcomes[i]!.outcome !== "passed"), pageOf(game.homeUrl ?? game.url)) : [],
       ...stopped ? [`Stopped: ${stopped}. Not run: ${notRun.map(k => k.id).join(", ")}.`] : [],
     ].join("\n") + frameLine(stepped, Number(contract.budget?.frameMs ?? BUDGETS.desktop.frameMs), game.software);
     return { passed, failed, outcomes, durationMs, fingerprint: print, text, ...stopped ? { stopped } : {} };

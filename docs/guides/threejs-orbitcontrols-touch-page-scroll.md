@@ -1,8 +1,8 @@
 ---
-title: three.js OrbitControls and page scroll on mobile, so a swipe scrolls past the canvas and the wheel scrolls the page
+title: three.js OrbitControls and page scroll: let mobile swipes scroll
 phrase: three.js orbitcontrols and page scroll
 description: Why three.js OrbitControls stops a phone page from scrolling past the canvas (it sets touch-action to none) and why the wheel zooms instead of scrolling, a viewer that sleeps until tapped and lets the wheel scroll the page at its zoom limit, and how the paprika3d plugin's interact touch, tap and wheel steps read the page's scroll and the camera's angle together.
-meta: three.js OrbitControls and page scroll on mobile: let a swipe scroll past the canvas, tap to turn, and the wheel scroll the page.
+meta: Fix three.js OrbitControls blocking page scroll on mobile: why touch-action none traps swipes, a tap-to-activate viewer, and wheel scroll at the zoom limit.
 intent: orbitcontrols-touch-and-page-scroll
 queries:
   - "Three JS - Orbit controls on mobile/touch device"
@@ -14,7 +14,7 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# three.js OrbitControls and page scroll on mobile, so a swipe scrolls past the canvas and the wheel scrolls the page
+# three.js OrbitControls and page scroll: let mobile swipes scroll
 
 ## Why the page stops scrolling at the canvas
 

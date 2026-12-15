@@ -7,8 +7,8 @@
 import { closeSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { join, extname, relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Game, HarnessPage } from "./browser.ts";
-import { overBudget, type Budget } from "./budgets.ts";
+import { CooperativeAbort, type Game, type HarnessPage } from "./browser.ts";
+import { overBudget, SOFTWARE_NOTE, type Budget } from "./budgets.ts";
 import { usdzImageDim } from "./usd.ts";
 
 /** What perf() measured; times in ms, sizes in MB, overBudget names the budget keys exceeded. */
@@ -29,7 +29,7 @@ export interface PerfResult {
       frames that drew (all of them when none called three's render), `cpuMs` its frame code alone, `meanMs` the mean of
       every frame stepped (the cost per 60 Hz frame whatever the render cadence), `maxMs` the slowest; `drew` of `frames`
       drew. `paced` when the frame interval is the display's tick, not this work. */
-  work?: { ms: number; cpuMs: number; meanMs: number; maxMs: number; drew: number; frames: number; paced: boolean };
+  work?: { ms: number; cpuMs: number; meanMs: number; maxMs: number; drew: number; frames: number; paced: boolean; underRead?: boolean };
   /** Main-thread busy ms (Chrome's TaskDuration) per frame with frames paced at 60 Hz; only with `clock`, and only in Chrome. */
   mainMsPerFrame?: number;
   /** Game seconds per real second while paced at 60 Hz (1 when the game keeps up); only with `clock`. */
@@ -53,8 +53,9 @@ export interface Pass { pass: string; ms: number; calls: number; triangles: numb
 // is kept. Agents profiled their passes in Playwright scripts of their own: an aurora `perf` said 320 ms and nothing
 // of where, and the agent timed its aurora, sky, land and composite passes by hand next.
 export const PASSES = `(async () => {
+  window.__clock?.progress?.("passes");
   await __harness.sync(); __harness.track(true); __harness.timing = [];
-  try { await __clock.step(3); await __harness.gpuTimes(); return __harness.timing; } finally { __harness.timing = null; __harness.track(false); }
+  try { await __clock.step(3); await __harness.gpuTimes(); window.__clock?.progress?.("passes-done"); return __harness.timing; } finally { __harness.timing = null; __harness.track(false); }
 })()`;
 
 /** The pass list of the frame whose passes add up to the median of the timed frames, or undefined for a frame of one call. */
@@ -73,17 +74,21 @@ export function passesText(passes: Pass[]): string {
     ...rest.length ? [`  … ${rest.length} more: ${round(rest.reduce((s, p) => s + p.ms, 0))} ms`] : []].join("\n");
 }
 
-/** One named group of the main scene: its triangles, the ones that cast shadows, its draw calls and its textures' bytes. */
-export interface Cost { name: string; triangles: number; shadow: number; calls: number; bytes: number }
+/** One named group of the main scene: its triangles, points, shadow-casting triangles, draw calls and textures' bytes. */
+export interface Cost { name: string; triangles: number; points?: number; shadow: number; calls: number; bytes: number }
+/** Generic glTF/mesh names that `COSTS` walks past to reach the nearest meaningful parent group name. */
+const GENERIC_NODE_NAME = /^(mesh|object|node|primitive|geometry|group|default|scene|rootnode|auxscene|sketchfab_(model|scene)|gltf_scenerootnode)([_.\-\s]?\d+)*$/i;
+export const isGenericNodeName = (name: string): boolean => !name.trim() || GENERIC_NODE_NAME.test(name.trim());
 // The main scene's visible content by named group, read in one evaluate that draws nothing, the table agents built by hand
-// in five scene loops. An object goes by its nearest named ancestor, as `look` names it;
+// in five scene loops. An object goes by its nearest meaningful named ancestor (walking past empty/generic GLB mesh names);
 // triangles as stats() counts them (h.tris) within the geometry's draw range, times an instanced mesh's count (on WebGPU
-// any object's, a sprite's too); a draw call per material drawn (one per geometry group for a material array;
-// an instanced mesh is one); casting shadows only when the renderer's shadow map is on and a visible light casts; textures
-// as STOP sizes them, each counted once in the table.
+// any object's, a sprite's too), plus point/vertex counts for THREE.Points; a draw call per material drawn (one per geometry
+// group for a material array; an instanced mesh is one); casting shadows only when the renderer's shadow map is on and a
+// visible light casts; textures as STOP sizes them, each counted once in the table.
 export const COSTS = `(() => { const h = __harness, scene = h.mainScene();
   if (!scene) return null;
   const r = h.views.get(scene)?.renderer ?? h.renderers[0], groups = new Map(), seen = new Set();
+  const generic = ${GENERIC_NODE_NAME};
   let shadows = false;
   h.depth++;
   try {
@@ -100,11 +105,18 @@ export const COSTS = `(() => { const h = __harness, scene = h.mainScene();
       const m = o.material, geo = o.geometry, n = o.isInstancedMesh || r?.isWebGPURenderer ? o.count ?? 1 : 1;
       const calls = !n ? 0 : Array.isArray(m) ? (geo?.groups ?? []).filter(x => m[x.materialIndex]?.visible).length : m?.visible ? 1 : 0;
       if (!calls) return; // three draws nothing for it
-      let name = o.type;
-      for (let a = o; a && a !== scene; a = a.parent) if (a.name) { name = a.name; break; }
-      const g = groups.get(name) ?? groups.set(name, { name, triangles: 0, shadow: 0, calls: 0, bytes: 0 }).get(name);
+      let name = "", fallback = "";
+      for (let a = o; a && a !== scene; a = a.parent) {
+        const nm = (a.name || "").trim();
+        if (!nm) continue;
+        fallback ||= nm;
+        if (!generic.test(nm)) { name = nm; break; }
+      }
+      name ||= fallback || o.type;
+      const g = groups.get(name) ?? groups.set(name, { name, triangles: 0, points: 0, shadow: 0, calls: 0, bytes: 0 }).get(name);
       const tri = o.isSprite ? 2 * n : o.isMesh && geo?.attributes ? Math.max(0, Math.floor(Math.min(h.tris(geo) * 3 - geo.drawRange.start, geo.drawRange.count) / 3)) * n : 0;
-      g.triangles += tri; g.calls += calls;
+      const pts = o.isPoints && geo?.attributes?.position ? Math.max(0, Math.min((geo.index ? geo.index.count : geo.attributes.position.count) - geo.drawRange.start, geo.drawRange.count)) * n : 0;
+      g.triangles += tri; g.points += pts; g.calls += calls;
       if (shadows && o.castShadow) g.shadow += tri;
       for (const x of [m].flat()) if (x) { for (const v of Object.values(x)) add(v, g); for (const u of Object.values(x.uniforms ?? {})) add(u?.value, g); }
     });
@@ -112,9 +124,9 @@ export const COSTS = `(() => { const h = __harness, scene = h.mainScene();
   return [...groups.values()];
 })()`;
 
-/** `perf { costs }`'s table: the twelve groups with the most triangles, then the rest in one line. `frame` is the reply's
-    first line (the frame as drawn) and the GPU's texture total: when the table's totals differ, the header says which
-    number is which, since both read as the scene's (#179). */
+/** `perf { costs }`'s table: the twelve groups with the most triangles (or points), then the rest in one line. `frame` is
+    the reply's first line (the frame as drawn) and the GPU's texture total: when the table's totals differ, the header
+    says which number is which, since both read as the scene's (#179). */
 /** The buffers and fill `perf` counts, for the mobile pass a desktop GPU times as noise. */
 export function fillText(p: PerfResult): string {
   return `Render targets and canvas: ${p.targetMB} MB on the GPU (${p.msaa ? "MSAA canvas" : "canvas without MSAA"}). Fill: ${p.fillMpx} Mpx a frame over ${p.fillPasses} passes${p.shadowPasses ? ` (${p.shadowPasses} of them shadow maps)` : ""}; a count to compare variants by, not a phone's timing: pixel ratio, MSAA and render-target size cost a phone's GPU in proportion where a desktop GPU's times read as noise.`;
@@ -122,12 +134,13 @@ export function fillText(p: PerfResult): string {
 
 export function costsText(rows: Cost[] | null, frame?: { calls: number; triangles: number; textureMB: number; shadows?: boolean; post?: boolean }): string {
   if (!rows?.length) return "Costs: the main scene draws no visible object.";
-  const sum = (name: string, l: Cost[]) => l.reduce((s, c) => ({ name, triangles: s.triangles + c.triangles, shadow: s.shadow + c.shadow, calls: s.calls + c.calls, bytes: s.bytes + c.bytes }), { name, triangles: 0, shadow: 0, calls: 0, bytes: 0 });
-  const what = (c: Cost) => `${c.triangles} triangles, ${c.shadow} casting shadows, ${c.calls} draw calls, ${round(c.bytes / 2 ** 20)} MB of textures`;
-  const by = [...rows].sort((a, b) => b.triangles - a.triangles || b.calls - a.calls), rest = by.slice(12), all = sum("", rows);
+  const sum = (name: string, l: Cost[]) => l.reduce((s, c) => ({ name, triangles: s.triangles + c.triangles, points: (s.points ?? 0) + (c.points ?? 0), shadow: s.shadow + c.shadow, calls: s.calls + c.calls, bytes: s.bytes + c.bytes }), { name, triangles: 0, points: 0, shadow: 0, calls: 0, bytes: 0 });
+  const what = (c: Cost) => `${c.triangles} triangles${c.points ? `, ${c.points} points` : ""}, ${c.shadow} casting shadows, ${c.calls} draw calls, ${round(c.bytes / 2 ** 20)} MB of textures`;
+  const by = [...rows].sort((a, b) => (b.triangles + (b.points ?? 0)) - (a.triangles + (a.points ?? 0)) || b.calls - a.calls), rest = by.slice(12), all = sum("", rows);
+  const hasShadows = frame?.shadows !== undefined ? frame.shadows : all.shadow > 0;
   const differs = [frame && (frame.triangles !== all.triangles || frame.calls !== all.calls) && `the first line's ${frame.triangles} triangles and ${frame.calls} draw calls are the frame as drawn, the camera's view${[frame.shadows && "the shadow pass", frame.post && "post-processing and render-target passes"].filter(Boolean).map((x, i) => (i ? " and " : " plus ") + x).join("")}`,
     frame && round(frame.textureMB) !== round(all.bytes / 2 ** 20) && `the ${round(frame.textureMB)} MB on the GPU adds the background and environment`].filter(Boolean);
-  return [`Costs by named group: the main scene's visible objects, each under its nearest named ancestor as \`look\` names it, counted, not timed, and with no frustum culling (the frame draws only what its camera sees, plus a shadow pass per casting light); \`variants\` with \`hide\` times a group. In all ${what(all)}${differs.length ? ` (${differs.join("; ")})` : ""}:`,
+  return [`Costs by named group: the main scene's visible objects, each under its nearest named ancestor as \`look\` names it, counted, not timed, and with no frustum culling (the frame draws only what its camera sees${hasShadows ? ", plus a shadow pass per casting light" : ""}); \`variants\` with \`hide\` times a group. In all ${what(all)}${differs.length ? ` (${differs.join("; ")})` : ""}:`,
     ...by.slice(0, 12).map(c => `  ${c.name}: ${what(c)}`), ...rest.length ? [`  … ${rest.length} more: ${what(sum("", rest))}`] : []].join("\n");
 }
 
@@ -241,20 +254,43 @@ const SKIP_DIRS = new Set(["node_modules", "dist", "build", "paprika3d"]); // de
 // renderer the running clock syncs each of its frames itself (clock.js): there a frame once read as its JavaScript alone.
 export const START = `(() => {
   const p = window.__perf = { t: [], c: [], g: [], long: 0, on: true }, h = __harness, own = !window.__harnessConfig?.software, fences = [];
+  let dirty = false;
   new PerformanceObserver(l => { p.long += l.getEntries().length; }).observe({ type: "longtask" });
   const late = () => {
     const gls = h.renderers.map(r => r.isWebGLRenderer ? r.getContext() : null); // a WebGPURenderer's throws with no device yet
     if (!gls.length || gls.some(gl => typeof gl?.fenceSync !== "function" || gl.isContextLost())) return true;
-    fences.push(gls.map(gl => [gl, gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)]));
-    if (fences.length <= 2) return false;
+    fences.push(gls.map(gl => { const f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); return [gl, f]; }));
+    if (fences.length <= 2) { dirty = true; return false; }
     let behind = false;
     for (const [gl, f] of fences.shift()) { const s = f && gl.clientWaitSync(f, 0, 0); if (s !== gl.ALREADY_SIGNALED && s !== gl.CONDITION_SATISFIED) behind = true; if (f) gl.deleteSync(f); }
+    dirty = !behind;
     return behind;
+  };
+  const drain = () => { while (fences.length) for (const [gl, f] of fences.shift()) if (f && !gl.isContextLost()) gl.deleteSync(f); dirty = false; };
+  // Close sampling with one final GPU sync so trailing work in the last 1-2 queued frames is captured before reading __perf.t.
+  p.finish = async () => {
+    p.on = false;
+    if (!p.t.length) { drain(); return { t: p.t, long: p.long }; }
+    if (own && dirty) { await h.sync(); if (p.t.length >= 2) p.t[p.t.length - 1] = __clock.realNow(); }
+    else if (own) await h.sync();
+    drain();
+    return { t: p.t, long: p.long };
   };
   // each frame's stamp and its work (draw calls and triangles, shader programs), which SETTLED compares
   // the next frame is asked for once the sync is done: WebGL's is a blocking 1-pixel read, WebGPU's a promise
   // (onSubmittedWorkDone), and a sync not waited for let a GPU's WebGPU frames read 0.5 ms against 1.6 of work
-  const tick = t => { if (!p.on) return; const s = own && late() ? h.sync() : null; p.t.push(t); p.c.push((h.frameInfo?.calls ?? 0) * 1e9 + (h.frameInfo?.triangles ?? 0)); p.g.push(h.programs(h.renderers[0])); const next = () => requestAnimationFrame(tick); s ? s.then(next, next) : next(); };
+  const tick = () => {
+    if (!p.on) return;
+    const s = own && late() ? h.sync() : null;
+    const done = () => {
+      if (!p.on) return;
+      p.t.push(__clock.realNow());
+      p.c.push((h.frameInfo?.calls ?? 0) * 1e9 + (h.frameInfo?.triangles ?? 0));
+      p.g.push(h.programs(h.renderers[0]));
+      requestAnimationFrame(tick);
+    };
+    s ? s.then(done, done) : done();
+  };
   requestAnimationFrame(tick);
   __clock.timescale(1);
   __clock.resume();
@@ -327,12 +363,15 @@ export const STOP = `(() => {
 // tick (a blank page reads 17 ms, a WebGPU canvas drawn one frame in four 17.3 ms, drawn every frame 0.1 ms; Chrome 155 on
 // an M4 Max, with or without --disable-gpu-vsync). So the Backrooms build read 17.8 ms for every variant, a 1-draw-call one
 // too, while its own tick took 2.0 ms (#132).
-const WORK = `(async () => { const c = __clock, h = __harness, all = [], cpu = [], drew = []; await h.sync();
-  for (const end = c.realNow() + 1000; drew.filter(Boolean).length < 8 && all.length < 32 && (!all.length || c.realNow() < end);) {
+const workProbe = (maxDrew = 8, maxAll = 32) => `(async () => { const c = __clock, h = __harness, all = [], cpu = [], drew = []; await h.sync();
+  for (const end = c.realNow() + 1000; drew.filter(Boolean).length < ${maxDrew} && all.length < ${maxAll} && (!all.length || c.realNow() < end);) {
+    c.progress?.("work");
     const n = h.frameNo, t = c.realNow(); await c.step(1); const s = c.realNow(); await h.sync();
     cpu.push(s - t); all.push(c.realNow() - t); drew.push(h.frameNo !== n);
   }
+  c.progress?.("work-done");
   return { all, cpu, drew }; })()`;
+const WORK = workProbe();
 /** WORK's frames as PerfResult's `work`, less `paced`: the frames that drew (all of them when none did) give the median. */
 export function workOf(w: { all: number[]; cpu: number[]; drew: boolean[] }) {
   const at = w.drew.some(Boolean) ? w.all.flatMap((_, i) => w.drew[i] ? [i] : []) : w.all.map((_, i) => i);
@@ -343,6 +382,28 @@ export function workOf(w: { all: number[]; cpu: number[]; drew: boolean[] }) {
     the tick or real work) and more than twice the work. */
 export const pacingBound = (median: number, workMs: number) => median > 12 && workMs < median / 2;
 
+/** Reverse sanity check: a drawn frame's work exceeds twice the windowed frame interval (with >2 ms headroom so
+    sub-millisecond readPixels overhead on fast scenes never trips it), e.g. when a page stopped drawing mid-sample. */
+export const underReadBound = (median: number, workMs: number) => workMs - median > 2 && workMs > median * 2;
+
+/** Warning note when `work.underRead` tripped on a sample. */
+export const underReadNote = (median: number, work: PerfResult["work"]): string => work?.underRead
+  ? ` Work per frame (${work.ms} ms) exceeds 2× the sampled frame interval (${median} ms): the page may have stopped drawing mid-sample or skipped GPU work.` : "";
+
+/** Pipeline window matching the 2-frame WebGL 2 fence plus 1 drain frame (#207). */
+export const WINDOW = 3;
+
+/** Non-overlapping `w`-frame pipeline-windowed averages `(t[i + w] - t[i]) / w` computed on the raw timestamp array `t`
+    before sorting. Amortizes the 3-frame fence-drain sawtooth while preserving CPU/GPU overlap and single-frame GC spike
+    robustness. Falls back cleanly to raw single-frame intervals `t[i + 1] - t[i]` when `t.length < w + 1` (e.g. >1 s frames). */
+export function windowedFrames(t: number[], w = WINDOW): number[] {
+  if (t.length < 2) return [];
+  if (t.length < w + 1) return t.slice(1).map((x, i) => x - t[i]!);
+  const out: number[] = [];
+  for (let i = 0; i + w < t.length; i += w) out.push((t[i + w]! - t[i]!) / w);
+  return out;
+}
+
 const round = (n: number) => Math.round(n * 100) / 100;
 const pick = (sorted: number[], q: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))] ?? 0;
 const sortNum = (a: number[]) => [...a].sort((x, y) => x - y);
@@ -351,10 +412,11 @@ const sortNum = (a: number[]) => [...a].sort((x, y) => x - y);
 // larger than the spread within one load's sample, so a variant is judged on an interval over runs, not on noiseMs.
 const T95 = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131,
   2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042]; // 95% two-sided t quantiles for df 1 to 30; past 30, 1.96
+export interface RatioInterval { ratio: number; lo: number; hi: number }
 /** The variant's statistic over the baseline's as a ratio with its 95% interval: Welch's t interval on the difference of
     the means of log(x), turned back with exp, Welch–Satterthwaite df floored (the larger quantile). Zero spread on both
     sides gives a point interval (lo = hi = ratio); fewer than two runs a side gives 0 to Infinity. */
-export function ratioInterval(base: number[], variant: number[]): { ratio: number; lo: number; hi: number } {
+export function ratioInterval(base: number[], variant: number[]): RatioInterval {
   const stats = (x: number[]) => { const l = x.map(Math.log), m = l.reduce((s, v) => s + v, 0) / l.length;
     return { m, v: l.reduce((s, v) => s + (v - m) ** 2, 0) / (l.length - 1) / l.length, n: l.length }; }; // v: the mean's variance
   const a = stats(base), b = stats(variant), ratio = Math.exp(b.m - a.m), se2 = a.v + b.v;
@@ -363,9 +425,21 @@ export function ratioInterval(base: number[], variant: number[]): { ratio: numbe
   const half = (T95[Math.floor(df) - 1] ?? 1.96) * Math.sqrt(se2);
   return { ratio, lo: Math.exp(b.m - a.m - half), hi: Math.exp(b.m - a.m + half) };
 }
+/** Paired variant-over-baseline ratio with its 95% two-sided t-interval over within-round log ratios `d_i = log(v_i / b_i)`,
+    canceling slow host-load drift across interleaved rounds. Each pair is `[base, variant]`. Fewer than two pairs gives
+    `lo: 0, hi: Infinity`; identical log-ratios give a point interval (`lo = hi = ratio`). */
+export function pairedRatioInterval(pairs: readonly (readonly [base: number, variant: number])[]): RatioInterval {
+  if (!pairs.length) return { ratio: 1, lo: 0, hi: Infinity };
+  const d = pairs.map(([b, v]) => Math.log(v / b));
+  const m = d.reduce((s, x) => s + x, 0) / d.length, ratio = Math.exp(m);
+  if (d.length < 2) return { ratio, lo: 0, hi: Infinity };
+  const s2 = d.reduce((s, x) => s + (x - m) ** 2, 0) / (d.length - 1);
+  const half = (T95[d.length - 2] ?? 1.96) * Math.sqrt(s2 / d.length);
+  return { ratio, lo: Math.exp(m - half), hi: Math.exp(m + half) };
+}
 /** A ratio interval settles the question: its half-width is at most `width` percent of the ratio (precise enough to say
     "no clear change" or the size of one), or it lies wholly more than `floor` percent above or below 1. */
-export const decided = (r: { ratio: number; lo: number; hi: number }, { width, floor }: { width: number; floor: number }) =>
+export const decided = (r: RatioInterval, { width, floor }: { width: number; floor: number }) =>
   (r.hi - r.lo) / 2 / r.ratio * 100 <= width || r.lo > 1 + floor / 100 || r.hi < 1 - floor / 100;
 
 // `perf` with variants, from the Studio calibration (2026-10-29, T1 of the perf-runs plan):
@@ -377,39 +451,55 @@ export const CALL_CAP_S = 45; // about twice a 5-variant call on the 11 ms bloom
 export const DECIDED_WIDTH = 10, DECIDED_FLOOR = 5; // percent: 0-4% of no-ops read as a change in the replay, at 4.7-5.2 rounds
 const STEP_MS = 0.1; // Chrome's frame stamp step: a 0.2 ms page with no spread read one step as ±50% on a zero-width interval
 
-/** A variant's run statistics against the baseline's: whether more runs would tell more (`settled` when the interval is
-    decided, or says the change is within one frame stamp step), and the words for its row. A change is said only when
-    settled, its interval excludes 1 and it moves the frame by more than one step; anything else is "no clear change". */
-export function compare(base: number[], variant: number[], work = false): { settled: boolean; text: string } {
-  const r = ratioInterval(base, variant), mid = sortNum(base)[base.length >> 1]!;
+function formatCompare(r: RatioInterval, mid: number, count: number, work = false): { settled: boolean; text: string } {
   const settled = decided(r, { width: DECIDED_WIDTH, floor: DECIDED_FLOOR }) || Math.max(r.hi - 1, 1 - r.lo) * mid <= STEP_MS;
   const pct = (x: number) => { const v = Math.round((x - 1) * 100); return v < 0 ? `−${-v}%` : `+${v}%`; };
-  const runs = `${variant.length} run${variant.length > 1 ? "s" : ""}`;
+  const runs = `${count} run${count > 1 ? "s" : ""}`;
   if (settled && (r.lo > 1 || r.hi < 1) && Math.abs(r.ratio - 1) * mid > STEP_MS) return { settled, text: `${pct(r.ratio)} ${work ? "work " : ""}(${pct(r.lo)} to ${pct(r.hi)}) vs baseline over ${runs}` };
   return { settled, text: `no clear change${work ? " in work" : ""} (${Number.isFinite(r.hi) ? `${pct(r.lo)} to ${pct(r.hi)}, ` : "too few for an interval, "}${runs})` };
 }
 
-// A sample has settled when its frames split into two halves of at least SETTLE_FRAMES whose frame-time medians agree
-// (within 1%, so the same 0.1 ms step of Chrome's frame stamps on a fast scene: at 5% the cubes fixture stopped while its
-// GPU still sped up and read 4.8 ms against 4.7) and whose draw calls, triangles and shader programs are the same. A sample
-// ended at 300 frames read kart's race at 0.9 ms against 1.1 (its light countdown came first), so a scene still changing
-// (a countdown then a race, new shaders compiling) does not settle and runs to the timeout.
+/** A variant's run statistics against the baseline's: whether more runs would tell more (`settled` when the interval is
+    decided, or says the change is within one frame stamp step), and the words for its row. A change is said only when
+    settled, its interval excludes 1 and it moves the frame by more than one step; anything else is "no clear change". */
+export function compare(base: number[], variant: number[], work = false): { settled: boolean; text: string } {
+  return formatCompare(ratioInterval(base, variant), sortNum(base)[base.length >> 1]!, variant.length, work);
+}
+
+/** Paired variant comparison over within-round `[base, variant]` pairs using `pairedRatioInterval()`, canceling slow host drift. */
+export function comparePaired(pairs: readonly (readonly [base: number, variant: number])[], work = false): { settled: boolean; text: string } {
+  const base = pairs.map(([b]) => b);
+  return formatCompare(pairedRatioInterval(pairs), base.length ? sortNum(base)[base.length >> 1]! : 0, pairs.length, work);
+}
+
+// A sample has settled when its frames split into two halves of at least SETTLE_FRAMES whose pipeline-windowed frame-time
+// medians agree (within 1%, so the same 0.1 ms step of Chrome's frame stamps on a fast scene: at 5% the cubes fixture
+// stopped while its GPU still sped up and read 4.8 ms against 4.7) and whose draw calls, triangles and shader programs
+// are the same. A sample ended at 300 frames read kart's race at 0.9 ms against 1.1 (its light countdown came first),
+// so a scene still changing (a countdown then a race, new shaders compiling) does not settle and runs to the timeout.
 const SETTLE_FRAMES = 100;
 const SETTLED = `(() => { const p = __perf, n = p.t.length - 1, h = n >> 1;
   if (h < ${SETTLE_FRAMES}) return false;
   const med = (a, i, j) => a.slice(i, j).sort((x, y) => x - y)[(j - i) >> 1];
-  const f = p.t.slice(1).map((x, i) => x - p.t[i]), a = med(f, 0, h), b = med(f, h, n);
+  const w = []; for (let i = 0; i + ${WINDOW} < p.t.length; i += ${WINDOW}) w.push((p.t[i + ${WINDOW}] - p.t[i]) / ${WINDOW});
+  const wh = w.length >> 1, a = med(w, 0, wh), b = med(w, wh, w.length);
   return Math.abs(a - b) <= Math.max(0.01 * Math.max(a, b), 0.05) && med(p.c, 1, h + 1) === med(p.c, h + 1, n + 1) && p.g[0] === p.g[n]; })()`;
 
-/** Frame times (ms) from now until they settle (SETTLED) or `timeoutMs` passes, as two halves, and the long tasks seen meanwhile. */
-async function sample(page: HarnessPage, timeoutMs: number) {
+/** Pipeline-windowed frame times (ms) from now until they settle (SETTLED) or `timeoutMs` passes, as two halves, and the long tasks seen meanwhile. */
+async function sample(page: HarnessPage, timeoutMs: number, game?: Game, signal?: AbortSignal) {
   await page.evaluate("__perf.t = [], __perf.c = [], __perf.g = [], __perf.long = 0");
-  for (const end = Date.now() + timeoutMs; Date.now() < end && !await page.evaluate(SETTLED);) await sleep(50);
-  const read = () => page.evaluate("({ t: __perf.t, long: __perf.long })") as Promise<{ t: number[]; long: number }>;
-  let r = await read();
+  for (const end = Date.now() + timeoutMs; !signal?.aborted && Date.now() < end && !await page.evaluate(SETTLED);) {
+    if (game?.progress) game.progress.at = Date.now();
+    await sleep(50);
+  }
+  const count = () => page.evaluate("__perf.t.length") as Promise<number>;
   // a frame slower than the window leaves one stamp: wait up to 15 s for the next, so only a page that draws nothing has no frames
-  for (let i = 0; r.t.length < 2 && i < 15; i++) { await sleep(1000); r = await read(); }
-  const frames = r.t.slice(1).map((x, i) => x - r.t[i]!), h = frames.length >> 1;
+  for (let i = 0; !signal?.aborted && await count() < 2 && i < 15; i++) {
+    if (game?.progress) game.progress.at = Date.now();
+    await sleep(1000);
+  }
+  const r = await page.evaluate("__perf.finish ? __perf.finish() : ({ t: __perf.t, long: __perf.long })") as { t: number[]; long: number };
+  const frames = windowedFrames(r.t), h = frames.length >> 1;
   return { a: frames.slice(0, h), b: frames.slice(h), long: r.long };
 }
 
@@ -521,9 +611,20 @@ export function networkText(n: Network): string {
   return typeof n === "string" ? `${n} (${nums})` : nums;
 }
 
-/** What a first visit on a network waits on: the first scene frame (real ms after navigation, null when none came), the
-    script MB downloaded, and the reply line. */
-export interface FirstFrame { ms: number | null; scriptMB: number; line: string; /** the largest three, for an over-budget script */ scripts: { name: string; MB: number }[] }
+/** What a first visit on a network waits on: the first uncovered scene frame (`ms` / `firstVisibleFrameMs`, real ms after
+    navigation, null when none came or an overlay never cleared), the raw first draw time (`drawnMs`), the script MB
+    downloaded, any requests still in flight when polling stopped, and the reply line. */
+export interface FirstFrame {
+  ms: number | null;
+  firstVisibleFrameMs?: number | null;
+  drawnMs?: number | null;
+  scriptMB: number;
+  line: string;
+  /** the largest three, for an over-budget script */
+  scripts: { name: string; MB: number }[];
+  /** Non-document requests still downloading when polling stopped (before the throttle was lifted). */
+  inFlight?: string[];
+}
 
 const firstPoll = (ready?: string) => `(() => {
   const h = window.__harness;
@@ -532,7 +633,7 @@ const firstPoll = (ready?: string) => `(() => {
   if (h.firstFrameAt != null) try { ready = (${ready}\n) === true; }
   catch (e) { error = String(e).slice(0, 200); }`}
   return { now: Performance.prototype.now.call(performance), first: h.firstFrameAt ?? null,
-    covers: h.covers().filter(c => c.over).map(c => c.what)${ready === undefined ? "" : ", origin: performance.timeOrigin, ready, error"} };
+    covers: h.covers().filter(c => c.over).map(c => ({ key: c.key || c.what, what: c.what }))${ready === undefined ? "" : ", origin: performance.timeOrigin, ready, error"} };
 })()`;
 const FIRST_POLL = firstPoll();
 
@@ -541,12 +642,12 @@ const OVERLAY_MS = 15_000;
 /** Waits, the clock running, until no element covers the canvas (FIRST_POLL's covers, polled every 100 ms) or `limitMs` from
     `from` has passed: a judge's `perf` timed a loading poster as the scene, "1 draw calls, 2 triangles"
     (#164). What covered it, and when it went or the wait ended; undefined when nothing covered it. */
-async function overlayOf(page: HarnessPage, from: number, limitMs: number): Promise<PerfResult["overlay"]> {
-  const over = async () => (await page.evaluate(FIRST_POLL) as { covers: string[] } | null)?.covers ?? [];
+async function overlayOf(page: HarnessPage, from: number, limitMs: number, signal?: AbortSignal): Promise<PerfResult["overlay"]> {
+  const over = async () => ((await page.evaluate(FIRST_POLL) as { covers: { key: string; what: string }[] } | null)?.covers ?? []).map(c => c.what);
   const what = await over();
   if (!what.length) return undefined;
   let left = what;
-  while (left.length && Date.now() - from < limitMs) { await sleep(100); left = await over(); }
+  while (left.length && !signal?.aborted && Date.now() - from < limitMs) { await sleep(100); left = await over(); }
   return { what: what.join(", "), ms: Date.now() - from, cleared: !left.length };
 }
 /** `perf`'s words on the overlay it waited for, after the load line; "" when nothing covered the canvas. */
@@ -561,17 +662,65 @@ const CDP_KIND: Record<string, string> = { Script: "scripts", Image: "textures",
     (`covers()`, sampled every 100 ms) stops showing, from navigation. Bytes per kind are CDP's encoded (on the wire)
     lengths. The game is left reloaded, paused at frame 0, with neither. A page served from this host is otherwise instant,
     and the paused clock would put the first frame at the first step, so both are lifted for this load only. */
-export function firstFrame(game: Game, network: Network, ready?: string): Promise<FirstFrame> {
+export function formatFirstFrame(args: {
+  network: Network;
+  software: boolean;
+  first: number | null;
+  firstVisible: number | null;
+  elapsedMs: number;
+  now: number;
+  t0?: number;
+  got: { url: string; type: string; bytes: number; at: number }[];
+  inFlight: { url: string; type: string }[];
+  covered: Map<string, number | null>;
+  ready?: string;
+  playable: number | null;
+  readinessError: string;
+}): FirstFrame {
+  const { network, software, first, firstVisible, elapsedMs, now, t0, got, inFlight, covered, ready, playable, readinessError } = args;
+  const s = (ms: number) => `${(ms / 1000).toFixed(1)} s`, mb = (b: number) => `${round(b / 2 ** 20)} MB`;
+  const urlName = (u: string) => { try { return decodeURIComponent(u.split(/[?#]/)[0]!.split("/").pop() || u); } catch { return u; } };
+  const kinds = Map.groupBy(got.filter(g => g.type !== "Document" && !g.url.startsWith("data:")), g => {
+    const path = g.url.split(/[?#]/)[0]!.toLowerCase();
+    return KINDS.find(([, re]) => re.test(path))?.[0] ?? CDP_KIND[g.type] ?? "other";
+  });
+  const bytes = [...kinds].map(([kind, l]) => ({ kind, l, total: l.reduce((a, g) => a + g.bytes, 0), at: Math.max(...l.map(g => g.at)) }))
+    .sort((a, b) => a.at - b.at).map(({ kind, l, total, at }) =>
+      `${l.length === 1 ? urlName(l[0]!.url) : `${kind}`} ${mb(total)} by ${s((at - (t0 ?? at)) * 1000)}`);
+  const covers = [...covered].map(([c, gone]) => gone === null ? `${c} still over the canvas at ${s(now)}` : `${c} over the canvas gone at ${s(gone)}`);
+  const unfinished = [...new Set(inFlight.filter(r => r.type !== "Document" && !r.url.startsWith("data:")).map(r => urlName(r.url)).filter(Boolean))];
+  const head = first === null ? `No scene frame within ${s(elapsedMs)} after navigation`
+    : firstVisible === null ? `First scene frame: ${s(first)} after navigation (still covered by overlay)`
+    : firstVisible > first ? `First scene frame: ${s(first)} after navigation (first visible at ${s(firstVisible)} once overlay cleared)`
+    : `First scene frame: ${s(first)} after navigation`;
+  const readiness = ready === undefined ? "" : playable !== null ? `\nFirst playable frame: ${s(playable)} after navigation (readiness predicate first sampled true).`
+    : `\nFirst playable frame not observed: ${first === null ? "no scene frame" : "readiness predicate did not return true before the cold-visit timeout"}${readinessError ? ` (last error: ${readinessError})` : ""}.`;
+  const pending = unfinished.length ? `; unfinished downloads when polling stopped: ${unfinished.slice(0, 5).join(", ")}${unfinished.length > 5 ? ` and ${unfinished.length - 5} more` : ""}` : "";
+  return {
+    ms: firstVisible,
+    firstVisibleFrameMs: firstVisible,
+    drawnMs: first,
+    scriptMB: round((kinds.get("scripts") ?? []).reduce((a, g) => a + g.bytes, 0) / 2 ** 20),
+    scripts: [...kinds.get("scripts") ?? []].sort((a, b) => b.bytes - a.bytes).slice(0, 3).map(g => ({ name: urlName(g.url), MB: round(g.bytes / 2 ** 20) })),
+    ...unfinished.length && { inFlight: unfinished },
+    line: `${head} on ${networkText(network)}, a first visit with no cache ${software ? "on a software renderer (no GPU: its shader compiles and first frame take far longer than a GPU's)" : "on a GPU"}${bytes.length ? ` (${bytes.join(", ")})` : ""}${covers.length ? `; ${covers.join("; ")}` : ""}${pending}.${readiness}`,
+  };
+}
+
+export function firstFrame(game: Game, network: Network, ready?: string, signal?: AbortSignal): Promise<FirstFrame> {
   return game.queue(async () => {
     const cdp = await game.page.createCDPSession(), n = conditions(network);
     const reqs = new Map<string, { url: string; type: string }>(), got: { url: string; type: string; bytes: number; at: number }[] = [];
-    let t0: number | undefined, first: number | null = null, now = 0, start = Date.now();
-    let playable: number | null = null, readinessError = "";
+    let t0: number | undefined, first: number | null = null, firstVisible: number | null = null, now = 0, start = Date.now();
+    let playable: number | null = null, readinessError = "", stopped = false;
+    let inFlight: { url: string; type: string }[] = [];
     const poll = ready === undefined ? FIRST_POLL : firstPoll(ready);
     const loadMs = game.loadMs; // the open's own load time, which the reload below would replace
-    const covered = new Map<string, number | null>(); // what showed over the canvas → when it stopped (page ms), null while it shows
-    cdp.on("Network.requestWillBeSent", e => { reqs.set(e.requestId, { url: e.request.url, type: e.type ?? "" }); if (e.type === "Document") t0 ??= e.timestamp; });
-    cdp.on("Network.loadingFinished", e => { const r = reqs.get(e.requestId); if (r) got.push({ ...r, bytes: e.encodedDataLength, at: e.timestamp }); });
+    const covered = new Map<string, { what: string; gone: number | null }>(); // keyed by element tag/selector so changing text ("Loading 10%") stays one entry
+    cdp.on("Network.requestWillBeSent", e => { if (!stopped) reqs.set(e.requestId, { url: e.request.url, type: e.type ?? "" }); if (e.type === "Document") t0 ??= e.timestamp; });
+    cdp.on("Network.loadingFinished", e => { const r = reqs.get(e.requestId); reqs.delete(e.requestId); if (!stopped && r) { got.push({ ...r, bytes: e.encodedDataLength, at: e.timestamp }); if (game.progress) game.progress.at = Date.now(); } });
+    cdp.on("Network.loadingFailed", e => { reqs.delete(e.requestId); if (game.progress) game.progress.at = Date.now(); });
+    game.loading = true;
     try {
       await cdp.send("Network.enable");
       await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
@@ -581,43 +730,47 @@ export function firstFrame(game: Game, network: Network, ready?: string): Promis
       game.page.reload({ timeout: 0 }).catch(() => {}); // not awaited: boot's 10 s limit and the load event are too soon on 3g
       start = Date.now();
       for (;;) {
+        if (signal?.aborted) break;
         await sleep(100);
-        const s = await game.page.evaluate(poll).catch(() => null) as { now: number; first: number | null; covers: string[]; origin?: number; ready?: boolean; error?: string } | null;
+        if (signal?.aborted) break;
+        const s = await game.page.evaluate(poll).catch(() => null) as { now: number; first: number | null; covers: { key: string; what: string }[]; origin?: number; ready?: boolean; error?: string } | null;
         if (s && (ready === undefined || s.origin !== prior)) {
-          now = s.now; first ??= s.first;
+          if (game.progress) game.progress.at = Date.now();
+          now = s.now;
+          const newlyDrawn = first === null && s.first !== null;
+          first ??= s.first;
           if (s.ready && playable === null && first !== null && now - first <= 10_000) playable = s.now;
           readinessError = s.error ?? "";
-          for (const c of s.covers) covered.set(c, null);
-          for (const [c, gone] of covered) if (gone === null && !s.covers.includes(c)) covered.set(c, s.now);
+          const active = new Set(s.covers.map(c => c.key));
+          for (const c of s.covers) covered.set(c.key, { what: c.what, gone: null });
+          for (const [k, v] of covered) if (v.gone === null && !active.has(k)) v.gone = s.now;
+          // First uncovered scene frame: `first` itself when nothing covered frame 0, otherwise the first poll with no covers.
+          if (first !== null && firstVisible === null && !s.covers.length) firstVisible = newlyDrawn ? first : s.now;
         }
         // a frame and nothing over it, or 10 s of an overlay after the frame, or a minute with no frame
-        if (first !== null && (([...covered.values()].every(g => g !== null) && (ready === undefined || playable !== null)) || now - first > 10_000)) break;
+        if (first !== null && (([...covered.values()].every(v => v.gone !== null) && (ready === undefined || playable !== null)) || now - first > 10_000)) break;
         if (Date.now() - start > 60_000) break;
       }
+      // Snapshot still-in-flight throttled requests before `finally` lifts the throttle and reloads the page.
+      stopped = true;
+      inFlight = [...reqs.values()];
     } finally {
+      stopped = true;
+      game.loading = false;
       await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }).catch(() => {});
       await cdp.send("Network.setCacheDisabled", { cacheDisabled: false }).catch(() => {});
       await cdp.detach().catch(() => {});
-      await game.reload({ paused: true });
+      if (signal?.aborted) {
+        await game.configure({ paused: true }).catch(() => {});
+        await game.page.evaluate("window.__clock?.pause?.()").catch(() => {});
+      } else {
+        await game.reload({ paused: true });
+      }
       game.loadMs = loadMs;
     }
-    const s = (ms: number) => `${(ms / 1000).toFixed(1)} s`, mb = (b: number) => `${round(b / 2 ** 20)} MB`;
-    const kinds = Map.groupBy(got.filter(g => g.type !== "Document" && !g.url.startsWith("data:")), g => {
-      const path = g.url.split(/[?#]/)[0]!.toLowerCase();
-      return KINDS.find(([, re]) => re.test(path))?.[0] ?? CDP_KIND[g.type] ?? "other";
-    });
-    const bytes = [...kinds].map(([kind, l]) => ({ kind, l, total: l.reduce((a, g) => a + g.bytes, 0), at: Math.max(...l.map(g => g.at)) }))
-      .sort((a, b) => a.at - b.at).map(({ kind, l, total, at }) =>
-        `${l.length === 1 ? decodeURIComponent(l[0]!.url.split(/[?#]/)[0]!.split("/").pop()!) : `${kind}`} ${mb(total)} by ${s((at - (t0 ?? at)) * 1000)}`);
-    const covers = [...covered].map(([c, gone]) => gone === null ? `${c} still over the canvas at ${s(now)}` : `${c} over the canvas gone at ${s(gone)}`);
-    const head = first === null ? `No scene frame within ${s(Date.now() - start)} after navigation` : `First scene frame: ${s(first)} after navigation`;
-    const readiness = ready === undefined ? "" : playable !== null ? `\nFirst playable frame: ${s(playable)} after navigation (readiness predicate first sampled true).`
-      : `\nFirst playable frame not observed: ${first === null ? "no scene frame" : "readiness predicate did not return true before the cold-visit timeout"}${readinessError ? ` (last error: ${readinessError})` : ""}.`;
-    return {
-      ms: first, scriptMB: round((kinds.get("scripts") ?? []).reduce((a, g) => a + g.bytes, 0) / 2 ** 20),
-      scripts: [...kinds.get("scripts") ?? []].sort((a, b) => b.bytes - a.bytes).slice(0, 3).map(g => ({ name: decodeURIComponent(g.url.split(/[?#]/)[0]!.split("/").pop()!), MB: round(g.bytes / 2 ** 20) })),
-      line: `${head} on ${networkText(network)}, a first visit with no cache ${game.software ? "on a software renderer (no GPU: its shader compiles and first frame take far longer than a GPU's)" : "on a GPU"}${bytes.length ? ` (${bytes.join(", ")})` : ""}${covers.length ? `; ${covers.join("; ")}` : ""}.${readiness}`,
-    };
+    if (signal?.aborted) throw new CooperativeAbort("`perf` first-frame measurement stopped early", String(signal.reason ?? "aborted"));
+    const coveredMap = new Map([...covered.values()].map(v => [v.what, v.gone]));
+    return formatFirstFrame({ network, software: !!game.software, first, firstVisible, elapsedMs: Date.now() - start, now, t0, got, inFlight, covered: coveredMap, ready, playable, readinessError });
   });
 }
 
@@ -639,17 +792,32 @@ export const LIGHTS = `(() => {
 export interface Lights { point: number; spot: number; directional: number; shadows: number; map: number; clustered?: number }
 /** Many lights: over 8 point and spot lights, or over 2 shadow casters (first guesses; AA-3D warehouse had 18 point lights). */
 export const manyLights = (l: Lights | null): l is Lights => !!l && (l.point + l.spot > 8 || l.shadows > 2);
-/** The Lights line for a scene with many, or "": with `cost`, what turning them off saved (`perf`); without, a pointer to it (`open`). */
-export function lightsText(l: Lights | null, cost?: { ms: number; frame: number; noise: number; what: string }): string {
+/** The Lights line for a scene with many, or "": with `cost`, what turning them off saved (`perf`, using `cost.pairs`
+    when paired rounds were run); without, a pointer to it (`open`). Appends a software-renderer caveat when `software`
+    or `cost.software` is true. */
+export function lightsText(
+  l: Lights | null,
+  cost?: { ms: number; frame: number; noise: number; what: string; software?: boolean; pairs?: readonly (readonly [base: number, off: number])[] },
+  software = false,
+): string {
   if (!manyLights(l)) return "";
+  const isSoft = software || !!cost?.software;
+  const softNote = isSoft ? `; measured on a ${SOFTWARE_NOTE}` : "";
   const kinds = [l.point && `${l.point} point`, l.spot && `${l.spot} spot`, l.directional && `${l.directional} directional`].filter(Boolean).join(", ");
   const clustered = l.clustered ? `; ${l.clustered} more point lights are clustered by renderer.lighting (each pixel pays only for those near it), not counted here` : "";
   const head = `Lights: ${kinds} lights${l.shadows ? `, ${l.shadows} casting shadows (${l.map} maps)` : ""}${clustered}`;
-  if (!cost) return `${head}: every lit material pays for each one; \`perf\` measures what they cost.`;
-  if (cost.ms <= cost.noise) return `${head}; turning off the ${cost.what} saved no more than the noise (${cost.noise} ms).`;
+  if (!cost) return `${head}: every lit material pays for each one; \`perf\` measures what they cost.${isSoft ? ` (On a ${SOFTWARE_NOTE}.)` : ""}`;
+  if (cost.pairs && cost.pairs.length >= 2) {
+    const r = pairedRatioInterval(cost.pairs);
+    const saved = round(cost.frame * (1 - r.ratio));
+    if (r.hi >= 1 || saved <= STEP_MS) return `${head}; turning off the ${cost.what} showed no clear saving over ${cost.pairs.length} paired runs${softNote}.`;
+    if (saved < 0.2 * cost.frame) return `${head}; the ${cost.what} cost ${saved} ms of a ${cost.frame} ms frame (${cost.pairs.length} paired runs)${softNote}.`;
+    return `${head}; the ${cost.what} cost ${saved} ms of a ${cost.frame} ms frame (${cost.pairs.length} paired runs)${softNote}. Light with a few real lights and make decorative lamps emissive materials; each shadow-casting point light draws the scene 6 more times.`;
+  }
+  if (cost.ms <= cost.noise) return `${head}; turning off the ${cost.what} saved no more than the noise (${cost.noise} ms)${softNote}.`;
   // advice only when they are a real share of the frame: AA-3D warehouse's 15 point lights cost 0.5 ms of 10.4 on an M3
-  if (cost.ms < 0.2 * cost.frame) return `${head}; the ${cost.what} cost ${cost.ms} ms of a ${cost.frame} ms frame.`;
-  return `${head}; the ${cost.what} cost ${cost.ms} ms of a ${cost.frame} ms frame. Light with a few real lights and make decorative lamps emissive materials; each shadow-casting point light draws the scene 6 more times.`;
+  if (cost.ms < 0.2 * cost.frame) return `${head}; the ${cost.what} cost ${cost.ms} ms of a ${cost.frame} ms frame${softNote}.`;
+  return `${head}; the ${cost.what} cost ${cost.ms} ms of a ${cost.frame} ms frame${softNote}. Light with a few real lights and make decorative lamps emissive materials; each shadow-casting point light draws the scene 6 more times.`;
 }
 
 /** One `perf` variant: objects to hide by name, a pixel ratio, code run in the page (with `renderer` and `scene`), and
@@ -686,7 +854,7 @@ export function variantSetup(v: Variant): string {
     the budget's firstSceneFrameMs is judged only on fast-4g, the network it is set for. After the warm-up, the sample
     waits for an element over the canvas to go (overlayOf()), at most `overlayMs` from the clock's start (0: no wait);
     `costs` reads the scene's content by named group after the sample (COSTS). */
-export function perf(game: Game, budget: Budget, { seconds = 2, warmMs = 1000, state, clock, setup, url, passes = false, work = false, throttle, network, ready, costs = false, overlayMs = OVERLAY_MS }: { seconds?: number; warmMs?: number; state?: object; clock?: string; setup?: string; url?: string; passes?: boolean; work?: boolean; throttle?: number; network?: Network; ready?: string; costs?: boolean; overlayMs?: number } = {}): Promise<PerfResult> {
+export function perf(game: Game, budget: Budget, { seconds = 2, warmMs = 1000, state, clock, setup, url, passes = false, work = false, throttle, network, ready, costs = false, overlayMs = OVERLAY_MS, signal }: { seconds?: number; warmMs?: number; state?: object; clock?: string; setup?: string; url?: string; passes?: boolean; work?: boolean; throttle?: number; network?: Network; ready?: string; costs?: boolean; overlayMs?: number; signal?: AbortSignal } = {}): Promise<PerfResult> {
   return game.queue(async () => {
     if (!throttle || throttle <= 1) return measure();
     const cdp = await game.page.createCDPSession();
@@ -694,60 +862,90 @@ export function perf(game: Game, budget: Budget, { seconds = 2, warmMs = 1000, s
     finally { await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 }).catch(() => {}); await cdp.detach().catch(() => {}); }
   });
   async function measure(): Promise<PerfResult> {
-    const first = network ? await firstFrame(game, network, ready) : undefined;
-    await game.reload(undefined, url);
-    if (state) await game.page.evaluate(s => (window as any).__game.setState(s), state);
-    await game.page.evaluate(START);
-    const ran = Date.now();
-    await sleep(warmMs); // warm-up: shader compiles and first uploads
-    const overlay = overlayMs ? await overlayOf(game.page, ran, overlayMs) : undefined;
-    // a `perf` variant, once the game has built its scene: hide objects, lower the pixel ratio, run the agent's code
-    if (setup) { await game.page.evaluate(setup); await sleep(300); }
-    // a variant samples one baseline half (the span the noise is measured over), not both: on an animated page every
-    // sample runs to its limit, and 4 s a variant made a 5-variant call 40 s (#163; a no-op variant read the same either way)
-    const { a, b, long } = await sample(game.page, (setup ? seconds : seconds * 2) * 1000);
-    const all = sortNum([...a, ...b]);
-    const why = all.length ? "" : await game.page.evaluate(NO_FRAMES) as string; // before STOP pauses the clock
-    const paced = clock ? await pacedCost(game.page, clock, seconds * 2) : null;
-    const info = await game.page.evaluate(STOP) as { calls: number; triangles: number; programs: number; shadows: boolean; post: boolean; pixelRatio: number; textureMB: number; textureDim: number; heapMB: number | null; targetMB: number; msaa: boolean; fillMpx: number; fillPasses: number; shadowPasses: number };
-    const table = costs ? await game.page.evaluate(COSTS) as Cost[] | null : undefined; // the scene as sampled, before PASSES and WORK step it
-    const timed = passes ? medianFrame(await game.page.evaluate(PASSES) as (Pass & { frame: number })[]) : undefined;
-    if (!all.length) throw new Error(`perf: no frames ran; is the page rendering with requestAnimationFrame? (${why})`);
-    const median = pick(all, 0.5);
-    const w = work ? workOf(await game.page.evaluate(WORK) as { all: number[]; cpu: number[]; drew: boolean[] }) : undefined;
-    const workMs = w?.ms;
-    const tick = workMs !== undefined && pacingBound(median, workMs);
-    const assets = await pageAssets(game);
-    const textureMax = Math.max(assets.textureMax, info.textureDim);
-    const measured = { frameMs: tick ? workMs : median, triangles: info.triangles, drawCalls: info.calls, assetMB: assets.assetMB, textureMax, pixelRatioMax: info.pixelRatio,
-      ...first && { scriptMB: first.scriptMB }, ...first && network === "fast-4g" && { firstSceneFrameMs: first.ms ?? Infinity } };
-    return {
-      median: round(median),
-      p95: round(pick(all, 0.95)),
-      fps: Math.round(all.length / (all.reduce((s, x) => s + x, 0) / 1000)), // "1536.78 fps" was false precision
-      calls: info.calls,
-      triangles: info.triangles,
-      textureMB: round(info.textureMB),
-      programs: info.programs,
-      shadows: info.shadows,
-      post: info.post,
-      longTasks: long,
-      gcPauses: all.filter(x => x > Math.max(3 * median, budget.frameMs)).length, // frames over 3× the median that also miss the budget, most often a GC pause
-      heapMB: info.heapMB === null ? null : round(info.heapMB),
-      noiseMs: round(Math.max(0.3, Math.abs(pick(sortNum(a), 0.5) - pick(sortNum(b), 0.5)))),
-      assetMB: round(assets.assetMB),
-      assets: assets.assets,
-      unsized: assets.unsized,
-      textureMax,
-      ...w && { work: { ...w, paced: tick } },
-      pixelRatio: info.pixelRatio,
-      targetMB: round(info.targetMB), msaa: info.msaa, fillMpx: round(info.fillMpx), fillPasses: info.fillPasses, shadowPasses: info.shadowPasses,
-      ...paced,
-      ...timed ? { passes: timed } : {},
-      ...first && { firstFrame: first },
-      ...overlay && { overlay },
-      ...table !== undefined && { costs: table },
-      overBudget: overBudget(measured, budget),
+    let clockRunning = false;
+    const checkAbort = () => {
+      if (game.progress) game.progress.at = Date.now();
+      if (signal?.aborted) throw new CooperativeAbort("`perf` stopped cooperatively (cancelled or call time limit reached); the page is kept.", String(signal.reason ?? "aborted"));
     };
+    const abortableSleep = (ms: number) => !signal ? sleep(ms) : new Promise<void>(r => {
+      if (signal.aborted) { r(); return; }
+      const t = setTimeout(() => { signal.removeEventListener("abort", onAbort); r(); }, ms);
+      const onAbort = () => { clearTimeout(t); r(); };
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+    checkAbort();
+    const first = network ? await firstFrame(game, network, ready, signal) : undefined;
+    checkAbort();
+    await game.reload(undefined, url);
+    checkAbort();
+    if (state) await game.page.evaluate(s => (window as any).__game.setState(s), state);
+    try {
+      await game.page.evaluate(START);
+      clockRunning = true;
+      const ran = Date.now();
+      await abortableSleep(warmMs); // warm-up: shader compiles and first uploads
+      checkAbort();
+      const overlay = overlayMs ? await overlayOf(game.page, ran, overlayMs, signal) : undefined;
+      checkAbort();
+      // a `perf` variant, once the game has built its scene: hide objects, lower the pixel ratio, run the agent's code
+      if (setup) { await game.page.evaluate(setup); await abortableSleep(300); }
+      checkAbort();
+      // a variant samples one baseline half (the span the noise is measured over), not both: on an animated page every
+      // sample runs to its limit, and 4 s a variant made a 5-variant call 40 s (#163; a no-op variant read the same either way)
+      const { a, b, long } = await sample(game.page, (setup ? seconds : seconds * 2) * 1000, game, signal);
+      checkAbort();
+      const all = sortNum([...a, ...b]);
+      const why = all.length ? "" : await game.page.evaluate(NO_FRAMES) as string; // before STOP pauses the clock
+      const paced = clock ? await pacedCost(game.page, clock, seconds * 2) : null;
+      const info = await game.page.evaluate(STOP) as { calls: number; triangles: number; programs: number; shadows: boolean; post: boolean; pixelRatio: number; textureMB: number; textureDim: number; heapMB: number | null; targetMB: number; msaa: boolean; fillMpx: number; fillPasses: number; shadowPasses: number };
+      clockRunning = false;
+      checkAbort();
+      const table = costs ? await game.page.evaluate(COSTS) as Cost[] | null : undefined; // the scene as sampled, before PASSES and WORK step it
+      checkAbort();
+      const timed = passes ? medianFrame(await game.page.evaluate(PASSES) as (Pass & { frame: number })[]) : undefined;
+      checkAbort();
+      if (!all.length) throw new Error(`perf: no frames ran; is the page rendering with requestAnimationFrame? (${why})`);
+      const median = pick(all, 0.5);
+      // On software renderers, bound WORK to at most 2 drawn frames (4 stepped) so perf reports Work per frame without long GPU sync loops.
+      const w = work ? workOf(await game.page.evaluate(game.software ? workProbe(2, 4) : WORK) as { all: number[]; cpu: number[]; drew: boolean[] }) : undefined;
+      checkAbort();
+      const workMs = w?.ms;
+      const tick = workMs !== undefined && pacingBound(median, workMs);
+      const under = workMs !== undefined && underReadBound(median, workMs);
+      const assets = await pageAssets(game);
+      const textureMax = Math.max(assets.textureMax, info.textureDim);
+      const measured = { frameMs: tick ? workMs : median, triangles: info.triangles, drawCalls: info.calls, assetMB: assets.assetMB, textureMax, pixelRatioMax: info.pixelRatio,
+        ...first && { scriptMB: first.scriptMB }, ...first && network === "fast-4g" && { firstSceneFrameMs: (first.firstVisibleFrameMs ?? first.ms) ?? Infinity } };
+      return {
+        median: round(median),
+        p95: round(pick(all, 0.95)),
+        fps: Math.round(all.length / (all.reduce((s, x) => s + x, 0) / 1000)), // "1536.78 fps" was false precision
+        calls: info.calls,
+        triangles: info.triangles,
+        textureMB: round(info.textureMB),
+        programs: info.programs,
+        shadows: info.shadows,
+        post: info.post,
+        longTasks: long,
+        gcPauses: all.filter(x => x > Math.max(3 * median, budget.frameMs)).length, // frames over 3× the median that also miss the budget, most often a GC pause
+        heapMB: info.heapMB === null ? null : round(info.heapMB),
+        noiseMs: round(Math.max(0.3, a.length && b.length ? Math.abs(pick(sortNum(a), 0.5) - pick(sortNum(b), 0.5)) : 0)),
+        assetMB: round(assets.assetMB),
+        assets: assets.assets,
+        unsized: assets.unsized,
+        textureMax,
+        ...w && { work: { ...w, paced: tick, ...under && { underRead: true } } },
+        pixelRatio: info.pixelRatio,
+        targetMB: round(info.targetMB), msaa: info.msaa, fillMpx: round(info.fillMpx), fillPasses: info.fillPasses, shadowPasses: info.shadowPasses,
+        ...paced,
+        ...timed ? { passes: timed } : {},
+        ...first && { firstFrame: first },
+        ...overlay && { overlay },
+        ...table !== undefined && { costs: table },
+        overBudget: overBudget(measured, budget),
+      };
+    } finally {
+      if (clockRunning) await game.page.evaluate("window.__perf && (__perf.on = false); window.__clock?.pause?.()").catch(() => {});
+    }
   }
 }

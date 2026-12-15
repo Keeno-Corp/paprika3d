@@ -25,7 +25,7 @@ In Claude Code, use `/paprika3d:paprika-make <request>` and `/paprika3d:paprika-
 
 Needs Google Chrome and Node 20.11 or later; the Claude Code plugin needs Claude Code 2.1.118 or later.
 
-The public build sends an install or update ping and one ping per active day. To disable both and `send_feedback`, set `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` in the server environment before launch. [See what leaves your machine](#what-leaves-your-machine).
+The public build sends an install or update ping and one ping per active day. An upcoming pilot also includes basic daily usage summaries by default, with separate opt-in diagnostics. Check your build with `paprika3d usage status` before using the pilot controls below. To disable both and `send_feedback`, set `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` in the server environment before launch. [See what leaves your machine](#what-leaves-your-machine).
 
 | Agent | Install |
 |---|---|
@@ -358,6 +358,18 @@ Here the mesh named `badge` must cover at least 1% of the canvas. The exact thre
 `geo.js` and `fx.js` are written on the first open and replaced when the plugin's copy changes, never by an older version; leave them in place.
 
 ## What leaves your machine
+
+### Upcoming public usage pilot
+
+Only builds announcing this pilot have the following controls. The current release sends no daily tool summary. In pilot builds, **basic summaries are on by default**. Before starting the MCP server you can run `paprika3d usage disable` to turn off both new tiers. To also stop the existing pings and voluntary reports, set `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` in the server environment. Either setting overrides the pilot.
+
+- **Basic** counts which tools ran, returned normally, had errors or took at least one or ten seconds including waiting. It records whether three.js, declared React Three Fiber or WebGPU appeared, and whether a picture request returned an image or text alone. A tool counts once in each applicable category per UTC day.
+- **Diagnostics** requires your confirmation in a terminal. It adds fixed flags for tool discovery, selected features, inspecting the page you opened, saved checks and test outcomes, performance warnings, broad errors and subsequent attempts. Comparisons happen on your machine. Neither tier sends a conversation, project name, file, URL, argument value, code, screenshot, raw error or ordered list of calls.
+- The server sends updated daily summaries in the background to the Paprika3D telemetry service, with a random token that changes each UTC day, the date, first measured day flag, Paprika3D release and broad MCP client family. The receiver counts updates against a separate daily network limit. After midnight UTC the next usage request removes the previous day's tokens and network counters and keeps only totals. It removes totals older than 90 days at the next request. Deletion can be delayed while the service is idle.
+
+Run `paprika3d usage preview` to see sample payloads and the flag order, `paprika3d usage enable` to opt into diagnostics or `paprika3d usage basic` to use just the basic tier. The choice applies across projects for this operating system account. Restart MCP clients after changing it. Disabling stops future summaries and cannot recall previously sent data.
+
+### Other requests and pings
 
 - **`look` and `interact`**, when the project has no matching three.js installed, have Chrome fetch that three.js version from `cdn.jsdelivr.net`.
 - **`asset_search`** sends your agent's searches (the words, or the crop of a picture it searches by) and what it picks to the asset library at `assets.keeno.dev`.

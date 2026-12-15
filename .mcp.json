@@ -11,6 +11,7 @@
       "tool_timeout_sec": 180,
       "env_vars": [
         "PAPRIKA3D_CHROME",
+        "PAPRIKA3D_CHROME_ARGS",
         "PAPRIKA3D_FIREFOX",
         "PAPRIKA3D_IMAGE_PROVIDER",
         "PAPRIKA3D_IMAGE_KEY",

@@ -4,7 +4,7 @@
 // transcript's birthtime read 0 on filesystems without one (RunPod's FUSE mount) and every old run counted (#42).
 // Runs are still never dated by time; `sessionBegan` is for dating files only (`sourcesSince`).
 import { appendFileSync, closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join, sep } from "node:path";
 import { tmpdir } from "node:os";
 
 export const mtime = (f: string) => { try { return statSync(f).mtimeMs; } catch { return 0; } };
@@ -94,8 +94,13 @@ export const leadRuns = (transcript: unknown): string[] => typeof transcript ===
 
 function runsIn(files: string[], batch: { tool_name: string; tool_response?: unknown }[] = []): string[] {
   const ids = new Set<string>(), runs = new Set<string>();
-  // the folder by its shape, whatever follows a picture's name; JSON text, so a path holding `"` or `\` comes out cut
-  const named = (json: string) => { for (const m of json.matchAll(/(?:Run folder|Picture): (\/[^"\\]*?\/paprika3d\/runs\/[^"\\/]+)/g)) runs.add(m[1]!); };
+  // the folder by its shape, whatever follows a picture's name; normalize JSON-escaped backslashes (`\\`) so Windows paths match too
+  const named = (json: string) => {
+    const text = json.replace(/\\\\/g, "/");
+    for (const m of text.matchAll(/(?:Run folder|Picture): ((?:\/|[A-Za-z]:\/)(?:[^"\\\r\n]*?\/)?paprika3d\/runs\/[^"\\/\r\n]+)/g)) {
+      runs.add(sep === "\\" ? m[1]!.replace(/\//g, "\\") : m[1]!);
+    }
+  };
   // Claude Code appends results to the transcript on a 100 ms timer and starts PostToolBatch hooks sooner, but passes
   // each call's reply in the hook's input: an `open` in the batch of the page's Write was not in the transcript yet (#194)
   for (const c of batch) if (c.tool_name.startsWith("mcp__plugin_paprika3d_paprika__")) named(JSON.stringify(c.tool_response ?? ""));

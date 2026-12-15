@@ -168,8 +168,12 @@ export class Burst extends Points<BufferGeometry, PointsMaterial> {
     // PointsMaterial scales a point by viewport height / distance, with no field of view in it: a sprite drawn at `size`
     // is narrower by tan(fov / 2) than `size` world units. Undo that for the camera that draws it. `material.size` is
     // the live sprites' mean size, which look's id pass draws them at.
+    const viewport = new THREE.Vector4();
     this.onBeforeRender = (renderer: any, _s, camera) => {
-      this.k.value = 1 / Math.tan(((camera as PerspectiveCamera).fov ?? 90) * Math.PI / 360);
+      // With no perspective divide, the points shader takes drawing-buffer pixels directly.
+      this.k.value = (camera as THREE.OrthographicCamera).isOrthographicCamera && renderer.isWebGLRenderer
+        ? renderer.getCurrentViewport(viewport).w * Math.abs(camera.projectionMatrix.elements[5]) / 2
+        : 1 / Math.tan(((camera as PerspectiveCamera).fov ?? 90) * Math.PI / 360);
       this.material.size = this.mean * this.k.value;
       if (renderer?.isWebGPURenderer && !this.gpu) this.webgpu(renderer);
     };
@@ -205,6 +209,7 @@ void main() {`).replace("#include <map_particle_fragment>", `vec2 fq = vec2( gl_
       the Points stays for the API and the bounds. */
   private webgpu(renderer: any) {
     const build = (T: any, PointsNode: any) => {
+      const viewport = new THREE.Vector4();
       const g = this.geometry.attributes, mk = (a: BufferAttribute) => new InstancedInterleavedBuffer(a.array as Float32Array, a.itemSize);
       const buffers = [g.position!, g.color!, g.fxv!, g.fxd!].map(a => mk(a as BufferAttribute));
       const [P, C, V, D] = buffers.map((b, i) => T.instancedBufferAttribute(b, ["vec3", "vec4", "vec4", "vec3"][i]));
@@ -224,8 +229,11 @@ void main() {`).replace("#include <map_particle_fragment>", `vec2 fq = vec2( gl_
       m.colorNode = vec4(t.rgb.mul(C.rgb), t.a.mul(C.a).mul(inside));
       const sprite = new Sprite(m as any);
       sprite.frustumCulled = false; sprite.count = 0; sprite.visible = false;
-      sprite.onBeforeRender = (_r, _s, camera) => {
-        k.value = 1 / Math.tan(((camera as PerspectiveCamera).fov ?? 90) * Math.PI / 360);
+      sprite.onBeforeRender = (r, _s, camera) => {
+        // PointsNodeMaterial applies screenDPR to the logical pixel size.
+        k.value = (camera as THREE.OrthographicCamera).isOrthographicCamera
+          ? r.getViewport(viewport).w * Math.abs(camera.projectionMatrix.elements[5]) / 2
+          : 1 / Math.tan(((camera as PerspectiveCamera).fov ?? 90) * Math.PI / 360);
         persp.value = (camera as PerspectiveCamera).isPerspectiveCamera ? 1 : 0;
       };
       this.add(sprite);

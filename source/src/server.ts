@@ -20,20 +20,20 @@ import { MODELS } from "./library.ts";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { json } from "node:stream/consumers";
-import { drewOn, gpuLine, gpuSettled, launchChrome, NAV_LOST, openGame, printedLines, reapChromes, uniq, type Game } from "./browser.ts";
+import { CooperativeAbort, drewOn, gpuLine, gpuSettled, launchChrome, NAV_LOST, openGame, printedLines, reapChromes, uniq, type Game } from "./browser.ts";
 import { clipText, REC_NAVIGATED, RECORD_MAX_S, VIDEO_MAX_S, videoText } from "./record.ts";
 import { BROWSERS, EngineUnsupported, engineSaid, inSharedChrome, notes, refuse, visualReplay, type BrowserWord } from "./engines.ts";
 import type { Browser } from "puppeteer-core";
-import { checksIfPresent, contractInstructions, drawnOn, elsewhereLine, expectVisualErrors, loadChecks, onPage, pageOf, predicates, repeatedVisualKey, saveContract, savedCheck, savedPlay, saveTest, validateContract, visualVerdict, VIEWPORT, VIEWPORTS, type Contract, type ExpectVisual } from "./contract.ts";
-import { check, drawsSoftware, pageView, realize, type CheckResult, type Paused } from "./check.ts";
+import { MissingChecks, checksIfPresent, contractInstructions, drawnOn, elsewhereLine, expectVisualErrors, loadChecks, onPage, pageOf, predicates, repeatedVisualKey, saveContract, savedCheck, savedPlay, saveTest, validateContract, visualVerdict, VIEWPORT, VIEWPORTS, type Contract, type ExpectVisual } from "./contract.ts";
+import { check, drawsSoftware, pageView, prepareKeypoint, type CheckResult, type Paused } from "./check.ts";
 import { invariants } from "./invariants.ts";
 import { capAct, observe } from "./scene.ts";
 import { AFTER_STOP, evaluate, sceneEdit } from "./eval.ts";
-import { act, gameUp, hover, type Step } from "./input.ts";
+import { act, hover, type Step } from "./input.ts";
 import { withVisualEvidence, FRAME, look, lookFrom, lookText, faultLines, faultDiff, faultsNow, coversText, views, cameras, namedCam, sheet, viewports, viewportsText, sheetText, shortText, scrollSweep, zoom, zoomOutside, probe, opening, saveBaseline, compareBaseline, colours, type Cover, type Look, type SheetItem } from "./look.ts";
 import { feel } from "./feel.ts";
 import { COLOUR_SPACES } from "./lighting.ts";
-import { pageAssets, pageRan, perf, compare, RUN_S, RUN_WARM_MS, RUNS_FLOOR, RUNS_CAP, CALL_CAP_S, passesText, costsText, fillText, overlayText, variantSetup, variantUrl, firstFrame, NETWORKS, LIGHTS, manyLights, lightsText, type Lights, type Variant, type PerfResult, type Network } from "./perf.ts";
+import { pageAssets, pageRan, perf, compare, comparePaired, underReadNote, RUN_S, RUN_WARM_MS, RUNS_FLOOR, RUNS_CAP, CALL_CAP_S, passesText, costsText, fillText, overlayText, variantSetup, variantUrl, firstFrame, NETWORKS, LIGHTS, manyLights, lightsText, type Lights, type Variant, type PerfResult, type Network } from "./perf.ts";
 import { BUDGETS, SOFTWARE_NOTE, budgetText, type Budget } from "./budgets.ts";
 import { blindChecks, optimize } from "./optimize.ts";
 import { assetsText, CONVERT, shrink, shrinkFix, shrinkText } from "./glb.ts";
@@ -42,7 +42,7 @@ import { pictureFile, reference, viewpoint } from "./reference.ts";
 import { modelLook, modelRun, script } from "./model.ts";
 import { unityExport } from "./unity.ts";
 import { assetsOver } from "./assets.ts";
-import { checksDigest, contentHashes, fingerprint, fingerprints } from "./fingerprint.ts";
+import { checksDigest, contentHashes, fingerprint, fingerprints, sourceFiles } from "./fingerprint.ts";
 import { staleThree, type Fiber } from "./lint.ts";
 import { enterpriseHiddenTools } from "./enterprise.ts";
 import { pacing } from "./pacing.ts";
@@ -50,6 +50,9 @@ import { response } from "./response.ts";
 import { bundleVersion, newerBundle, openText } from "./open.ts";
 import { drainWrites, forgetCheck, harnessDir, issueContract, noteRun, pendingWrite, readState, recordRun, updateState, type Run } from "./state.ts";
 import { ON as TELEMETRY, PUBLISHED, REPORT_TOOL, event, installed, reportTool, shown as noticeShown, told as disclosure } from "./telemetry.ts";
+import { startUsage } from "./usage-consent.ts";
+import { UsageCall } from "./usage-observation.ts";
+import { toolBit } from "./public-usage.ts";
 import type { CheckReply, Edit } from "./control.ts";
 
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
@@ -75,12 +78,15 @@ export function sharedProbeChrome(launch: () => Promise<Browser>): () => Promise
 
 /** `open`'s and `perf`'s warning for a page slow to reach its first frame, or "". The judges' software-WebGL gate
     fails a page with no frame in 60 s and a player sees the first seconds, so 15 s was too late a line (AA-3D). */
-export function slowStart(ms: number, software = false): string {
+export function slowStart(ms: number, software = false, compiles?: Game["compiles"]): string {
   const secs = (ms / 1000).toFixed(1), fix = "Draw a plain first frame and add the effects after it (scan materials, a noise sky, shadows, foliage(), water(), GPU simulation, post()), each in its own small renderer.compileAsync(effect, camera, scene) batch; move heavy geometry and canvas textures off the first frame too (optimize.md, Load time).";
-  if (ms > 10_000) return `Slow start: the page took ${secs} s to load and set up before its first frame; a judge on software WebGL may see nothing for a minute. ${fix}`;
+  const compileNote = compiles && compiles.totalMs >= 500
+    ? ` Shader and pipeline compiles took ${(compiles.totalMs / 1000).toFixed(1)} s${compiles.slowest.length ? ` (slowest: ${compiles.slowest.slice(0, 3).map(c => `${c.label} ${c.ms} ms`).join(", ")})` : ""}.`
+    : "";
+  if (ms > 10_000) return `Slow start: the page took ${secs} s to load and set up before its first frame; a judge on software WebGL may see nothing for a minute.${compileNote} ${fix}`;
   // 3-10 s is what software WebGL costs any page (AA-3D: agents chased it with `perf` for nothing)
-  if (software) return ms > 3_000 ? `The page took ${secs} s to its first frame; expected on this software renderer, nothing to do.` : "";
-  return ms > 3_000 ? `Slow start: the page took ${secs} s to load and set up before its first frame; a viewer sees nothing that long. ${fix}` : "";
+  if (software) return ms > 3_000 ? `The page took ${secs} s to its first frame; expected on this software renderer, nothing to do.${compileNote}` : "";
+  return ms > 3_000 ? `Slow start: the page took ${secs} s to load and set up before its first frame; a viewer sees nothing that long.${compileNote} ${fix}` : "";
 }
 
 export function fit(body: string): string {
@@ -130,7 +136,7 @@ const NETWORK = { type: ["string", "object"], description: "Also time a cold fir
 const TOOLS = [
   { name: "contract", description: "For a game with exact rules (scoring, collisions, matching, turn order, stated numbers) or when the user asks for a locked spec or tests, call it before writing game code: it turns the user's prompt into a game contract (keypoints the game must pass). It writes a brief for a fresh subagent that has seen no game code and tells you how to start it; that subagent drafts and issues the contract and replies with the keypoints. Never edit game-contract.json by hand.",
     inputSchema: { type: "object", properties: { prompt: { type: "string", description: "The user's prompt, verbatim." }, cwd: CWD }, required: ["prompt", "cwd"] } },
-  { name: "open", description: "Opens a three.js, React Three Fiber or WebGL page in headless Chrome (or `browser`) on a paused, seeded clock, closing any prior page under the same `game` name. Lists fetched/failed assets, dev-server errors/warnings, zero-height canvas, and text outside the canvas. Open once: after edits, later tools reload automatically. Give a relative file/folder (`url`), http URL, or dev-server `command` in cwd. Copies geo.js and fx.js into a served folder (never over a newer copy). The default limit is 4–12 open games by system memory (`PAPRIKA3D_MAX_GAMES` overrides it). Subagents pass their own `game` name.",
+  { name: "open", description: "Opens a three.js, React Three Fiber or WebGL page in headless Chrome (or `browser`) on a paused, seeded clock, closing any prior page under the same `game` name. Lists fetched/failed assets, dev-server errors/warnings, zero-height canvas, and text outside the canvas. Open once: after edits, later tools reload automatically. Give a relative file/folder (`url`), http URL, or dev-server `command` in cwd. Copies geo.js, fx.js, fx.d.ts and navmesh.js into a served folder (never over a newer copy). The default limit is 4–12 open games by system memory (`PAPRIKA3D_MAX_GAMES` overrides it). Subagents pass their own `game` name.",
     inputSchema: { type: "object", properties: { url: { type: "string", description: "A file or folder to serve (relative to cwd), an http URL, or, with `command`, the path and query to open on the server it starts (its origin is the one the command prints)." },
       command: { type: "string", description: "A dev-server command run in cwd, as `npx vite --port 0`; the first localhost URL it prints is the page. Closing or reopening this game stops it; an `open` with a url on its origin restarts it on that url." }, cwd: CWD, window: { type: "boolean", description: "Show the browser's window." },
       browser: { type: "string", enum: Object.keys(BROWSERS), description: "Page browser: chrome (default) or firefox. Device emulation, network settings, perf throttle and main-thread time, and interact recording require Chrome." },
@@ -159,7 +165,7 @@ const TOOLS = [
       expectVisual: { type: "object", description: "With `save`, in Chrome: objects that must show on the last frame, { name: { visible: true, minCoverage?: share of the canvas, 0 to 1 } }. Plain opaque meshes drawn straight to the canvas only; anything else is not saved." },
       hover: { type: "array", items: { type: "string" }, description: "After the steps, the mouse moves to each named object's centre; one diff per name after `frames`." },
       frames: { type: "number", description: "Frames to wait at each hovered object (default 1)." } } } },
-  { name: "look", description: "Screenshot of the open page in the reply, an ID image beside it (one colour per object, the path with -ids before .png), and a list of what is on screen and the named objects no look has seen, with size and place. It sends no input; sheet, scroll, viewports and opening reload for their pictures. Compare reloads when replaying saved steps or returning to the saved frame. One mode a call: cameras, viewports, scroll, sheet, opening, zoom, at, target, save or compare. It ends with the lines the threejs-game skill's references/lighting.md (paprika3d://skills/threejs-game/references/lighting.md) explains, the `Lighting:` and `Surfaces:` setup faults among them. A post-processed page is pictured as of its last drawn frame, so state set since shows after a step. Use `observe` for the state as numbers, `reference` to read or match a picture the page should look like, and `interact` with `look: true` for the picture after input. Modes in full: the threejs-game skill's references/tools.md (paprika3d://skills/threejs-game/references/tools.md).",
+  { name: "look", description: "Screenshot of the open page in the reply, an ID image beside it (one colour per object, the path with -ids before .png), and a list of what is on screen and the named objects no look has seen, with size and place. It steps to the first draw if needed. Sheet, scroll, viewports and opening reload for their pictures. Compare reloads when replaying saved steps or returning to the saved frame. One mode a call: cameras, viewports, scroll, sheet, opening, zoom, at, target, save or compare. It ends with the lines the threejs-game skill's references/lighting.md (paprika3d://skills/threejs-game/references/lighting.md) explains, the `Lighting:` and `Surfaces:` setup faults among them. A post-processed page is pictured as of its last drawn frame, so state set since shows after a step. Use `observe` for the state as numbers, `reference` to read or match a picture the page should look like, and `interact` with `look: true` for the picture after input. Modes in full: the threejs-game skill's references/tools.md (paprika3d://skills/threejs-game/references/tools.md).",
     inputSchema: { type: "object", properties: { camera: { anyOf: [{ type: "string" }, { type: "object", properties: { position: { type: "array", items: { type: "number" } }, lookAt: { type: "array", items: { type: "number" } } }, required: ["position"] }], description: "This look's camera, { position, lookAt }, or a name: a refs/cameras.json picture's file name or a `cameras` label; for the plain look, zoom, at, save and compare." },
       cameras: { type: "array", maxItems: 9, description: "Up to 9 cameras ({ position, lookAt, label } or a name) in one grid, no reload; a label is kept as a `camera` name.", items: { anyOf: [{ type: "string" }, { type: "object", properties: { position: { type: "array", items: { type: "number" } }, lookAt: { type: "array", items: { type: "number" } }, label: { type: "string" } }, required: ["position"] }] } },
       target: { type: "string", description: "An object in the main scene, alone from front, right, top and three-quarter views." },
@@ -172,8 +178,8 @@ const TOOLS = [
       compare: { type: "string", description: "A saved baseline's name: the page at its frame (a reload), the share of pixels that differ and a diff picture." },
       sheet: { type: "array", maxItems: 9, description: "Up to 9 moments in one grid, each a fresh reload set with `state`, then `steps` (as `interact`) and `frames`.", items: { type: "object", properties: { label: { type: "string" }, state: { type: "object" }, steps: { type: "array", items: { type: "object" } }, frames: { type: "number" } } } },
       scroll: { type: "array", maxItems: 9, items: { type: "number", minimum: 0, maximum: 1 }, description: "Scroll stops (shares of the page's scroll range) in one grid, each a fresh reload." },
-      viewports: { type: "array", maxItems: 9, items: { anyOf: [{ type: "string", enum: ["phone", "tablet", "laptop", "desktop"] }, { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 }] }, description: "Sizes in one grid, each a fresh reload: phone (390 × 844, DPR 3), tablet (820 × 1180, 2), laptop (1440 × 900, 2), desktop (1920 × 1080, 1), or [width, height, dpr]." } } } },
-  { name: "feel", description: "Measures game feel, how the page reacts to an event: on a fresh reload, sends the steps, then watches the next frames for camera shake or one camera move out and back (a hit's lurch), scale pops, smooth moves versus teleports, colour flashes, particles (a Points pool's or an InstancedMesh's count), spawned objects, HUD text ticks and sounds, each with the watched frame it came on. Leading { state } steps set the scene up (the player next to the coin), and nothing is measured until they and one frame have run; what moved during the other steps is listed as a fact on its own line, and teleports are jumps between two watched frames, so a setup or a walk in the steps is never one. It shows whether each event a feel brief names (hits, clears, explosions, pickups, deaths, wins) reacts on screen, and whether anything teleports. It measures and saves nothing: to keep the play as a check, send the same steps to `interact` with `expect` and `save`.",
+      viewports: { type: "array", maxItems: 9, items: { anyOf: [{ type: "string", enum: ["phone", "tablet", "laptop", "desktop"] }, { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 }] }, description: "Sizes only, each a fresh reload. For touch and the mobile user agent use open with device phone. Sizes: phone (390 × 844, DPR 3), tablet (820 × 1180, 2), laptop (1440 × 900, 2), desktop (1920 × 1080, 1), or [width, height, dpr]." } } } },
+  { name: "feel", description: "Measures game feel, how the page reacts to an event: on a fresh reload, sends the steps, then watches the next frames for camera shake or one camera move out and back (a hit's lurch), scale pops, smooth moves versus teleports, colour flashes, particles (a Points pool's or an InstancedMesh's count), spawned objects, HUD text ticks and sounds, each with the watched frame it came on. Leading { state } steps set the scene up (the player next to the coin), and nothing is measured until they and one frame have run; what moved during the other steps is listed as a fact on its own line, and teleports are jumps between two watched frames, so a setup or a walk in the steps is never one. It shows whether each event a feel brief names (hits, clears, explosions, pickups, deaths, wins) reacts on screen, and whether anything teleports. To keep the play as a check, send the same steps to `interact` with `expect` and `save`.",
     inputSchema: { type: "object", properties: { steps: { type: "array", items: { type: "object" }, description: "Steps as for `interact`: a { state } setup, then the inputs that cause the event." }, frames: { type: "number", description: "Frames to watch after the steps (default 45)." } }, required: ["steps"] } },
   { name: "check", description: "Runs the game contract against the open game, each keypoint on a fresh page. When the project has a game contract, it shows which keypoints a change broke or fixed.",
     inputSchema: { type: "object", properties: {} } },
@@ -307,6 +313,13 @@ let stopped = false;
     one cell). Each name has a slot with its own queue of calls: calls for one game run one at a time, and calls for
     different games run at once, since their Chrome pages are independent (#206: 70 of 185 minutes in the longest calls
     was waiting behind other agents' calls). S() is the slot of the call that is running. */
+/** A socket /check request (waiting or running) on a slot. Background checks (`edit` or `hook: true`) are cancellable
+    when `open` arrives or when all waiting HTTP clients disconnect. */
+type HookCheck = {
+  game: Game; ci?: boolean; tests?: boolean; faults?: boolean; edit?: Edit;
+  background: boolean; latest: number; waiters: number; controller: AbortController;
+  result: ReturnType<typeof runCheck>;
+};
 type Slot = {
   name: string; game: Game | null; cwd: string;
   /** `open`'s arguments for the open game, to open it again when its Chrome is gone. */
@@ -318,6 +331,10 @@ type Slot = {
   calls: Promise<unknown>; queued: { name: string }[];
   /** the running call's playing.json, removed when it answers (also when it is given up as hung) */
   playing: string | null;
+  /** a socket /check queued behind other work and not started yet, for per-game coalescing */
+  waiting: HookCheck | null;
+  /** active or waiting background hook checks on this slot, aborted when `open` arrives */
+  activeBg: Set<HookCheck>;
   /** an `open` is running for it */
   opening?: boolean;
   /** another game's `open` is closing it to make room */
@@ -334,8 +351,13 @@ const KEEP_RECENT_MS = process.env.PAPRIKA3D_KEEP_RECENT_MS !== undefined ? Numb
 /** The slot named `name`, made empty when there is none yet. */
 function slotOf(name: string): Slot {
   let s = slots.get(name);
-  if (!s) slots.set(name, s = { name, game: null, cwd: "", opened: {}, loadedPrint: "", used: 0, calls: Promise.resolve(), queued: [], playing: null });
+  if (!s) slots.set(name, s = { name, game: null, cwd: "", opened: {}, loadedPrint: "", used: 0, calls: Promise.resolve(), queued: [], playing: null, waiting: null, activeBg: new Set() });
   return s;
+}
+/** Cancels any active or queued background hook checks on `s` so an arriving `open` or close proceeds cleanly. */
+function abortBg(s: Slot) {
+  for (const bg of s.activeBg) bg.controller.abort();
+  if (s.waiting?.background) s.waiting = null;
 }
 /** Launches the shared Chrome when it is not running. One check at a time: two games' calls that both found none each
     launched one, and the first was never closed. */
@@ -465,9 +487,14 @@ type Resume = Paused & { key?: string };
 /** With `yieldTo` (the hook's check), it pauses before a keypoint or the fault recheck when an agent's call waits, and
     returns `paused`, which `resume` goes on from. `result` is a check already run on the check file whose digest is
     `ran`; it is run again when that file has changed since. */
-export function runCheck(g: Game, dir: string, opts: { edit?: Edit; ci?: boolean; result?: CheckResult | null; ran?: string; reload?: boolean; tests?: boolean; hook?: boolean; faults?: boolean; yieldTo?: () => boolean; resume?: Resume; restart?: boolean;
-  progress?: (done: number, total: number, line: string) => void; stop?: (meanMs: number) => string; /** saved checks to run alone */ only?: string[] } = {}): Promise<CheckResult & { changed: boolean; drew?: string; faults?: Faults; paused?: Resume }> {
+export function runCheck(g: Game, dir: string, opts: { edit?: Edit; ci?: boolean; result?: CheckResult | null; ran?: string; reload?: boolean; tests?: boolean; hook?: boolean; faults?: boolean; yieldTo?: () => boolean; signal?: AbortSignal; resume?: Resume; restart?: boolean;
+  progress?: (done: number, total: number, line: string) => void; stop?: (meanMs: number) => string; /** saved checks to run alone */ only?: string[] } = {}): Promise<CheckResult & { changed: boolean; drew?: string; faults?: Faults; paused?: Resume; cancelled?: boolean; aborted?: boolean; abortedReason?: string }> {
   return g.queue(async () => {
+    const cancelled = (print = "", outcomes: CheckResult["outcomes"] = [], durationMs = 0) =>
+      opts.hook
+        ? ({ passed: 0, failed: 0, outcomes, durationMs, fingerprint: print, text: "", changed: false, cancelled: true as const })
+        : ({ passed: 0, failed: 0, outcomes, durationMs, fingerprint: print, text: `Stopped: ${opts.signal?.reason === "cancelled" ? "the call was cancelled" : "the call reached its time limit"}.`, changed: false, aborted: true as const, abortedReason: String(opts.signal?.reason ?? "aborted") });
+    if (opts.signal?.aborted) return cancelled();
     // the saved checks (game-tests.json) when asked for, or when the project has them and no contract (the CLI's check after an edit)
     const tests = opts.tests ?? (!existsSync(join(dir, "game-contract.json")) && existsSync(join(dir, TESTS.file)));
     // no saved checks to rerun (a fresh install's project; a contract, which the plugin never runs, is skipped too): the
@@ -475,11 +502,13 @@ export function runCheck(g: Game, dir: string, opts: { edit?: Edit; ci?: boolean
     // hook skips the sources it saw
     if (opts.faults && !tests) {
       const start = Date.now(), print = fingerprint(dir);
+      if (opts.signal?.aborted) return cancelled(print);
       // a page that already runs these sources (the agent's own call reached the server first and reloaded) is not
       // reloaded: that would reset what the agent did since (it may have played to frame 300), and its own look compares
       const ran = slotFor(g)?.loadedPrint === print;
       if (!ran && opts.yieldTo?.()) return { passed: 0, failed: 0, outcomes: [], durationMs: 0, fingerprint: print, text: "", changed: false, paused: { print, outcomes: [], stepped: { ms: 0, frames: 0 }, wait: { on: true }, ms: 0 } };
       const after = ran ? null : await reloadAfter(g, dir, print, opts);
+      if (opts.signal?.aborted) return cancelled(print, [], Date.now() - start);
       lastFull.delete(g); // no saved checks now: a result kept from when there were is none for the same bytes put back
       // asked under the state lock: this look at no checks never replaces a check of saved checks put back meanwhile
       // (another server's, recorded first), nor stands for sources edited since (walked again only after a wait for the lock)
@@ -493,6 +522,7 @@ export function runCheck(g: Game, dir: string, opts: { edit?: Edit; ci?: boolean
     let read: ReturnType<typeof loadChecks>;
     try { read = loadChecks(dir, tests ? TESTS : { ci: opts.ci }); }
     catch (e) {
+      if (e instanceof MissingChecks && tests && !opts.hook) request.getStore()?.usage?.note("testEmpty");
       // removed or no longer loadable: no result is this file's any more, so the same bytes put back are checked again
       // asked again under the lock: a check recorded meanwhile for the file as it is now (put back) is kept, and the one
       // seen here is forgotten even with its bytes back by then, since no check has run after this error (forgetCheck)
@@ -503,13 +533,14 @@ export function runCheck(g: Game, dir: string, opts: { edit?: Edit; ci?: boolean
     }
     const { contract: loaded } = read;
     // a check saved on another page of the project is not run here, where it could only fail
-    const page = pageOf(g.url), { contract: all, elsewhere } = tests ? onPage(loaded, page) : { contract: loaded, elsewhere: {} };
+    const page = pageOf(g.homeUrl ?? g.url), { contract: all, elsewhere } = tests ? onPage(loaded, page) : { contract: loaded, elsewhere: {} };
     // so the saved checks' result is this page's: the hook checks another page of the same file again
     const checks = tests ? { ...read.checks, page } : read.checks;
     const unknown = (opts.only ?? []).filter(id => !all.keypoints.some(k => k.id === id));
     if (unknown.length) throw new Error(`test: no saved check ${unknown.join(", ")}; the saved checks are ${all.keypoints.map(k => k.id).join(", ")}`);
     const contract = opts.only ? { ...all, keypoints: all.keypoints.filter(k => opts.only!.includes(k.id)) } : all;
     const print = fingerprints(dir, { assets: true });
+    if (opts.signal?.aborted) return cancelled(print.sources);
     // the check file's digest too: other bytes that give the same keypoints here (a check saved on another page) run
     // again, so the last check is recorded for the bytes the hook compares with
     const key = [print.sources, print.assets, checks.digest, JSON.stringify(contract), JSON.stringify(g.config), !!opts.ci, tests].join("|");
@@ -522,7 +553,13 @@ export function runCheck(g: Game, dir: string, opts: { edit?: Edit; ci?: boolean
     // run again; one run on a contract issued again since (`ran` is not this file's digest) is no result for this one
     const given = opts.result && opts.ran === checks.digest ? opts.result : null;
     const runsDir = process.env.PAPRIKA3D_RUNS_DIR?.trim() ? resolve(process.env.PAPRIKA3D_RUNS_DIR.trim()) : undefined;
-    const r: CheckResult & { paused?: Paused; stopped?: string } = given ?? await check(g, contract, { cwd: dir, print: print.sources, tests, yieldTo: opts.yieldTo, resume: opts.resume?.key === key ? opts.resume : undefined, restart: opts.restart, progress: opts.progress, stop: opts.stop, runsDir });
+    const r: CheckResult & { paused?: Paused; stopped?: string; cancelled?: boolean } = given ?? await check(g, contract, { cwd: dir, print: print.sources, tests, yieldTo: opts.yieldTo, signal: opts.signal, cancelSilent: !!opts.hook, resume: opts.resume?.key === key ? opts.resume : undefined, restart: opts.restart, progress: opts.progress, stop: opts.stop, runsDir });
+    if (r.cancelled) {
+      if (r.outcomes.length) owed.add(g);
+      return cancelled(r.fingerprint || print.sources, r.outcomes, r.durationMs);
+    }
+    const aborted = Boolean(opts.signal?.aborted);
+    const abortedReason = aborted ? String(opts.signal?.reason ?? "aborted") : undefined;
     // paused for an agent's call: the page is left where a keypoint left it, so that call reloads first and says why
     if (r.paused) { if (r.outcomes.length) { owed.add(g); if (!r.paused.edited) hookPaused.add(g); } return { ...r, paused: { ...r.paused, key }, changed: false }; }
     // saved checks that ran their keypoints played the game: the Stop hook said the final version was never
@@ -531,12 +568,12 @@ export function runCheck(g: Game, dir: string, opts: { edit?: Edit; ci?: boolean
     // a passing check has no picture of its own: its run.json goes in the run folder, and no check-N.png piles up after every edit
     const picture = r.outcomes.find(o => o.picture)?.picture ?? g.runDir;
     // the last keypoint left the page in its arranged state (a dead snake); the agent's next observe, act or look starts
-    // from frame 0, as `open` says (`reload: false`: the CLI check, whose process exits next)
-    const after = !given && opts.reload !== false ? await reloadAfter(g, dir, r.fingerprint, opts) : null;
+    // from frame 0, as `open` says (`reload: false`: the CLI check, whose process exits next; skip reload on cooperative abort)
+    const after = !given && opts.reload !== false && !aborted ? await reloadAfter(g, dir, r.fingerprint, opts) : null;
     // a result for sources that changed while it ran is not the last check: the edit that changed them gets its own
     // a run stopped partway (cancelled, its limit near) is no result for these sources: the hook and the next `test` run them all
-    const stale = after?.stale ?? fingerprint(dir) !== r.fingerprint, part = !!r.stopped || !!opts.only;
-    if (opts.reload === false && !given) { owed.add(g); if (!stale) loadedFrom(g, r.fingerprint); } // its keypoints' reloads ran these sources
+    const stale = after?.stale ?? fingerprint(dir) !== r.fingerprint, part = !!r.stopped || !!opts.only || aborted;
+    if ((opts.reload === false || aborted) && !given) { owed.add(g); if (!stale && !aborted) loadedFrom(g, r.fingerprint); } // its keypoints' reloads ran these sources
     // nor is one whose check file changed while it ran (a check saved or a threshold edited meanwhile): asked under the
     // state lock, so the result is recorded as the last check only for the bytes it ran. A lock that was waited for
     // (`waited`) leaves time for an edit after the comparison above, so only then are the sources walked again (`late`).
@@ -546,11 +583,17 @@ export function runCheck(g: Game, dir: string, opts: { edit?: Edit; ci?: boolean
       failing: part ? undefined : r.outcomes.filter(o => o.outcome !== "passed").map(o => o.id) },
       { ...checks, current: waited => !stale && (same = checksDigest(dir, checks.file) === checks.digest) && !(late = waited && fingerprint(dir) !== r.fingerprint) });
     const full = !stale && !part && same && !late;
+    const rpc = request.getStore();
+    if (rpc?.tool === "test" && !opts.hook && rpc.usage) {
+      rpc.testOutcome = !full || r.outcomes.length !== contract.keypoints.length ? "testIncomplete"
+        : !r.outcomes.length ? "testEmpty" : r.failed ? "testFailed"
+        : r.passed === r.outcomes.length && r.outcomes.every(o => o.outcome === "passed") ? "testPassed" : "testIncomplete";
+    }
     const { line: drew, ...on } = drewOn(g);
     recordRun({ cwd: dir, kind: "check", picture, contractHash: state.contractHash, passed: r.passed, failed: r.failed, outcomes: r.outcomes, drew: on,
       durationMs: r.durationMs, iteration: state.iterations, elapsedMs: state.issued ? Date.now() - Date.parse(state.issued) : 0, fingerprint: r.fingerprint, edit: opts.edit });
     const away = elsewhereLine(elsewhere, page);
-    const out = { ...r, drew, text: `${r.text}${away && `\n${away}`}${stale || late ? "\nstale: the sources changed while this check ran; run it again" : same ? "" : `\nstale: ${checks.file} changed while this check ran; run it again`}`, changed: full && !!state.lastCheck?.changed };
+    const out = { ...r, drew, text: `${r.text}${away && `\n${away}`}${stale || late ? "\nstale: the sources changed while this check ran; run it again" : same ? "" : `\nstale: ${checks.file} changed while this check ran; run it again`}`, changed: full && !!state.lastCheck?.changed, ...(aborted ? { aborted: true as const, abortedReason } : {}) };
     if (full) lastFull.set(g, { key, at: `${new Date().toTimeString().slice(0, 8)} local time`, r: out });
     return after?.faults ? { ...out, faults: after.faults } : out; // kept out of lastFull: a repeat of these sources closes nothing
   });
@@ -564,32 +607,47 @@ async function recordPlain(kind: string, picture: string, durationMs: number, ex
     elapsedMs: state.issued ? Date.now() - Date.parse(state.issued) : 0, fingerprint: print, ...extra });
 }
 
-/** A hook check queued behind other work and not started yet. */
-let waiting: { game: Game; ci?: boolean; tests?: boolean; faults?: boolean; edit?: Edit; latest: number; result: ReturnType<typeof runCheck> } | null = null;
-
-/** Answers the hook's CLI: `POST /check` with `{ token, game?, edit?, ci?, tests?, faults? }` runs a check (of the saved checks
+/** Answers the hook's CLI: `POST /check` with `{ token, game?, edit?, hook?, ci?, tests?, faults? }` runs a check (of the saved checks
     with `tests`, then a recheck of the fault lines with `faults`) on the queue of the game named `game` ("main" when left
-    out). Resolves once listening. */
+    out). Background hook checks (`edit` or `hook: true`) are cancellable when `open` arrives or all waiters disconnect.
+    Resolves once listening. */
 async function startControl(): Promise<Server> {
   const server = createServer(async (req, res) => {
     const reply = (status: number, body: string | object) =>
       typeof body === "string" ? res.writeHead(status).end(body) : res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
     if (req.headers.origin) return reply(403, "forbidden"); // a browser page, never the CLI
     if (req.method !== "POST" || new URL(req.url ?? "/", "http://127.0.0.1").pathname !== "/check") return reply(404, "not found");
-    const body = await json(req).catch(() => null) as { token?: string; game?: string; edit?: Edit; ci?: boolean; tests?: boolean; faults?: boolean } | null;
+    const body = await json(req).catch(() => null) as { token?: string; game?: string; edit?: Edit; hook?: boolean; ci?: boolean; tests?: boolean; faults?: boolean } | null;
     if (body?.token !== token) return reply(403, "forbidden");
     // a named game's too: the hook checked only "main", and 2,332 of 2,337 opens on the Studio were named
     const main = typeof body.game === "string" ? slots.get(body.game) : mainGame();
     if (!main?.game) return reply(409, "no game open");
     const { game, cwd } = main;
+    const background = Boolean(body.edit) || body.hook === true;
     log(`check from the control socket${body.edit ? ` after ${body.edit.file || "a shell command"}` : ""}`);
     // A check still waiting in the queue runs on the sources as they are when it starts, so a later request joins it
     // instead of queueing another; only the latest request reports a change, so one change wakes the agent once.
-    const p = waiting && waiting.game === game && !!waiting.ci === !!body.ci && waiting.tests === body.tests && !!waiting.faults === !!body.faults ? waiting : null;
-    const mine = p ?? (waiting = { game, ci: body.ci, tests: body.tests, faults: body.faults, edit: body.edit, latest: 0, result: null! });
+    const p = main.waiting && !main.waiting.controller.signal.aborted && main.waiting.game === game
+      && !!main.waiting.ci === !!body.ci && main.waiting.tests === body.tests
+      && !!main.waiting.faults === !!body.faults && main.waiting.background === background
+      ? main.waiting : null;
+    const mine = p ?? (main.waiting = { game, ci: body.ci, tests: body.tests, faults: body.faults, edit: body.edit, background, latest: 0, waiters: 0, controller: new AbortController(), result: null! });
     const me = ++mine.latest;
     if (body.edit) mine.edit = body.edit;
+    mine.waiters++;
+    let detached = false;
+    const onClose = () => {
+      if (detached) return;
+      detached = true;
+      mine.waiters = Math.max(0, mine.waiters - 1);
+      if (background && !res.writableEnded && mine.waiters === 0 && !mine.controller.signal.aborted) {
+        mine.controller.abort();
+      }
+    };
+    res.on("close", onClose);
+    if (res.destroyed) onClose();
     if (!p) {
+      if (background) main.activeBg.add(mine);
       const g = game;
       // in the call queue, as an agent's call is (#205): on the game's queue alone, a call behind a 7.8 min check spent
       // its own 10 min limit waiting and its reply never said so; here the call says it waited and its limit starts after.
@@ -597,30 +655,58 @@ async function startControl(): Promise<Server> {
       // checks held every call after an edit for 155-385 s on SwiftShader, and 18 min in one game
       // It also starts over when an edit lands while it runs, as the next file of a multi-file change does
       const q = { name: savedChecks(main.cwd) ? HOOK : HOOK_BARE };
-      // never for an `open`, which closes the page the check runs on
+      // never for an `open`, which closes the page the check runs on (background checks are cancelled instead)
       const agent = () => main.queued.some(x => x !== q && x.name !== HOOK && x.name !== HOOK_BARE && x.name !== "open");
       // sources that change under every run (a file the game's own server keeps writing) would start it over for ever
       let restarts = 0;
+      const cancelledReply = (): Awaited<ReturnType<typeof runCheck>> => ({ passed: 0, failed: 0, outcomes: [], durationMs: 0, fingerprint: "", text: "", changed: false, cancelled: true });
       const turn = (resume?: Paused): ReturnType<typeof runCheck> => {
+        if (mine.controller.signal.aborted) return Promise.resolve(cancelledReply());
         main.queued.push(q);
         const run = main.calls.then(() => {
-          if (waiting === mine) waiting = null;
-          return guarded(g.queue(() => {
+          if (main.waiting === mine) main.waiting = null;
+          if (mine.controller.signal.aborted) { unqueue(main, q); return cancelledReply(); }
+          return guarded(signal => g.queue(() => {
+            if (mine.controller.signal.aborted || signal.aborted) return cancelledReply();
             // queued behind a call whose page hung: every keypoint would fail on the closed page and read as a change
-            if (g.page.isClosed() || !g.page.browser().connected) throw new Error("the game's page was closed after a call hung; the agent's next call opens it again");
-            return runCheck(g, cwd, { edit: mine.edit, ci: mine.ci, tests: mine.tests, faults: mine.faults, hook: true, yieldTo: agent, resume, restart: restarts < 3 });
-          }), "check", () => g).finally(() => unqueue(main, q));
+            if (g.abandoned || g.page.isClosed() || !g.page.browser().connected) throw new Error("the game's page was closed after a call hung; the agent's next call opens it again");
+            return runCheck(g, cwd, { edit: mine.edit, ci: mine.ci, tests: mine.tests, faults: mine.faults, hook: true, yieldTo: agent, signal, resume, restart: restarts < 3 });
+          }), "check", () => g, true, Date.now(), background ? mine.controller : undefined).catch(e => e instanceof CooperativeAbort ? cancelledReply() : Promise.reject(e)).finally(() => unqueue(main, q));
         });
         main.calls = run.catch(() => {});
         // the rest runs behind the calls that were waiting, on the sources as they are then; a request meanwhile joins it
-        return run.then(r => { if (!r.paused) return r; if (r.paused.edited) restarts++; waiting ??= mine; return turn(r.paused); });
+        return run.then(r => {
+          if (r.cancelled || mine.controller.signal.aborted) return cancelledReply();
+          if (!r.paused) return r;
+          if (r.paused.edited) restarts++;
+          main.waiting ??= mine;
+          return turn(r.paused);
+        });
       };
-      mine.result = turn();
+      mine.result = turn().finally(() => {
+        main.activeBg.delete(mine);
+        if (main.waiting === mine) main.waiting = null;
+      });
     }
     try {
       const r = await mine.result;
-      reply(200, { passed: r.passed, failed: r.failed, changed: r.changed && me === mine.latest, text: r.text, drew: r.drew, faults: me === mine.latest ? r.faults : undefined });
-    } catch (e) { reply(500, { error: (e as Error).message }); }
+      if (res.writableEnded || res.destroyed) return;
+      if (r.cancelled || mine.controller.signal.aborted) {
+        reply(200, { cancelled: true, passed: 0, failed: 0, changed: false, text: "", drew: false });
+      } else {
+        reply(200, { passed: r.passed, failed: r.failed, changed: r.changed && me === mine.latest, text: r.text, drew: r.drew, faults: me === mine.latest ? r.faults : undefined });
+      }
+    } catch (e) {
+      if (res.writableEnded || res.destroyed) return;
+      if (mine.controller.signal.aborted) {
+        reply(200, { cancelled: true, passed: 0, failed: 0, changed: false, text: "", drew: false });
+      } else {
+        reply(500, { error: (e as Error).message });
+      }
+    } finally {
+      res.off("close", onClose);
+      if (!detached) { detached = true; mine.waiters = Math.max(0, mine.waiters - 1); }
+    }
   });
   await new Promise<void>(ok => server.listen(0, "127.0.0.1", ok));
   return server;
@@ -661,6 +747,7 @@ const hostLoad = () => { const l = loadavg()[0]!, n = cpus().length; return `Hos
 const need = () => {
   const g = S().game;
   if (g) return g;
+  request.getStore()?.usage?.fail("noPage");
   const open = [...slots].filter(([, v]) => v.game).map(([k]) => k);
   const by = closedFor.get(S().name);
   if (by) throw new Error(`game "${S().name}" was closed when game "${by}" opened: this server holds at most ${MAX_GAMES} open games, shared by every agent of this session, and the one used longest ago closes. Call \`open\` with game "${S().name}" to open it again (that closes another game when all ${MAX_GAMES} are open); PAPRIKA3D_MAX_GAMES sets the limit.`);
@@ -768,6 +855,7 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
       // after the calls it has running or queued, as one of its own
       // a second `open` running beside this one takes another game, not this one again
       v.closing = true;
+      abortBg(v);
       // out of its project's state.json too, as closeGame does: its entry kept this server's port and token
       await (v.calls = v.calls.then(async () => { const g = v.game; if (!g) return; v.game = null; await forget(v, g, v.cwd); await g.queue(() => g.close()).catch(() => {}); }).finally(() => { v.closing = false; }));
     }
@@ -775,16 +863,16 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     s.cwd = resolve(a.cwd);
     // a page served from elsewhere never imports from cwd, so bundles written there were two stray files (#247)
     const served = !!a.command || typeof a.url !== "string" || !/^https?:\/\//.test(a.url);
-    const { wrote, kept } = served ? ensureBundles(s.cwd) : { wrote: [], kept: [] };
     // one headless Chrome for the server's life (launched as the first game's dev server starts); each game gets a
     // context of its own in it, so a reopen skips Chrome's ~0.3 s launch and ~0.1 s close
     const inChrome = inSharedChrome(a.browser);
     if (inChrome && !a.window) await sharedChrome();
+    const { wrote, kept } = served ? ensureBundles(s.cwd) : { wrote: [], kept: [] };
     const [pw, ph, pd] = VIEWPORTS.phone, base = phone ? { width: pw, height: ph, deviceScaleFactor: pd } : { ...VIEWPORT, deviceScaleFactor: 1 };
     const viewport = size || dpr || phone ? { width: size?.[0] ?? base.width, height: size?.[1] ?? base.height, deviceScaleFactor: dpr ?? base.deviceScaleFactor } : undefined;
     try { s.game = await openGame({ url: a.url, command: a.command, cwd: s.cwd, window: a.window, browser: a.window || !inChrome ? undefined : chrome, engine, viewport, reducedMotion: !!a.reducedMotion, device: phone ? "phone" : undefined }); s.loadedPrint = fingerprint(s.cwd); }
     catch (e) { // the game that was open is closed by now: say so, or the next tool call's "no game is open" is a surprise
-      throw new Error(`${(e as Error).message}${again ? "\nThe game that was open is closed, so no game is open now: call `open` again." : ""}`);
+      throw new Error(`${(e as Error).message}${wrote.length ? `\nWrote ${wrote.join(", ")} in ${s.cwd} before open failed.` : ""}${again ? "\nThe game that was open is closed, so no game is open now: call `open` again." : ""}`);
     }
     s.opened = { ...a };
     // a visitor's first load on a slow network, timed on a reload of its own: the open itself stays paused and fast
@@ -838,13 +926,13 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     // scene showed it (AA-3D: such a first frame lost 4 of the 5 votes where only one side had one)
     const over = (await s.game.page.evaluate("__harness.covers()").catch(() => []) as Cover[]);
     const cover = over.length ? `\n${coversText(over).join("\n")}${over.some(c => c.over) ? " A visitor sees it first; `look` opening: true shows how long it stays." : ""}` : "";
-    const slow = visit ? `${visit.line} ${hostLoad()}` : slowStart(s.game.loadMs, s.game.software);
+    const slow = visit ? `${visit.line} ${hostLoad()}` : slowStart(s.game.loadMs, s.game.software, s.game.compiles);
     // agents write three.js from an older release than the page loads: the removed API they used, before they debug it
     const fiber: { r3f?: Fiber } = {};
     const stale = [...staleThree(s.cwd, s.game.threeRevision, fiber), ...uniq(s.game.warned, 5).map(w => `three.js warned: ${w}`)].map(l => `\n${l}`).join("");
     // a black page's server-side error, a canvas with no height, and what a crawler reads
     const around = (await openText(s.game, s.cwd)).map(l => `\n${l}`).join("");
-    const lights = lightsText(await s.game.page.evaluate(LIGHTS).catch(() => null) as Lights | null), lit = lights && `\n${lights}`;
+    const lights = lightsText(await s.game.page.evaluate(LIGHTS).catch(() => null) as Lights | null, undefined, s.game.software), lit = lights && `\n${lights}`;
     // a mistagged texture draws washed out or wrong in every look after; say it before the first one (web3d layer 1, #30)
     const spaces = (await s.game.page.evaluate(COLOUR_SPACES).catch(() => []) as string[]).map(l => `\n${l}`).join("");
     const named = s.name === "main" ? "" : ` as game "${s.name}"${evicted ? ` (game "${evicted}" was closed: at most ${MAX_GAMES} games are open at once)` : ""}`;
@@ -852,6 +940,8 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     // the dev build's page facts, from what the open already read (no page query or file read of their own), and only
     // for an `open` the agent called: a reopen under another call keeps its facts out of that call's event
     const req = request.getStore(), asked = req?.tool === "open";
+    if (asked && req.usage) req.usage.page(s.game, s.game.threeRevision != null, fiber.r3f === "declared",
+      (s.game.info as Record<string, unknown> | undefined)?.renderer === "WebGPURenderer on WebGPU");
     if (TELEMETRY && req && asked) {
       const facts = s.game.info as Record<string, unknown> | undefined, loads = s.game.loads.slice(0, 2_000);
       req.open = { via: a.command ? "command" : "url", three: s.game.threeRevision ?? null,
@@ -883,7 +973,24 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
   async eval(a) {
     const g = need();
     if (a.edit != null) return text(await sceneEdit(g, a.edit));
-    const r = await evaluate(g, a.code, a.save, S().cwd);
+    const slot = S();
+    // Only suppress the next call's source-change reload when the sole fingerprint delta is the file written by eval { save }.
+    const saveRel = a.save ? relative(slot.cwd, resolve(slot.cwd, a.save)).replaceAll("\\", "/") : "";
+    const otherPrint = (skip: string) => {
+      const h = createHash("sha256");
+      sourceFiles(slot.cwd, (path, binary) => {
+        if (path === skip) return;
+        try {
+          if (!binary) { h.update(`${path}\0`); h.update(readFileSync(join(slot.cwd, path))); h.update("\0"); return; }
+          const st = statSync(join(slot.cwd, path));
+          h.update(`${path}\0${st.size}\0${st.mtimeMs}\0`);
+        } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
+      });
+      return h.digest("hex");
+    };
+    const beforeOthers = saveRel && fingerprint(slot.cwd) === slot.loadedPrint ? otherPrint(saveRel) : "";
+    const r = await evaluate(g, a.code, a.save, slot.cwd);
+    if (r.saved && beforeOthers && otherPrint(saveRel) === beforeOthers) slot.loadedPrint = fingerprint(slot.cwd);
     if (r.stepped) noteTest(g, undefined, r.stepped); // a bot that stepped frames played the game (#90)
     return r.failed ? fail(r.text) : text(r.text);
   },
@@ -914,30 +1021,44 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     const lead = a.save !== undefined && Array.isArray(a.steps) ? savedPlay(a.steps).state : {};
     // errors the steps raised come back with the state, as observe and eval give theirs, without another observe
     // and so do the log lines they printed, the newest 5 distinct when every frame prints a different one
+    const signal = callSignal.getStore(), req = request.getStore();
     const played = async () => {
-      // a save plays from a fresh reload, as `test` reruns it: a score left by the last call passed a check that
-      // `test` then failed. On a page already played the reply says so: the chunk of a play that
-      // carried `save` started over with no word, and its Expect read as the game's fault
+      // a save plays from a fresh reload of homeUrl, sharing check.ts's prepareKeypoint() startup so gameUp and realize
+      // match `test` replay while keeping all of act()'s diagnostics (trace, framesRun, changed, motion, visual).
       const was = a.save !== undefined ? await g.page.evaluate(FRAME).catch(() => 0) as number : 0, since = g.errors.length;
-      if (a.save !== undefined) await g.reload();
+      if (a.save !== undefined) await g.reload(undefined, g.homeUrl);
       const restarted = was > 0 ? `Played from a fresh reload at frame 0, as \`test\` reruns a saved check: the page was at frame ${was}, and what earlier calls did on it is gone.\n` : "";
-      // the replay's own rule, before the play: a state key observe does not report back fails every `test`
-      // and the replay's wait (check.ts runKeypoint): with no state to set, still for the observer, so a page that adds
-      // its listeners after boot gets the save's first key as it gets the replay's. Only a save waits
       const setup = Object.keys(lead).length > 0;
-      // not for a check of the picture alone, with no state to set or read: it asks nothing of window.__game, as its replay does not
-      if (a.save !== undefined && (setup || a.expect !== undefined)) await gameUp(g, setup ? ["setState", "observe"] : ["observe"]);
-      const unreal = setup ? await realize(g, lead, since) : "";
+      const pictureOnly = !!shown && !setup && a.expect === undefined;
+      const unreal = a.save !== undefined ? (await prepareKeypoint(g, lead, { pictureOnly, since, signal })) ?? "" : "";
       const n = g.errors.length, stop = printedLines(g.page, true);
       try {
-        const r = await act(g, (a.steps ?? (a.hover && [])) as Step[], { trace: a.trace, resources: a.resources, expect: a.expect, record: a.record === "video" ? "video" : a.record === true, video: { fps: a.fps, size: a.size }, visual: shown && Object.keys(shown), realized: a.save !== undefined }), hovered = a.hover && await hover(g, a.hover as string[], a.frames as number | undefined);
-        return { r, hovered, unreal, restarted, errors: g.errors.slice(n), logs: stop() };
+        const r = await act(g, (a.steps ?? (a.hover && [])) as Step[], { trace: a.trace, resources: a.resources, expect: a.expect, record: a.record === "video" ? "video" : a.record === true, video: { fps: a.fps, size: a.size }, visual: shown && Object.keys(shown), realized: a.save !== undefined, signal, progress: req?.progress }), hovered = a.hover && !r.aborted && await hover(g, a.hover as string[], a.frames as number | undefined);
+        return { r, hovered, unreal, setup, restarted, errors: g.errors.slice(n), logs: stop() };
       } finally { stop(); }
     };
     // a visual check's page keeps what its count stands on from the save's reload to the count, as its replay's does
     // (check.ts); inside the queue's turn, so nothing comes between. A check of the state alone arms nothing
-    const { r, hovered, unreal, errors, logs, restarted } = await g.queue(() => shown ? withVisualEvidence(g, played) : played());
+    const { r, hovered, unreal, setup, errors, logs, restarted } = await g.queue(() => shown ? withVisualEvidence(g, played) : played());
     noteTest(g, undefined, keyFramesOf(a.steps as Step[] | undefined, r.framesRun));
+    if (r.aborted) {
+      const f = (k: number) => k.toLocaleString("en-US");
+      const info = r.steppingInfo, asked = info?.asked ?? r.framesRun, ran = info?.ran ?? r.framesRun, most = info?.most;
+      const stateJson = r.after != null ? JSON.stringify(r.after) : null;
+      const reasonLine = r.abortedReason === "cancelled"
+        ? `\`interact\` was cancelled and stopped cooperatively (the page is kept, not reset to frame 0): it stepped ${f(ran)} of the ${f(asked)} frames its steps ask for.`
+        : `\`interact\` reached its call time limit and stopped cooperatively (the page is kept, not reset to frame 0): it stepped ${f(ran)} of the ${f(asked)} frames its steps ask for (${f(Math.round(asked / 60))} s of game time at 60 Hz${most && most.frames > asked / 2 ? `; step ${most.at}, { ${Object.entries(most.step).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join(", ")} }, is ${f(most.frames)} frames alone` : ""}). A wait and a step's frames count frames, not milliseconds: { wait: 60 } is one second. Ask for fewer frames in one call.`;
+      const stateLine = stateJson && stateJson !== "null" ? `\nState reached: ${stateJson.length > 600 ? `${stateJson.slice(0, 600)}…` : stateJson}` : "";
+      const reply = capAct(r.after, r.changed);
+      const body = restarted + JSON.stringify({ ...reply, ...(logs.length > 0 && { logs }), ...(errors.length > 0 && { errors: uniq(errors.map(e => e.split("\n")[0]!.slice(0, 300)), 5) }) })
+        + `\n${reasonLine}${stateLine}`
+        + [r.motion, r.controls, r.contact, r.hint, r.traceText].map(l => l ? `\n${l}` : "").join("");
+      if (r.abortedReason === "limit") {
+        request.getStore()?.usage?.fail("timeout");
+        return fail(body);
+      }
+      return text(body);
+    }
     const probeChrome = sharedProbeChrome(async () => { await sharedChrome(); return chrome!; });
     const [paced, responded] = a.record ? [] : await Promise.all([pacing(g, a.steps as Step[] | undefined, probeChrome, S().cwd), response(g, a.steps as Step[] | undefined, probeChrome, S().cwd)]);
     const reply = capAct(r.after, r.changed); // the state before is what the last observe or act already showed
@@ -951,11 +1072,12 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     const soft = drawsSoftware(g);
     const visual = shown && pic?.ok && counted && vp && soft !== null ? { expect: shown, replay: { viewport: [vp.width, vp.height, vp.deviceScaleFactor ?? 1] as [number, number, number], ...vp.isMobile && { device: "phone" as const },
       buffer: counted.view.buffer, camera: counted.view.camera, frame: counted.view.frame, software: soft } } : undefined;
-    if (a.save !== undefined && r.passed !== false && !unreal && (!shown || visual)) await saveTest(S().cwd, a.save, a.steps ?? [], a.expect === undefined ? [] : predicates(a.expect), pageOf(g.url), drawnOn(g.info), seen, visual)
-      .then(count => { n = count; }, e => { refused = String((e as Error)?.message ?? e); });
+    if (a.save !== undefined && r.passed !== false && !unreal && (!shown || visual)) await saveTest(S().cwd, a.save, a.steps ?? [], a.expect === undefined ? [] : predicates(a.expect), pageOf(g.homeUrl ?? g.url), drawnOn(g.info), seen, visual)
+      .then(count => { n = count; request.getStore()?.usage?.saved(g); }, e => { refused = String((e as Error)?.message ?? e); });
     const visualLine = !pic ? "" : counted ? `Visual: ${Object.keys(shown!).map((name, i) => `${name} ${counted.pixels[i]} of ${counted.area} px`).join(" · ")} ${pic.ok ? "✓" : `✗ ${pic.detail}`}`
       : `Visual: ${pic.detail}. A count needs a WebGLRenderer page whose last frame is one draw of the main scene to the whole canvas, each name one plain opaque mesh with nothing of the page over it, and a frame played (as { wait: 1 }).`;
-    const saved = a.save === undefined ? "" : unreal ? `Not saved: \`test\` sets the leading { state } steps and fails the check unless observe() reports each key back, and here ${unreal}. Have observe() report it, or set it with an { action } step.`
+    const saved = a.save === undefined ? ""
+      : unreal ? (setup ? `Not saved: \`test\` sets the leading { state } steps and fails the check unless observe() reports each key back, and here ${unreal}. Have observe() report it, or set it with an { action } step.` : `Not saved: ${unreal}.`)
       : refused ? `Not saved: ${refused}`
       : shown && pic?.ok && soft === null && r.passed !== false ? "Not saved: the page's renderer is named as neither a GPU nor a software renderer, so a rerun could not tell whether it draws the same."
       : shown && !visual && r.passed !== false ? "Not saved: the Visual line did not hold, and a saved check must pass when it is saved."
@@ -981,6 +1103,7 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
   async look(a) {
     const cam = (c: unknown) => namedOr(S().cwd, c);
     const g = need(), start = Date.now();
+    request.getStore()?.usage?.inspected(g);
     // the chain below runs the first mode it meets: `look { sheet, save }` returned the sheet and saved nothing;
     // refused before noteTest, whose time the Stop hook reads as the last look (a call that pictured nothing is none)
     const modes = ["cameras", "viewports", "scroll", "sheet", "opening", "zoom", "at", "target", "save", "compare"].filter(k => a[k]);
@@ -991,9 +1114,10 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     // `sample` takes the page's pixels, as `zoom` does: a point outside the zoom box or the page is refused here, as above (#155)
     if (a.sample?.length && modes.length && !a.zoom) throw new Error(`look: sample reads the plain look or a zoom, not ${modes[0]}: give it in a look of its own`);
     const read = a.sample?.length ? colours(a.sample, g.page.viewport()!, a.zoom) : undefined;
+    const signal = callSignal.getStore();
     noteTest(g);
     if (a.cameras) {
-      const v = await cameras(g, S().cwd, (a.cameras as (string | { position: number[]; lookAt?: number[]; label?: string })[]).map(c => typeof c === "string" ? { ...namedCam(S().cwd, c), label: c } : c));
+      const v = await cameras(g, S().cwd, (a.cameras as (string | { position: number[]; lookAt?: number[]; label?: string })[]).map(c => typeof c === "string" ? { ...namedCam(S().cwd, c), label: c } : c), { signal });
       await recordPlain("look", v.picture, Date.now() - start);
       return withPicture(g, text(`Picture: ${v.picture} (${v.cells.length} cameras, left to right, top to bottom, at frame ${v.cells[0]!.look.frame ?? 0}, no reload; the game's own camera is not moved)\n${short("look", sheetText(v.cells).join("\n"))}`
         + `\nEach cell at full size: ${v.cells.map(c => `${c.label} ${basename(c.look.picture)}`).join(", ")} (in the picture's folder).`
@@ -1010,7 +1134,7 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
       return withPicture(g, text(`Picture: ${v.picture} (${v.cells.length} scroll stops, left to right, top to bottom, each on a fresh reload); the game is reloaded at its first frame\n${v.cells.map(c => c.text).join("\n")}`), v.picture);
     }
     if (a.sheet) {
-      const v = await sheet(g, a.sheet as SheetItem[], { reload: false }), took = Date.now() - start;
+      const v = await sheet(g, a.sheet as SheetItem[], { reload: false, signal }), took = Date.now() - start;
       owed.add(g);
       await recordPlain("look", v.picture, took);
       return withPicture(g, text(`Picture: ${v.picture} (${v.labels.length} moments, left to right, top to bottom: ${v.labels.join(" | ")}); the game is reloaded at its first frame\n${short("look", sheetText(v.cells).join("\n"))}${v.missed.length ? `\nDid not finish: ${v.missed.join(" | ")}; try fewer frames or steps for those` : ""}\nThis sheet took ${Math.round(took / 1000)} s (about ${Math.round(took / 1000 / (a.sheet as SheetItem[]).length)} s a cell)${g.software ? " on a software renderer" : ""}.`), v.picture);
@@ -1043,7 +1167,7 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
       await recordPlain("look", v.look.picture, Date.now() - start);
       return withPicture(g, text(`${v.text}\n${noteTest(g, v.look)}`), v.look.picture);
     }
-    const l = a.camera ? await lookFrom(g, cam(a.camera)) : await look(g, { edited: edited(g) });
+    const l = a.camera ? await lookFrom(g, cam(a.camera), { signal }) : await look(g, { edited: edited(g), signal });
     await recordPlain("look", l.picture, Date.now() - start);
     return withPicture(g, text(noteTest(g, l, 0, !a.camera) + (read ? `\n${read(l.picture)}` : "")), l.picture);
   },
@@ -1054,9 +1178,11 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
   },
 
   async check() {
-    const g = need();
-    const r = await runCheck(g, S().cwd), fetched = await g.queue(() => pageAssets(g)).catch(() => null); // what the page fetched, as `perf` counts it (#131)
-    return text(r.text + (fetched ? assetsOver(fetched, { ...BUDGETS.desktop, ...contractOrNull(S().cwd)?.budget }) : ""));
+    const g = need(), signal = callSignal.getStore();
+    const r = await runCheck(g, S().cwd, { signal }), fetched = signal?.aborted ? null : await g.queue(() => pageAssets(g)).catch(() => null); // what the page fetched, as `perf` counts it (#131)
+    const out = r.text + (fetched ? assetsOver(fetched, { ...BUDGETS.desktop, ...contractOrNull(S().cwd)?.budget }) : "");
+    if (r.aborted && r.abortedReason === "limit") { request.getStore()?.usage?.fail("timeout"); return fail(out); }
+    return text(out);
   },
 
   async perf(a) {
@@ -1074,7 +1200,7 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
       let read: ReturnType<typeof loadChecks> | null, saved: ReturnType<typeof loadChecks>["contract"] | null;
       try { read = CONTRACT ? checksIfPresent(S().cwd) : null; saved = read ? null : checksIfPresent(S().cwd, TESTS)?.contract ?? null; }
       catch (e) { return fail(`\`perf\` with optimize tried no switch and changed nothing, since the checks that guard it cannot be read: ${(e as Error).message}`); }
-      const issued = read?.contract ?? null, contract = issued ?? (saved && onPage(saved, pageOf(g.url)).contract); // the project's own checks on this page stand in for a contract
+      const issued = read?.contract ?? null, contract = issued ?? (saved && onPage(saved, pageOf(g.homeUrl ?? g.url)).contract); // the project's own checks on this page stand in for a contract
       // the switches run inside the game's own runtime import; a game without it gets the import to add, once its saved
       // visual checks have their evidence (offerRuntime)
       // (no measuring first: the median it printed, 5 s later, changed nothing the agent does next, and the next call measures)
@@ -1094,7 +1220,8 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     const network = netArg(a.network) ?? (budget.firstSceneFrameMs ? "fast-4g" : ready !== undefined ? "broadband" : undefined);
     // the first visit's line, or the paused load's time with a slow one called out; then the loading overlay the sample
     // waited for, which the first frame may have been (a poster read as the scene, #164)
-    const loaded = (p: PerfResult) => (p.firstFrame?.line ?? `Load to first frame: ${(g.loadMs / 1000).toFixed(1)} s.${slowStart(g.loadMs, g.software) && ` ${slowStart(g.loadMs, g.software)}`}`) + overlayText(p.overlay);
+    const loaded = (p: PerfResult) => (p.firstFrame?.line ?? `Load to first frame: ${(g.loadMs / 1000).toFixed(1)} s.${slowStart(g.loadMs, g.software, g.compiles) && ` ${slowStart(g.loadMs, g.software, g.compiles)}`}`) + overlayText(p.overlay);
+    const signal = callSignal.getStore();
     // an overlay still up after the wait is not waited for again in this call: a "click to start" card cost 5 s a measure
     const stuck = (p: PerfResult) => p.overlay && !p.overlay.cleared ? 0 : undefined;
     const costs = (p: PerfResult) => p.costs !== undefined ? `\n${costsText(p.costs, p)}` : "";
@@ -1110,31 +1237,46 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
       // undecided variant, in a rotating order, until each variant's ratio interval over the pooled baseline runs settles
       // (compare()), RUNS_CAP rounds, or CALL_CAP_S of the call
       const throttle = a.throttle as number | undefined, home = g.page.url(), short = { throttle, work: true, seconds: RUN_S, warmMs: RUN_WARM_MS };
-      const vs = (a.variants as Variant[]).slice(0, 8).map((v, i) => ({ v, runs: [] as PerfResult[], error: "", settled: false,
+      const vs = (a.variants as Variant[]).slice(0, 8).map((v, i) => ({ v, runs: [] as PerfResult[], pairs: [] as [number, number][], error: "", settled: false,
         label: v.label ?? ([v.query !== undefined && `?${v.query.replace(/^\?/, "")}`, v.hide?.length && `hide ${v.hide.join(", ")}`, v.pixelRatio && `pixel ratio ${v.pixelRatio}`, v.code && "code"].filter(Boolean).join(", ") || `variant ${i + 1}`) }));
       // the first visit (network) and the content table are timed or read once, on the first baseline run
-      const first = await perf(g, budget, { ...short, url: home, network, ready, costs: !!a.costs }), bases = [first];
+      const first = await perf(g, budget, { ...short, url: home, network, ready, costs: !!a.costs, signal }), bases = [first];
       // a paced baseline's interval is the display's tick, the same 17 ms for every variant ("within the noise" for a
       // 1-draw-call one, #132): the variants are compared on their work then
       const paced = !!first.work?.paced, cost = (p: PerfResult) => Math.max(0.01, paced ? p.work?.ms ?? p.median : p.median);
       const stats = (ps: PerfResult[]) => ps.map(cost);
       let slowest = 0; // the slowest run so far: stop before a run that would carry the call past CALL_CAP_S, with the closing reload
       const timed = async <T>(f: () => Promise<T>) => { const t = Date.now(); try { return await f(); } finally { slowest = Math.max(slowest, Date.now() - t); } };
-      const room = () => Date.now() - start + 2 * slowest < CALL_CAP_S * 1000;
+      const room = () => !signal?.aborted && Date.now() - start + 2 * slowest < CALL_CAP_S * 1000;
       // a software renderer's frame times say nothing of a GPU's: one run of every variant, for its counts
       const soft = !!g.software;
       for (let round = 0; round < RUNS_CAP; round++) {
+        if (signal?.aborted) break;
         const todo = vs.filter(x => !x.settled && !x.error);
         if (!todo.length) break;
         const order: (typeof vs[number] | null)[] = [null, ...todo]; // null: the baseline
+        let roundBase: PerfResult | undefined = round === 0 ? first : undefined;
+        const roundRuns = new Map<typeof vs[number], PerfResult>();
         for (let k = round ? 0 : 1; k < order.length; k++) { // round 0's baseline run is `first`
-          if (!soft && !room()) break;
+          if (signal?.aborted || (!soft && !room())) break;
           const x = order[(k + round) % order.length]!;
-          if (!x) { bases.push(await timed(() => perf(g, budget, { ...short, url: home, overlayMs: stuck(first) }))); continue; }
-          try { x.runs.push(await timed(() => perf(g, budget, { ...short, setup: variantSetup(x.v), url: variantUrl(home, x.v), overlayMs: stuck(first) }))); }
-          catch (e) { x.error = (e as Error).message.split("\n")[0]!; }
+          if (!x) {
+            try { roundBase = await timed(() => perf(g, budget, { ...short, url: home, overlayMs: stuck(first), signal })); bases.push(roundBase); }
+            catch (e) { if (e instanceof CooperativeAbort) break; throw e; }
+            continue;
+          }
+          try {
+            const run = await timed(() => perf(g, budget, { ...short, setup: variantSetup(x.v), url: variantUrl(home, x.v), overlayMs: stuck(first), signal }));
+            x.runs.push(run);
+            roundRuns.set(x, run);
+          } catch (e) {
+            if (e instanceof CooperativeAbort) break;
+            x.error = (e as Error).message.split("\n")[0]!;
+          }
         }
-        if (round + 1 >= RUNS_FLOOR) for (const x of todo) x.settled = !!x.runs.length && compare(stats(bases), stats(x.runs)).settled;
+        if (roundBase) for (const [x, run] of roundRuns) x.pairs.push([cost(roundBase), cost(run)]);
+        const verdictOf = (x: typeof vs[number]) => x.pairs.length >= 2 ? comparePaired(x.pairs, paced) : compare(stats(bases), stats(x.runs), paced);
+        if (round + 1 >= RUNS_FLOOR) for (const x of todo) x.settled = !!x.runs.length && verdictOf(x).settled;
         if (soft || !room()) break;
       }
       // the rows show the run nearest each side's median, so the baseline's verdict, costs and picture keep their shape
@@ -1149,21 +1291,31 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
         mb(p.targetMB) !== mb(base.targetMB) && `${mb(base.targetMB)} → ${mb(p.targetMB)} MB of render targets`].filter(Boolean).join(", ");
       const line = (label: string, p: PerfResult, verdict: string) => `${label}: ${p.median} ms median (p95 ${p.p95})${p.work ? `, work ${p.work.ms} ms` : ""}, ${p.calls} draw calls, ${p.triangles} triangles; ${verdict}`;
       const rows = [line("baseline", base, budgetText(base.overBudget, budget, felt(base), name)),
-        ...vs.map(x => x.runs.length ? line(x.label, nearest(x.runs), [compare(stats(bases), stats(x.runs), paced).text, counts(nearest(x.runs))].filter(Boolean).join("; ")) : `${x.label}: ${x.error || "not measured: the call reached its time limit first"}`)];
+        ...vs.map(x => x.runs.length ? line(x.label, nearest(x.runs), [(x.pairs.length >= 2 ? comparePaired(x.pairs, paced) : compare(stats(bases), stats(x.runs), paced)).text, counts(nearest(x.runs))].filter(Boolean).join("; ")) : `${x.label}: ${x.error || "not measured: the call reached its time limit first"}`)];
       const bc = stats(bases), mean = bc.reduce((s, c) => s + c, 0) / bc.length, sd = Math.sqrt(bc.reduce((s, c) => s + (c - mean) ** 2, 0) / Math.max(1, bc.length - 1));
       const spread = `Baseline over ${bc.length} load${bc.length > 1 ? "s" : ""}: ${bc.sort((x, y) => x - y)[bc.length >> 1]} ms median${paced ? " work" : ""}, runs spread ${Math.round(sd / mean * 100)}%.`;
-      await g.reload(undefined, home); // nothing a variant hid, changed or loaded with stays in the page
-      await recordPlain("perf", await shot(g, "perf"), Date.now() - start, { perf: base });
+      let reloadNote = "The page is reloaded as it was.";
+      if (signal?.aborted) {
+        owed.add(g);
+        reloadNote = "Stopped early: the page will reload on the next call.";
+      } else {
+        await g.reload(undefined, home); // nothing a variant hid, changed or loaded with stays in the page
+        await recordPlain("perf", await shot(g, "perf"), Date.now() - start, { perf: base });
+      }
       const softLine = soft ? "Software renderer (no GPU): its frame times say nothing of a GPU's, so each variant ran once and is compared on its counted draw calls and triangles; time them on a machine with a GPU.\n" : "";
-      return text(`${softLine}${rows.join("\n")}${slowed(throttle)}${proxy}\nWork: the median of the frames that drew, of ${WORK_IS}.${paced ? ` The baseline's ${base.median} ms is pacing, not work, so each variant is compared on its work: ${PACED}` : ""}\n${spread} ${loaded(base)}\n${hostLoad()} ${gpuLine(g)}\nThe page is reloaded as it was.${costs(base)}`);
+      const out = `${softLine}${rows.join("\n")}${slowed(throttle)}${proxy}\nWork: the median of the frames that drew, of ${WORK_IS}.${paced ? ` The baseline's ${base.median} ms is pacing, not work, so each variant is compared on its work: ${PACED}` : ""}\n${spread} ${loaded(base)}\n${hostLoad()} ${gpuLine(g)}\n${reloadNote}${costs(base)}`;
+      if (signal?.aborted && signal.reason === "limit") { request.getStore()?.usage?.fail("timeout"); return fail(out); }
+      return text(out);
     }
     const n = g.errors.length;
-    const { p, pic } = await g.queue(async () => ({ p: await perf(g, budget, { passes: true, work: true, throttle: a.throttle, network, ready, costs: !!a.costs }), pic: await shot(g, "perf") })); // one entry, so a socket check cannot run between the measure and its picture
+    const { p, pic } = await g.queue(async () => ({ p: await perf(g, budget, { passes: !g.software, work: true, throttle: a.throttle, network, ready, costs: !!a.costs, signal }), pic: await shot(g, "perf") })); // one entry, so a socket check cannot run between the measure and its picture
     await recordPlain("perf", pic, Date.now() - start, { perf: p });
     // a frame loop that throws every frame is fast because it stops early: atlantis read "0.3 ms median, 1 draw call; within budget"
     const thrown = g.errors.length - n;
     const over = budgetText(p.overBudget, budget, felt(p), name) + (thrown ? `, but the page threw ${thrown} errors while measuring (below), so this may be a frame cut short` : "") + (g.software && p.overBudget.includes("frameMs") ? `; ${SOFTWARE_NOTE}` : "");
     // the median judges the budget; a p95 over two budget frames is a hitch a viewer sees all the same ("within budget" beside p95 70 ms)
+    if (p.overBudget.length) request.getStore()?.usage?.note("overBudget");
+    if (!p.overBudget.includes("frameMs") && p.p95 > 2 * budget.frameMs) request.getStore()?.usage?.note("hitch");
     const hitch = !p.overBudget.includes("frameMs") && p.p95 > 2 * budget.frameMs ? `; but p95 ${p.p95} ms: 1 frame in 20 takes over two budget frames, a hitch a viewer sees` : "";
     // a script over budget named no file (the starter's 2.35 MB was three.js unminified, as served from node_modules)
     const scripts = p.overBudget.includes("scriptMB") && p.firstFrame?.scripts.length ? `\nLargest scripts: ${p.firstFrame.scripts.map(s => `${s.name} ${s.MB} MB`).join(", ")}. Fix: serve a production build (vite build minifies three.js and drops what the page does not import), compressed.` : "";
@@ -1176,16 +1328,21 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
       // clustered point lights stay on: they are not the ones counted
       const code = many ? `scene.traverse(o => { if (o.isPointLight${lights.clustered ? " && o.castShadow" : ""} || o.isSpotLight || o.isRectAreaLight) o.visible = false; })` : "scene.traverse(o => { if (o.isLight) o.castShadow = false; })";
       try {
-        const off = await perf(g, budget, { setup: variantSetup({ code }), url: home, throttle: a.throttle, work: true, overlayMs: stuck(p) });
+        const off = await perf(g, budget, { setup: variantSetup({ code }), url: home, throttle: a.throttle, work: true, overlayMs: stuck(p), signal });
         const cost = (q: PerfResult) => p.work?.paced ? q.work?.ms ?? q.median : q.median; // a paced interval says nothing of the lights (#132)
-        lightLine = `\n${lightsText(lights, { ms: +(cost(p) - cost(off)).toFixed(2), frame: cost(p), noise: p.noiseMs, what })}`;
-      } catch { lightLine = `\n${lightsText(lights)}`; }
+        lightLine = `\n${lightsText(lights, { ms: +(cost(p) - cost(off)).toFixed(2), frame: cost(p), noise: p.noiseMs, what, software: g.software })}`;
+      } catch (e) {
+        if (e instanceof CooperativeAbort) owed.add(g);
+        lightLine = `\n${lightsText(lights, undefined, g.software)}`;
+      }
     }
-    await g.reload(undefined, home); // a fresh frame 0, as every reloading call leaves it: a plain perf left the page at frame 152
+    if (signal?.aborted) owed.add(g);
+    else await g.reload(undefined, home); // a fresh frame 0, as every reloading call leaves it: a plain perf left the page at frame 152
     // the rest as words with units: a JSON tail ({"textureMax":887, …}) left agents asking 887 of what
     const more = `Textures ${p.textureMB} MB on the GPU (largest ${p.textureMax} px), ${p.programs} shader programs, pixel ratio ${p.pixelRatio}, heap ${p.heapMB ?? "unknown"} MB, ${p.longTasks} long tasks, ${p.gcPauses} frames over 3× the median (GC-like pauses); noise between two samples ${p.noiseMs} ms.`;
     // the work apart from the interval: a frame that draws nothing new waits for the 60 Hz tick here (#132)
-    const work = p.work ? `\nWork per frame: ${workText(p.work)}; ${WORK_IS}.${p.work.paced ? ` The ${p.median} ms between frames is pacing, not work, so the budget judged the work: ${PACED}` : ""}` : "";
+    const under = underReadNote(p.median, p.work);
+    const work = p.work ? `\nWork per frame: ${workText(p.work)}; ${WORK_IS}.${p.work.paced ? ` The ${p.median} ms between frames is pacing, not work, so the budget judged the work: ${PACED}` : ""}${under ? ` ${under}` : ""}` : "";
     // what the page fetched, by name: the served folder's 990 MB of raw downloads read as its assets (#131)
     const fetched = p.assets.length || p.unsized ? `\nAssets are the files this load fetched${p.assets.length ? `, largest ${p.assets.map(x => `${x.name} ${x.MB} MB`).join(", ")}` : ""}${p.unsized ? `; ${p.unsized} more gave no size (from another origin without Timing-Allow-Origin, or cached), so the total leaves them out` : ""}.` : "";
     // a download over budget names what cuts its largest file, when the project holds it (#163): a model's shrink call as
@@ -1210,7 +1367,12 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     const stop = (mean: number) => req?.cancelled ? "the call was cancelled"
       : Date.now() + Math.max(mean * 1.5, 1_000) > end ? `the call's ${Math.round(2 * LIMIT_MS / 1000)} s limit was near` : "";
     const only = a.only === undefined ? undefined : [a.only].flat().map(String);
-    return text((await runCheck(g, S().cwd, { tests: true, reload: false, stop, progress: req?.progress, only })).text);
+    req?.usage?.testing(g);
+    const result = await runCheck(g, S().cwd, { tests: true, reload: false, stop, progress: req?.progress, signal: callSignal.getStore(), only });
+    // An unchanged cached run is not a fresh execution.
+    req?.usage?.note(req.testOutcome ?? "testIncomplete");
+    if (result.aborted && result.abortedReason === "limit") { req?.usage?.fail("timeout"); return fail(result.text); }
+    return text(result.text);
   },
 
 
@@ -1269,7 +1431,7 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
   async sheet(a) {
     const { sheet } = await import("./sheet.ts");
     // the free sheet and any crop are drawn in the shared Chrome's canvas, launched when first needed
-    const shared = () => { if (!chrome) chrome = launchChrome(); return chrome.then(b => b.connected ? b : (chrome = launchChrome())); };
+    const shared = async () => { await sharedChrome(); return chrome!; };
     const r = await sheet(shared, a as never);
     return { content: [{ type: "text", text: r.text }, ...r.jpeg ? [{ type: "image" as const, data: r.jpeg, mimeType: "image/jpeg" }] : []] };
   },
@@ -1309,15 +1471,15 @@ function aheadOf(ahead: { name: string }[]): string {
 const FRESH = new Set(["observe", "eval", "interact", "look", "feel"]);
 // reload() sets loadMs; the time shows a slow software-GL reload as the cost of this call (AA-3D: 570 such lines)
 const reloaded = (ms: number) => `Reloaded (sources changed), ran on the new code from frame 0 (ready in ${(ms / 1000).toFixed(1)} s).\n`;
-/** The note when the dev server sent the page a reload after its last call: Vite's client runs location.reload() on a
-    timer the paused clock holds until a call steps a frame, so it would land under this call, which would then run
-    again on a fresh page. The page is reloaded first and the reason named, from the server's log since that
-    call or from the message's path. */
-function devReloaded(ms: number, path: string | null, log: string[], from: { length: number; last?: string }): string {
-  const dep = log.slice(since(log, from)).find(l => /optimized dependencies changed\. reloading/.test(l));
+// Vite may already have reloaded on its own timer, taking the page's pending reload flag with it.
+function devReloaded(ms: number | undefined, path: string | null, log: string[], from: { length: number; last?: string }): string {
+  const lines = log.slice(since(log, from));
+  const dep = lines.find(l => /optimized dependencies changed\. reloading/.test(l));
+  if (ms === undefined && !dep && !lines.some(l => /\bpage reload\b/.test(l))) return "";
+  const ready = ms === undefined ? "" : ` (ready in ${(ms / 1000).toFixed(1)} s)`;
   const why = dep ? `Vite optimized a dependency the page imported after it started (its log: "${dep.trim().slice(0, 200)}"); name that package in optimizeDeps.include in vite.config, or restart the dev server once after adding a dependency, and these reloads stop`
     : path && path !== "*" ? `a file it serves changed: ${path}` : "a file it serves changed, or it optimized a dependency the page imported after it started (name that package in optimizeDeps.include)";
-  return `Reloaded first: the dev server sent the page a reload after your last call (${why}), so this ran on the new page from frame 0 (ready in ${(ms / 1000).toFixed(1)} s); state earlier calls set is gone.\n`;
+  return `Reloaded first: the dev server sent the page a reload after your last call (${why}), so this ran on the new page from frame 0${ready}; state earlier calls set is gone.\n`;
 }
 const devReload = (g: Game) => g.queue(() => g.page.evaluate("window.__harness?.devReload ?? null") as Promise<{ path: string | null } | null>).catch(() => null);
 // an agent killed the harness's Chrome to measure in its own (AA-3D excavator cell); the next call failed with "detached
@@ -1328,7 +1490,7 @@ const HOOK_RESET_BARE = "The after-edit hook reloaded the page since your last c
 const REOPENED = "Reopened first: the game's page had closed (a call before this one hung, or Chrome was killed or crashed), so the game was opened again and this ran from frame 0.\n";
 // a reopen's new folder, which no other reply names: the hooks find a session's runs by the folders its replies name
 const newRun = () => `Run folder: ${S().game!.runDir}`;
-const gone = () => { const g = S().game; return !!g && (g.page.isClosed() || !g.page.browser().connected); }; // Chrome died, or a hung page was closed
+const gone = () => { const g = S().game; return !!g && (!!g.abandoned || g.page.isClosed() || !g.page.browser().connected); }; // Chrome died, or a hung page was closed
 async function reopen() { await TOOL_FNS.open(S().opened); }
 { // a game being opened counts toward MAX_GAMES before its page exists
   const open = TOOL_FNS.open!;
@@ -1398,12 +1560,23 @@ const keyFramesOf = (steps: Step[] = [], ran?: number) => !steps.some(s => "key"
 // while the main thread is busy): a frame stepped counts as an answer, and a GPU shader or pipeline compile in flight
 // makes the bound 4 times as long, so SwiftShader linking a TSL page for a minute is not a loop (#371, #385).
 const LIMIT_MS = Number(process.env.PAPRIKA3D_CALL_LIMIT_MS) || 10 * 60_000;
+const GRACE_MS = Number(process.env.PAPRIKA3D_ABORT_GRACE_MS) || 12_000;
+const callSignal = new AsyncLocalStorage<AbortSignal>();
 /** The MCP request a tool call runs for: its progress token's sender, and whether the client cancelled it. */
-type McpRequest = { cancelled: boolean; progress?: (done: number, total: number, line: string) => void;
+type McpRequest = { cancelled: boolean; abort?: () => void; progress?: (done: number, total: number, line: string) => void;
   /** the tool this tools/call request named; what its `open` learned for telemetry, and its reply's run folder line, where
-      the dev notice goes; and the fixed class of an argument refusal, which telemetry keeps instead of the reply */
-  tool?: string; open?: Record<string, unknown>; runAt?: string; refused?: string };
+      the dev notice goes; the fixed class of an argument refusal, which telemetry keeps instead of the reply; and
+      the timestamp when execution dequeued (so telemetry ms excludes queue wait) */
+  usage?: UsageCall; testOutcome?: "testIncomplete" | "testEmpty" | "testPassed" | "testFailed";
+  tool?: string; open?: Record<string, unknown>; runAt?: string; refused?: string; startedAt?: number };
 const request = new AsyncLocalStorage<McpRequest>();
+let usage: ReturnType<typeof startUsage>;
+function counted(ctx: McpRequest, result?: Result) {
+  const call = ctx.usage;
+  if (!call || !usage) return;
+  try { usage.add(call.day, call.finish(result, ctx.cancelled, !!ctx.refused, Date.now(), usage.diagnostics)); }
+  catch { /* An observation cannot fail an RPC. */ }
+}
 const BOUND_MS = Number(process.env.PAPRIKA3D_BOUND_MS) || 30_000;
 const LONG = new Set(["open", "check", "contract", "test"]); // `test` reruns the same saved checks as the hook's `check` (#205)
 class Hung extends Error {}
@@ -1417,7 +1590,9 @@ class Hung extends Error {}
 const hung = (name: string, what: string, software = false, ran?: string) => {
   const load = loadavg()[0]!, cores = cpus().length, busy = load > cores * 2;
   if (ran) return new Hung(`\`${name}\` ${what}, so the harness closed its page: the next call opens the game again at frame 0. ${ran}`);
-  return new Hung(`\`${name}\` ${what}, so the harness closed its page: the next call opens the game again at frame 0. ${busy
+  return new Hung(`\`${name}\` ${what}, so the harness closed its page: the next call opens the game again at frame 0. ${busy && software
+    ? `The host is busy (load ${load.toFixed(0)} on ${cores} cores), which can starve the page. On this software renderer (no GPU) one frame or load of a heavy page can take that long: ask for less in one call (fewer variants, lower counts, fewer frames, a smaller viewport) or run the call again before looking for a loop. If it hangs again, find`
+    : busy
     ? `The host is busy (load ${load.toFixed(0)} on ${cores} cores), which can starve the page: run the call again before looking for a loop. If it hangs again, find`
     : software ? "On this software renderer (no GPU) one frame or load of a heavy page can take that long: ask for less in one call (fewer variants, lower counts, fewer frames, a smaller viewport) before looking for a loop. If it hangs again, find"
     : "Find"} what never ends before running it again: an endless loop in the game or in code you ran, or a frame that waits on something that never comes (a network request, audio, a worker).`);
@@ -1431,54 +1606,102 @@ async function stepped(g: Game): Promise<string> {
   return `The page kept answering: it had stepped ${f(n)} of the ${f(asked)} frames its steps ask for (${f(Math.round(asked / 60))} s of game time at 60 Hz${most && most.frames > asked / 2 ? `; step ${most.at}, { ${Object.entries(most.step).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join(", ")} }, is ${f(most.frames)} frames alone` : ""}). A wait and a step's frames count frames, not milliseconds: { wait: 60 } is one second. Ask for fewer frames in one call.${state && state !== "null" ? `\nState reached: ${state.length > 600 ? `${state.slice(0, 600)}…` : state}` : ""}`;
 }
 /** p, unless the page of `page()` stops answering for the bound or p outlives the limit, counted from `start` (the
-    call's, so its rerun after a navigation gets only what is left): then that page is abandoned and, once p settles
-    (10 s at most), a Hung error. Also used for the control socket's and the CLI's checks. */
-export async function guarded<T>(p: Promise<T>, name: string, page: () => Game | null, long = LONG.has(name), start = Date.now()): Promise<T> {
+    call's, so its rerun after a navigation gets only what is left). On limit or cancellation while responsive, aborts
+    the call's AbortController first and waits GRACE_MS for cooperative cleanup before escalating to abandon(). */
+export async function guarded<T>(
+  pOrFn: Promise<T> | ((signal: AbortSignal) => Promise<T>),
+  name: string,
+  page: () => Game | null,
+  long = LONG.has(name),
+  start = Date.now(),
+  externalController?: AbortController,
+): Promise<T> {
   // the bound grows with the host's load: at load 64 to 98 on 8 cores a look's pass alone was silent for 30 s, and
   // pages that were starved, not stuck, were thrown away 20 to 36 times a cell
   const limit = long ? 2 * LIMIT_MS : LIMIT_MS;
+  const ac = externalController ?? new AbortController();
+  const req = request.getStore();
+  let wakeUp: (() => void) | null = null;
+  const wake = () => { wakeUp?.(); wakeUp = null; };
+  const onAbort = () => wake();
+  ac.signal.addEventListener("abort", onAbort, { once: true });
+  const prevAbort = req?.abort;
+  if (req) {
+    req.abort = () => { prevAbort?.(); if (!ac.signal.aborted) ac.abort("cancelled"); wake(); };
+    if (req.cancelled && !ac.signal.aborted) ac.abort("cancelled");
+  }
+  const p = typeof pOrFn === "function" ? callSignal.run(ac.signal, () => pOrFn(ac.signal)) : pOrFn;
   // a reload under any call (`perf`'s own, one after an edit) is the same load an open waited twice the bound for: a page
   // whose load held the main thread for longer than the bound and less than twice it opened, and `perf` then closed it
   let done = false, heard = start, loading = false;
   const bound = () => (long || loading ? 2 : 1) * BOUND_MS * Math.min(4, Math.max(1, loadavg()[0]! / cpus().length)); // 4x at most: an endless loop still ends in 2 min
-  const settled = p.then(() => { done = true; }, () => { done = true; });
+  const settled = p.then(() => { done = true; wake(); }, () => { done = true; wake(); });
   // a ping is pending at every moment, never waited on: a page stepping slow frames frees its main thread for one task
   // after each frame past a second (`step` in inject/clock.js), and a ping waited on for its 1 s and sent again a second
   // later was pending half the time, so a page whose frames came near a multiple of 2 s missed every one of them and was
   // closed at the bound while it answered (6 s frames under SwiftShader, each ending 0.2 s after a ping's second)
   const ping = (g: Game) => { g.alive().then(ok => { if (ok && !done) heard = Date.now(); }); };
-  for (;;) {
-    await Promise.race([settled, sleep(1_000)]);
-    const g = page(), was = loading;
-    loading = !!g?.loading;
-    if (!done && (!g || was && !loading)) heard = Date.now(); // a load that ended had the page's answer
-    else if (!done && g) ping(g);
-    if (!done && g?.progress && g.progress.at > heard) heard = g.progress.at;
-    if (done) return p;
-    const compiles = g?.progress?.compiles ?? 0, now = Date.now(), b = bound() * (compiles ? 4 : 1);
-    if (now - heard < b && now - start < limit) continue;
-    // an `eval` past the bound on Chrome is stopped and its page kept (#165: finite runs of 30 to 62 s lost the page and
-    // its state in six scene loops), so a false stop on a starved host costs one eval and needs no busy-host sentence
-    // a stop that cut a clock step (the code awaited a frame the harness stepped) closes the page, and says it was a
-    // frame, or two evals of the same work read as a hang and as a kept page
-    // read once: closing the page ends the pending ping as heard (a closed page's error is no timeout), and the reply
-    // of a silent page then read "ran for 8 s without finishing"
-    const silent = now - heard >= b, quiet = Math.round((now - heard) / 1000);
-    let midFrame = false;
-    if (name === "eval" && silent && g && await g.stop()) {
-      await Promise.race([settled, sleep(1_000)]); // the code's own run fails at once; a script of the page's own lets it run on
-      const after = await Promise.race([g.page.evaluate(AFTER_STOP).then(Boolean, () => null), sleep(1_000).then(() => null)]);
-      await Promise.race([settled, sleep(1_000)]);
-      const line = `\`eval\` ran ${quiet} s without yielding and was stopped; the page is kept. Split the work across calls, or await a 0 ms timer every few hundred iterations (the harness steps the clock once and the page answers).`;
-      if (after && done) return p.then(r => withText(r as Result, `${line}\n${body(r as Result)}`) as T, () => { throw new Hung(line); });
-      midFrame = after === false;
+  try {
+    for (;;) {
+      const waitTick = new Promise<void>(r => {
+        if (done) { r(); return; }
+        const t = setTimeout(() => { wakeUp = null; r(); }, 1_000);
+        wakeUp = () => { clearTimeout(t); r(); };
+      });
+      await Promise.race([settled, waitTick]);
+      const g = page(), was = loading;
+      loading = !!g?.loading;
+      if (!done && (!g || was && !loading)) heard = Date.now(); // a load that ended had the page's answer
+      else if (!done && g) ping(g);
+      if (!done && g?.progress && g.progress.at > heard) heard = g.progress.at;
+      if (done) return p;
+      const compiles = (g?.progress?.compiles ?? 0) + (g?.progress?.wasm ?? 0), now = Date.now();
+      const softActive = Boolean(g?.software && (name === "look" || name === "perf") && ((g.progress?.at ?? 0) >= start || !!g.progress?.phase));
+      const factor = compiles ? 4 : softActive ? 2.5 : 1;
+      const b = bound() * factor;
+      const silent = now - heard >= b, overLimit = now - start >= limit, cancelled = Boolean(req?.cancelled || ac.signal.aborted);
+      if (!silent && !overLimit && !cancelled) continue;
+      // Responsive page hitting LIMIT_MS or MCP cancellation: signal cooperative abort first and give grace to settle
+      // before escalating to abandon(), so partial progress and page state are preserved.
+      if (!silent) {
+        if (!ac.signal.aborted) ac.abort(cancelled ? "cancelled" : "limit");
+        // Background hook checks (externalController) cancel cooperatively without tearing down a healthy live page.
+        // `eval` runs arbitrary page code without an AbortSignal listener, so overLimit escalates immediately.
+        const graceMs = name === "eval" && !cancelled ? 0 : Math.min(GRACE_MS, Math.max(2_000, Math.round(limit * 0.25)));
+        if (graceMs > 0) await Promise.race([settled, sleep(graceMs)]);
+        if (done) return p;
+        if (externalController) throw new CooperativeAbort(`\`${name}\` background check was cancelled`, "cancelled");
+        const ran = name === "interact" && g?.stepping ? await stepped(g) : undefined;
+        await g?.abandon();
+        await Promise.race([settled, sleep(10_000)]);
+        throw hung(name, cancelled ? "was cancelled and did not stop within the grace period" : `ran for ${Math.round((now - start) / 1000)} s without finishing`, g?.software, ran);
+      }
+      // an `eval` past the bound on Chrome is stopped and its page kept (#165: finite runs of 30 to 62 s lost the page and
+      // its state in six scene loops), so a false stop on a starved host costs one eval and needs no busy-host sentence
+      // a stop that cut a clock step (the code awaited a frame the harness stepped) closes the page, and says it was a
+      // frame, or two evals of the same work read as a hang and as a kept page
+      // read once: closing the page ends the pending ping as heard (a closed page's error is no timeout), and the reply
+      // of a silent page then read "ran for 8 s without finishing"
+      const quiet = Math.round((now - heard) / 1000);
+      let midFrame = false;
+      if (name === "eval" && g && await g.stop()) {
+        await Promise.race([settled, sleep(1_000)]); // the code's own run fails at once; a script of the page's own lets it run on
+        const after = await Promise.race([g.page.evaluate(AFTER_STOP).then(Boolean, () => null), sleep(1_000).then(() => null)]);
+        await Promise.race([settled, sleep(1_000)]);
+        const line = `\`eval\` ran ${quiet} s without yielding and was stopped; the page is kept. Split the work across calls, or await a 0 ms timer every few hundred iterations (the harness steps the clock once and the page answers).`;
+        if (after && done) return p.then(r => withText(r as Result, `${line}\n${body(r as Result)}`) as T, () => { throw new Hung(line); });
+        midFrame = after === false;
+      }
+      if (!ac.signal.aborted) ac.abort("silent");
+      await g?.abandon();
+      await Promise.race([settled, sleep(10_000)]); // the stuck call fails once its page is gone
+      throw midFrame ? hung(name, `was stopped inside a game frame it stepped, silent for ${quiet} s (a frame cannot be stopped halfway)`, g?.software)
+        : hung(name, `stopped: the page answered nothing for ${quiet} s (its main thread never came free${compiles ? `; ${compiles === 1 ? "1 GPU shader or pipeline compile was" : `${compiles} GPU shader or pipeline compiles were`} in flight` : ""})`, g?.software);
     }
-    const ran = name === "interact" && !silent && g?.stepping ? await stepped(g) : undefined;
-    await g?.abandon();
-    await Promise.race([settled, sleep(10_000)]); // the stuck call fails once its page is gone
-    throw midFrame ? hung(name, `was stopped inside a game frame it stepped, silent for ${quiet} s (a frame cannot be stopped halfway)`, g?.software)
-      : silent ? hung(name, `stopped: the page answered nothing for ${quiet} s (its main thread never came free${compiles ? `; ${compiles === 1 ? "1 GPU shader or pipeline compile was" : `${compiles} GPU shader or pipeline compiles were`} in flight` : ""})`, g?.software)
-      : hung(name, `ran for ${Math.round((now - start) / 1000)} s without finishing`, g?.software, ran);
+  } finally {
+    wake();
+    ac.signal.removeEventListener("abort", onAbort);
+    if (req) req.abort = prevAbort;
   }
 }
 
@@ -1648,65 +1871,109 @@ export function checkArgs(name: string, args: Record<string, any>, openCwd: stri
 }
 
 const NOTES_RAN = new Set(["look", "interact", "eval", "test"]); // the tools that call noteTest
+const MODEL_TOOLS = new Set(["model_run", "model_look"]);
+type ModelQueue = { calls: Promise<unknown>; queued: { name: string }[] };
+const modelQueues = new Map<string, ModelQueue>();
+function modelQueueOf(cwd: string): ModelQueue {
+  let q = modelQueues.get(cwd);
+  if (!q) modelQueues.set(cwd, q = { calls: Promise.resolve(), queued: [] });
+  return q;
+}
 /** Whether a tool works on a game's page (takes `game`); the others never read it, so a closed page is not reopened for them. */
 const gameTool = (name: string) => "game" in ((TOOLS.find(t => t.name === name)?.inputSchema.properties ?? {}) as object);
 function call(name: string, args: Record<string, any>, raw?: string): Promise<Result> {
   const tool = !HIDDEN.includes(name) && TOOL_FNS[name]; // a hidden tool is not called by name either
   if (!tool) throw { code: -32602, message: `unknown tool ${name}` };
-  // a tool that takes no `game` (the model tools share one modelling page, `sheet`, `publish`) runs with main's calls whatever it was passed
+  const req = request.getStore();
   const takesGame = gameTool(name);
   const named = takesGame && typeof args.game === "string" && args.game.trim() ? args.game.trim() : "main", slot = slotOf(named);
+  req?.usage?.track(slot);
   // the page's size when the call runs, held here: as opened, or an `interact` resize's until the next reload (browser.ts reload())
   const own = { width: slot.opened.size?.[0] ?? VIEWPORT.width, height: slot.opened.size?.[1] ?? VIEWPORT.height }, resized = slot.game?.resized;
-  const bad = checkArgs(name, args, slot.cwd, slot.game ? [own, ...resized ? [resized] : []] : [], raw);
+  const bad = checkArgs(name, args, slot.cwd, takesGame && slot.game ? [own, ...resized ? [resized] : []] : [], raw);
   if (bad) { refusedAs(refusal(bad)); return Promise.resolve(fail(bad)); } // before the queue, so it never waits behind another call
-  // send_feedback needs no page: it never waits in the queue behind a long call or reopens a closed page
-  if (name === REPORT_TOOL.name) return running.run(slot, () => tool(args)).catch(e => fail(String((e as Error)?.message ?? e)));
+  // Lane (a): stateless / network / disk tools run outside any game slot queue and never touch a live game page.
+  if (!takesGame && !MODEL_TOOLS.has(name)) {
+    const start = Date.now();
+    if (req) { req.startedAt = start; req.usage?.started(start); }
+    if (name === REPORT_TOOL.name) return running.run(slot, () => tool(args)).catch(e => fail(String((e as Error)?.message ?? e)));
+    return answer(name, () => tool(args), () => null, LONG.has(name), start);
+  }
+  // Lane (b): model_run and model_look serialize per resolved cwd (matching src/model.ts) outside any game slot queue.
+  if (MODEL_TOOLS.has(name)) {
+    const dir = resolve(args.cwd), mq = modelQueueOf(dir);
+    const arrived = Date.now(), ahead = [...mq.queued], me = { name };
+    mq.queued.push(me);
+    const run = mq.calls.then(async () => {
+      const start = Date.now();
+      if (req) { req.startedAt = start; req.usage?.started(start); }
+      const waited = start - arrived;
+      let r = await answer(name, () => tool(args), () => null, false, start);
+      const i = mq.queued.indexOf(me);
+      if (i >= 0) mq.queued.splice(i, 1);
+      if (waited > 5000) r = withText(r, `Waited ${Math.round(waited / 1000)} s for ${aheadOf(ahead)} before this one to finish.\n` + body(r));
+      return r;
+    });
+    const tail = run.then(() => {}, () => {});
+    mq.calls = tail;
+    void tail.then(() => { if (mq.calls === tail && !mq.queued.length) modelQueues.delete(dir); });
+    return run;
+  }
+  // Lane (c): page-bound tools serialize on per-game slot.calls.
   // `perf` with optimize runs a trial per switch and the final test, as `check` runs keypoints: the long tools' bound, and
   // no page-error list after it (a reverted switch's error is in its row)
   const optimizing = name === "perf" && !!args.optimize;
   const s = slot;
-  const once = (start: number) => answer(name, (async () => {
+  if (name === "open") abortBg(s);
+  const once = (start: number) => answer(name, async (signal) => {
     let note = "";
-    const from = s.game ? told.get(s.game) ?? s.game.errors.length : 0; // a game running in real time can throw between calls
+    const from = takesGame && s.game ? told.get(s.game) ?? s.game.errors.length : 0; // a game running in real time can throw between calls
     // a tool that takes no game never reads the page: reopening the main game (another project's, for publish) was an open for nothing
     if (name !== "open" && takesGame && gone()) { await reopen(); note = `${REOPENED}${newRun()}\n`; }
-    else if (s.game && (FRESH.has(name) || name === "reference" && args.compare)) { // reference reads the page only to compare (#149)
+    else if (takesGame && s.game && (FRESH.has(name) || name === "reference" && args.compare)) { // reference reads the page only to compare (#149)
       const print = fingerprint(s.cwd);
       if (print !== s.loadedPrint) { owed.delete(s.game); await s.game.reload(); s.loadedPrint = print; note = reloaded(s.game.loadMs); }
       else if (hookPaused.has(s.game) && name !== "feel") note = HOOK_PAUSED;
       else if (hookReset.has(s.game) && name !== "feel") note = savedChecks(s.cwd) ? HOOK_RESET : HOOK_RESET_BARE; // it reloads anyway
       else {
         const dev = await devReload(s.game);
-        if (dev) { const from = heardBefore.get(s.game) ?? { length: 0 }; owed.delete(s.game); await s.game.reload(); note = devReloaded(s.game.loadMs, dev.path, s.game.serverLog, from); }
+        const prior = heardBefore.get(s.game);
+        if (dev) {
+          owed.delete(s.game);
+          await s.game.reload();
+          note = devReloaded(s.game.loadMs, dev.path, s.game.serverLog, prior ?? { length: 0 });
+        } else if (prior?.navs !== undefined && prior.navs !== s.game.strayNavs) {
+          note = devReloaded(undefined, null, s.game.serverLog, prior);
+          if (note) owed.delete(s.game);
+        }
       }
     }
-    if (s.game && !selfFresh(name, args) && owed.delete(s.game)) await s.game.reload();
-    if (s.game) { hookReset.delete(s.game); hookPaused.delete(s.game); }
-    if (s.game && name !== "open" && !existsSync(s.game.runDir)) { mkdirSync(s.game.runDir, { recursive: true }); note += `Run folder was deleted; made it again: ${s.game.runDir}\n`; } // #251
-    const at = s.game?.errors.length ?? 0;
+    if (takesGame && s.game && !selfFresh(name, args) && owed.delete(s.game)) await s.game.reload();
+    if (takesGame && s.game) { hookReset.delete(s.game); hookPaused.delete(s.game); }
+    if (takesGame && s.game && name !== "open" && !existsSync(s.game.runDir)) { mkdirSync(s.game.runDir, { recursive: true }); note += `Run folder was deleted; made it again: ${s.game.runDir}\n`; } // #251
+    const at = takesGame ? s.game?.errors.length ?? 0 : 0;
     // for the finish check: this call is playing the sources as they are now (a Stop while it runs in the background)
-    if (s.game && NOTES_RAN.has(name)) { s.playing = join(s.game.runDir, "playing.json"); try { writeFileSync(s.playing, JSON.stringify({ tool: name, at: new Date().toISOString(), pid: process.pid })); } catch {} }
+    if (takesGame && s.game && NOTES_RAN.has(name)) { s.playing = join(s.game.runDir, "playing.json"); try { writeFileSync(s.playing, JSON.stringify({ tool: name, at: new Date().toISOString(), pid: process.pid })); } catch {} }
     const keepAt = (name === "look" || name === "interact" && args.look) && args.file !== undefined ? lookFile(s.cwd, args.file) : undefined;
     if (keepAt instanceof Error) { refusedAs("invalid file argument"); return fail(keepAt.message); }
     const r = await tool(args);
     if (keepAt && !r.isError) keepPicture(r, keepAt, s.cwd);
-    if (s.game && !OWN_ERRORS.has(name)) { const g = s.game; await g.queue(() => gpuSettled(g.page)); }
+    if (takesGame && s.game && !OWN_ERRORS.has(name) && !signal.aborted) { const g = s.game; await g.queue(() => gpuSettled(g.page)); }
     // what the page ran, for the finish check; a look or play that failed is not its last look (noteTest)
-    if (s.game && NOTES_RAN.has(name) && !r.isError) { const g = s.game; const cwd = s.cwd; await g.queue(() => pageRan(g)).then(files => writeFileSync(join(g.runDir, "ran.json"), JSON.stringify({ files, hashes: contentHashes(cwd, files) }))).catch(() => {}); }
+    if (takesGame && s.game && NOTES_RAN.has(name) && !r.isError && !signal.aborted) { const g = s.game; const cwd = s.cwd; await g.queue(() => pageRan(g)).then(files => writeFileSync(join(g.runDir, "ran.json"), JSON.stringify({ files, hashes: contentHashes(cwd, files) }))).catch(() => {}); }
     // after an error's first line and the lines it threw at: a reply that began "Reloaded (sources changed)" read as that (#166)
     if (note && r.content[0]?.type === "text") r.content[0] = { type: "text", text: r.isError ? r.content[0].text.replace(/^.*(\nat .*)*/, l => `${l}\n${note.trimEnd()}`) : note + r.content[0].text };
-    if (s.game && !OWN_ERRORS.has(name) && !optimizing && r.content[0]?.type === "text") {
+    if (takesGame && s.game && !OWN_ERRORS.has(name) && !optimizing && r.content[0]?.type === "text") {
       // a look's errors lead: under eight ordinary lines about an empty frame, a page that crashed at load read as fine
       const errs = errorsText(s.game.errors.slice(from)), t = r.content[0].text;
       r.content[0] = { type: "text", text: name === "look" && errs && !r.isError ? `${errs.slice(1)}\n${t}` : t + errs };
     }
     // interact and eval tell the errors their own run raised; the ones logged since the last call (a WebGPU shader's,
     // a GPU round trip after its frame) are told here, or no reply but observe's ever named them
-    else if (s.game && BETWEEN.has(name) && r.content[0]?.type === "text") r.content[0] = { type: "text", text: r.content[0].text + errorsText(s.game.errors.slice(from, at)) };
-    if (s.game) told.set(s.game, s.game.errors.length);
+    else if (takesGame && s.game && BETWEEN.has(name) && r.content[0]?.type === "text") r.content[0] = { type: "text", text: r.content[0].text + errorsText(s.game.errors.slice(from, at)) };
+    if (takesGame && s.game) told.set(s.game, s.game.errors.length);
     return r;
-  })(), () => s.game, LONG.has(name) || optimizing, start).finally(() => { if (s.playing) rmSync(s.playing, { force: true }); s.playing = null; });
+  }, () => s.game, LONG.has(name) || optimizing, start).finally(() => { if (takesGame) { if (s.playing) rmSync(s.playing, { force: true }); s.playing = null; } });
   const arrived = Date.now(), ahead = [...s.queued], me = { name };
   s.queued.push(me);
   const run = s.calls.then(() => running.run(s, async () => {
@@ -1714,6 +1981,7 @@ function call(name: string, args: Record<string, any>, raw?: string): Promise<Re
     const waited = Date.now() - arrived;
     // one limit for the call: a rerun after a navigation with a limit of its own ran a call to 12 to 19 min (telemetry 2026-10-25)
     const start = Date.now();
+    if (req) { req.startedAt = start; req.usage?.started(start); }
     let r = await once(start); // answer() turns every failure into a reply, so this never throws
     if (r.isError && body(r).includes(NAVIGATED)) { // an engine's notes can follow the message (answer())
       const again = await once(start);
@@ -1731,23 +1999,30 @@ function call(name: string, args: Record<string, any>, raw?: string): Promise<Re
   return run;
 }
 
-const heard = new WeakMap<Game, { length: number; last?: string }>(); // where each game's server log stood when its last call began
-const heardBefore = new WeakMap<Game, { length: number; last?: string }>(); // and when the call before it began (devReloaded)
+type Heard = { length: number; last?: string; navs?: number };
+const heard = new WeakMap<Game, Heard>(); // where each game's server log stood when its last call began
+const heardBefore = new WeakMap<Game, Heard>(); // and when the call before it began (devReloaded)
 
 /** One call's reply from its run p, bound by guarded(): p's result, or its failure as a reply (a hung page, what the
     engine lacks, a navigation under the call, a closed Chrome, a protocol timeout), with the engine's notes after it.
     page() is the call's game; test/engines.test.ts drives an engine's game through here. */
-export function answer(name: string, p: Promise<Result>, page: () => Game | null, long?: boolean, start?: number): Promise<Result> {
-  // the dev server's lines since the game's last call began: Vite's reload is a timer on the page's paused clock, so a
-  // reload it sent during one call (an `eval`'s lazy import) lands in the next call that steps a frame
+export function answer(name: string, p: Promise<Result> | ((signal: AbortSignal) => Promise<Result>), page: () => Game | null, long?: boolean, start?: number): Promise<Result> {
+  // Keep the log and navigation count together so the next call can explain an intervening reload.
   const g0 = page(), log = g0?.serverLog, from = (g0 && heard.get(g0)) ?? { length: 0 };
-  if (g0) { heardBefore.set(g0, from); heard.set(g0, { length: g0.serverLog.length, last: g0.serverLog.at(-1) }); }
+  if (g0) { heardBefore.set(g0, from); heard.set(g0, { length: g0.serverLog.length, last: g0.serverLog.at(-1), navs: g0.strayNavs }); }
   const navs = g0?.strayNavs;
   return guarded(p, name, page, long, start).catch(async e => {
     const game = page();
-    if (e instanceof Hung) return fail(e.message);
+    if (e instanceof Hung) { request.getStore()?.usage?.fail("timeout"); return fail(e.message); }
+    if (e instanceof CooperativeAbort) {
+      if (e.reason === "limit") request.getStore()?.usage?.fail("timeout");
+      return fail(e.message);
+    }
     // what Firefox lacks (src/engines.ts), one line for every tool
-    if (e instanceof EngineUnsupported) return fail(`${e.what} needs chrome: reopen with browser: chrome`);
+    if (e instanceof EngineUnsupported) {
+      request.getStore()?.usage?.fail("browser");
+      return fail(`${e.what} needs chrome: reopen with browser: chrome`);
+    }
     const message = String((e as Error)?.message ?? e);
     // the page navigated under the call (a location.reload() from `eval`, a link): put it back in the harness's
     // paused, seeded state, or every later call fails the same way (twice in a row in an AA-3D cell); at the game's own
@@ -1762,13 +2037,23 @@ export function answer(name: string, p: Promise<Result>, page: () => Game | null
     // its Chrome closed while the call ran
     if (name !== "open" && gameTool(name) && gone() && await reopen().then(() => true, () => false))
       return fail(`${message}\nThe harness's Chrome closed while this ran, so the harness opened the game again: paused at frame 0. Run the call again.\n${newRun()}`);
-    // puppeteer's "Increase the 'protocolTimeout'" is nothing the agent can do (51 `look` timeouts in AA-3D 2026-10-15).
-    // A page that answered pings but not this command for 180 s (a screenshot after Chrome's GPU process died) answered
-    // no later call either: it is abandoned as a hung one is.
+    // Puppeteer protocol timeout: check liveness with a brief grace probe before abandoning the page. A responsive
+    // page (for example a slow software render that just finished) is kept alive instead of being reset to frame 0.
     const slow = /(\S+) timed out\. Increase the 'protocolTimeout'/.exec(message);
     if (!slow || !game) return fail(message);
+    request.getStore()?.usage?.fail("timeout");
+    const graceEnd = Date.now() + Math.min(GRACE_MS, 5_000);
+    let responsive = false;
+    for (;;) {
+      if (await game.alive().catch(() => false)) { responsive = true; break; }
+      if (Date.now() >= graceEnd) break;
+      await sleep(500);
+    }
+    if (responsive) {
+      return fail(`\`${name}\` stopped: ${slow[1]} hit Puppeteer's protocol timeout, but the page is still responsive and was kept alive (not reset to frame 0).${game.software ? " On this software renderer (no GPU) one frame or pass can take that long: ask for less per call (fewer frames, fewer variants, a smaller viewport)." : " Ask for less per call before trying again."}`);
+    }
     await game.abandon();
-    return fail(hung(name, `stopped: the page did not answer ${slow[1]} within 180 s (on a software renderer a frame can take half a second: ask for less per call, fewer frames, a smaller viewport)`).message);
+    return fail(hung(name, `stopped: the page did not answer ${slow[1]} within Puppeteer's protocol timeout`, game.software).message);
   }).then(r => {
     // the engine's notes since the last call (its install line, no main-thread time), once each; none in Chrome
     const said = page() ? notes(page()!.page) : [];
@@ -1821,10 +2106,12 @@ async function handle(method: string, params: any, raw?: string): Promise<unknow
     case "initialize":
       client = [params?.clientInfo?.name, params?.clientInfo?.version].filter(Boolean).join("/") || client;
       void installed(client);
+      usage ??= startUsage(client);
       return { protocolVersion: params?.protocolVersion ?? "2025-06-18", capabilities: { tools: COMPACT ? { listChanged: true } : {}, prompts: {}, resources: {} }, serverInfo: { name: "paprika3d", title: "paprika3d", version: process.env.PAPRIKA3D_VERSION ?? "0.0.0-src" }, instructions: INSTRUCTIONS };
     case "ping":
       return {};
     case "tools/list":
+      void usage?.listed();
       return { tools: listed() };
     case "prompts/list":
       return { prompts: [MAKE] };
@@ -1844,7 +2131,7 @@ async function handle(method: string, params: any, raw?: string): Promise<unknow
     case "resources/read":
       return skillResource(params?.uri);
     case "tools/call": {
-      const name = params?.name, args = params?.arguments ?? {}, start = Date.now(), req = request.getStore();
+      const name = params?.name, args = params?.arguments ?? {}, arrived = Date.now(), req = request.getStore();
       if (req) req.tool = String(name);
       log(callLine(name, args));
       const more = COMPACT && name === MORE_TOOL.name; // counted as a call like any other, so usage shows what the short list costs
@@ -1853,8 +2140,13 @@ async function handle(method: string, params: any, raw?: string): Promise<unknow
       // the names telemetry may keep: this tool's own schema's, none for a tool it does not list. A named budget is a
       // string or an object of limits, so its schema has no enum: its names stand in for one
       const props = known ? { ...more && MORE_TOOL.inputSchema.properties, ...(LISTED.find(t => (t as { name: string }).name === name) as { inputSchema?: { properties?: object } } | undefined)?.inputSchema?.properties, ...name === "perf" && { budget: { enum: Object.keys(BUDGETS) } } } : {};
-      const r = more ? moreTools(args) : await call(name, args, raw).catch(e => { event(label, args, null, Date.now() - start, { properties: props } as any, undefined, known ? undefined : "unknown tool"); throw e; });
-      event(label, args, r, Date.now() - start, { properties: props } as any, name === "open" ? req?.open : undefined, req?.refused);
+      if (usage?.active && req && toolBit(label)) {
+        req.usage = new UsageCall(label, arrived, usage.diagnostics);
+        req.usage.options(args);
+      }
+      const elapsed = () => Math.max(0, Date.now() - (req?.startedAt ?? arrived));
+      const r = more ? moreTools(args) : await call(name, args, raw).catch(e => { event(label, args, null, elapsed(), { properties: props } as any, undefined, known ? undefined : "unknown tool"); throw e; });
+      event(label, args, r, elapsed(), { properties: props } as any, name === "open" ? req?.open : undefined, req?.refused);
       return r;
     }
     default:
@@ -1879,13 +2171,14 @@ async function* lines(stream: AsyncIterable<Uint8Array>): AsyncGenerator<string>
 
 /** Serves MCP on stdin/stdout until stdin closes, then closes the game and its Chrome. */
 export async function serve(): Promise<void> {
-  const inFlight = new Map<unknown, { cancelled: boolean }>();
+  const inFlight = new Map<unknown, { cancelled: boolean; abort?: () => void }>();
   const send = (msg: unknown) => { process.stdout.write(JSON.stringify(msg) + "\n"); };
   listChanged = () => send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
   // once: a signal and stdin's end can both ask, and a request read after the first takes no new work
   let stopping: Promise<never> | undefined;
   const stop = () => stopping ??= (async () => {
     stopped = true; // first: an `open` that finishes from here on registers no server (open's halt)
+    for (const v of slots.values()) abortBg(v);
     await closeGame().catch(() => {});
     // every other slot's game too: a named game's entry kept this server's port and token after it was gone
     for (const v of slots.values()) { const g = v.game; if (!g) continue; v.game = null; await forget(v, g, v.cwd); await g.close().catch(() => {}); }
@@ -1904,7 +2197,7 @@ export async function serve(): Promise<void> {
     try { msg = JSON.parse(line); }
     catch { send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }); continue; }
     // A notification (notifications/initialized, cancelled) gets no reply; nor does a response, as the server sends no requests.
-    if (msg?.method === "notifications/cancelled") { const r = inFlight.get(msg.params?.requestId); if (r) r.cancelled = true; }
+    if (msg?.method === "notifications/cancelled") { const r = inFlight.get(msg.params?.requestId); if (r) { r.cancelled = true; r.abort?.(); } }
     if (msg?.id === undefined || msg.id === null || typeof msg.method !== "string") continue;
     const token = msg.params?._meta?.progressToken;
     const ctx: McpRequest = { cancelled: false, progress: token === undefined ? undefined : (progress: number, total: number, message: string) => send({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: token, progress, total, message } }) };
@@ -1919,10 +2212,12 @@ export async function serve(): Promise<void> {
         if (notice) r!.content![0] = { type: "text", text: t.slice(0, at) + notice + t.slice(at) };
         send({ jsonrpc: "2.0", id: msg.id, result });
         if (notice) noticeShown();
+        counted(ctx, result as Result);
       },
       (err) => {
         if (!err?.code) log(`${msg.method}: ${err?.stack ?? err}`);
         send({ jsonrpc: "2.0", id: msg.id, error: err?.code ? err : { code: -32603, message: String(err?.message ?? err) } });
+        counted(ctx);
       },
     );
   }

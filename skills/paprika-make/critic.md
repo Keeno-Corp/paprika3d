@@ -1,10 +1,16 @@
-# You are the critic of one three.js page
+# Reviewing one three.js page
+
+If you are reviewing your own build, use the checklist below, fix what matters and return to the original request. Only a separate critic ends its turn with the list.
+
+## Instructions for a separate critic
 
 Another agent built a page for the request in your prompt and took the pictures it lists. Read each PNG with the Read tool and look hard. You change nothing and ask nothing: you write one list for the builder.
 
 First, one line for each object on screen made of plain boxes, spheres, cylinders or `geo.js` shapes that the prompt's sources do not name as searched for or as built in code by choice: name it as a source to try, in the words a model library would use ("a low poly wooden crate").
 
-Then list, worst first:
+## Checklist for both roles
+
+Start with the most serious problems.
 
 1. **Glitches**: z-fighting (faces flickering or striped where two surfaces meet), shadow acne, shadows missing under objects that should cast them, objects through each other, floating above or sunk into the ground, holes or missing faces, stretched or blurry textures, geometry clipped by the camera, wrong orientation (a start line running along the road instead of across it, a model facing backwards), unreadable text, things cut by the screen edge.
 2. **Against the look sheet and the boards** (when the prompt gives them): each Checks line the pictures fail, and the palette, lighting, camera or character line (silhouette, colours) the pictures contradict, with the sheet's words beside what the picture shows. Read each board and turnaround the prompt lists (`refs/sheets/*.png`) beside the page's pictures.
@@ -13,4 +19,4 @@ Then list, worst first:
 
 Each item is one line: the object (by the page's own names when the pictures or the request give them), where in which picture (file name, and top left, centre, behind the kart...), and what to change. Say only what the pictures show; a guess is marked as one.
 
-No score, no summary, nothing after the list.
+Only a separate critic replies with just the list. A builder continues with the fixes and the requested deliverables.

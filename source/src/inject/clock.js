@@ -19,6 +19,8 @@
   const realRaf = window.requestAnimationFrame.bind(window);
   const realSetTimeout = window.setTimeout.bind(window);
   const realClearTimeout = window.clearTimeout.bind(window);
+  const realSetInterval = window.setInterval.bind(window);
+  const realClearInterval = window.clearInterval.bind(window);
   const RealDate = Date;
   const EPOCH = 1_800_000_000_000; // fixed wall-clock start, so Date.now() is the same on every run
   const FRAME0 = 60_000; // virtual time of frame 0, past any boot
@@ -60,7 +62,7 @@
   // Timers: a binary heap on (due, id), fired in order as virtual time passes them. A cleared timer stays in the heap
   // until it reaches the top (`live` maps each id to its current entry): a sorted array with shift, splice and
   // findIndex took 16 ms a frame for 10,000 timers that re-arm, and 1.3 ms for 100 debounces among 10,000 pending.
-  const timers = [], live = new Map(); let nextTimer = 1;
+  const timers = [], live = new Map(), realIds = new Map(); let nextTimer = 1, virtualTimers = 0;
   const before = (a, b) => a.due < b.due || (a.due === b.due && a.id < b.id);
   const swap = (i, j) => { const x = timers[i]; timers[i] = timers[j]; timers[j] = x; };
   const insert = (t) => {
@@ -84,13 +86,43 @@
   };
   /** The next timer to fire, or undefined; cleared ones at the top are dropped on the way. */
   const next = () => { while (timers.length && live.get(timers[0].id) !== timers[0]) drop(); return timers[0]; };
+  const VITE_STACK = /(?:\/@vite\/|@vite\/client)/;
+  let devClient = false;
+  const isViteCaller = (delay) => {
+    const d = +delay || 0;
+    if (d < 0 || d > 60_000) return false;
+    const prev = Error.stackTraceLimit;
+    let stack = "";
+    try {
+      if (typeof prev === "number") Error.stackTraceLimit = 8;
+      stack = new Error().stack || "";
+    } finally {
+      if (typeof prev === "number") Error.stackTraceLimit = prev;
+    }
+    if (VITE_STACK.test(stack)) { devClient = true; return true; }
+    return false;
+  };
   let booting = true, pumping = false;
   const add = (cb, delay, args, repeat) => {
+    virtualTimers++;
     const ms = Math.max(1, +delay || 0); // at least 1 ms, so a timer that re-arms itself cannot stall a step
     const t = { id: nextTimer++, due: now + ms, cb, args, every: repeat ? ms : 0 };
     insert(t);
     pump0();
     return t.id;
+  };
+  const addReal = (cb, delay, args, repeat) => {
+    const id = nextTimer++;
+    if (repeat) {
+      realIds.set(id, [realSetInterval(cb, delay, ...args), true]);
+    } else {
+      const rid = realSetTimeout((...a) => {
+        realIds.delete(id);
+        typeof cb === "function" ? cb(...a) : (0, eval)(String(cb));
+      }, delay, ...args);
+      realIds.set(id, [rid, false]);
+    }
+    return id;
   };
   /** True while boot still has a timer due inside BOOT_MS to fire. */
   const bootPending = () => booting && !running && !window.__game && next()?.due <= BOOT_MS;
@@ -105,13 +137,15 @@
   const pump0 = () => { if (!pumping && bootPending()) { pumping = true; boot.port2.postMessage(0); } };
   // A WebAssembly compile (Rapier's init) finishes off-thread with no timer or request to show it is pending.
   let compiling = 0;
+  const tell = (s) => { try { window.__paprika3dProgress?.(s); } catch {} };
   for (const k of ["compile", "compileStreaming", "instantiate", "instantiateStreaming"]) {
     const real = WebAssembly[k];
     if (!real) continue;
     WebAssembly[k] = function (...a) {
       const p = real.apply(WebAssembly, a);
       compiling++;
-      const done = () => { compiling--; };
+      tell("w" + compiling);
+      const done = () => { compiling--; tell("w" + compiling); };
       p.then(done, done); // runs before the caller's own then, so a continuation never sees a stale count
       return p;
     };
@@ -119,16 +153,38 @@
   // The server's watchdog hears these on its own session while the main thread is busy (src/browser.ts Game.progress):
   // a frame stepped is progress, and a WebGL link or WebGPU pipeline in flight in the GPU process holds the main thread
   // for as long as SwiftShader takes (a minute on a TSL page) without being a loop.
-  const tell = (s) => { try { window.__paprika3dProgress?.(s); } catch {} };
   let gpuCompiles = 0, told = -Infinity;
-  const linking = new Set();
-  const compiles = (d) => { gpuCompiles += d; tell("c" + (gpuCompiles + linking.size)); };
+  const linking = new Map();
+  const compileLog = [];
+  let compileTotalMs = 0, compileCount = 0, compileDepth = 0;
+  const recordCompile = (label, ms, topLevel) => {
+    if (!(ms > 0)) return;
+    compileCount++;
+    if (topLevel) compileTotalMs += ms;
+    const rounded = Math.round(ms);
+    if (rounded >= 5) {
+      const clean = String(label || "shader").replace(/\s+/g, " ").trim().slice(0, 80);
+      compileLog.push({ label: clean, ms: rounded });
+      if (compileLog.length > 200) {
+        compileLog.sort((a, b) => b.ms - a.ms);
+        compileLog.length = 100;
+      }
+      tell("d:" + rounded + ":" + clean.slice(0, 60));
+    }
+  };
+  const compiles = (d) => { gpuCompiles = Math.max(0, gpuCompiles + d); tell("c" + (gpuCompiles + linking.size)); };
   for (const C of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
     const P = C?.prototype;
     if (!P) continue;
     const link = P.linkProgram, param = P.getProgramParameter, use = P.useProgram, del = P.deleteProgram;
-    const linked = (p) => { if (linking.delete(p)) compiles(0); };
-    P.linkProgram = function (p) { linking.add(p); compiles(0); return link.apply(this, arguments); };
+    const linked = (p) => {
+      const t0 = linking.get(p);
+      if (t0 === undefined) return;
+      linking.delete(p);
+      recordCompile("webgl-program", realNow() - t0, compileDepth === 0);
+      compiles(0);
+    };
+    P.linkProgram = function (p) { if (!linking.has(p)) linking.set(p, realNow()); compiles(0); return link.apply(this, arguments); };
     P.getProgramParameter = function (p) { const r = param.apply(this, arguments); if (linking.size) linked(p); return r; };
     P.useProgram = function (p) { const r = use.apply(this, arguments); if (linking.size) linked(p); return r; };
     P.deleteProgram = function (p) { if (linking.size) linked(p); return del.apply(this, arguments); };
@@ -138,16 +194,61 @@
     const real = D[k];
     if (!real) continue;
     D[k] = function () {
+      const t0 = realNow(), label = (arguments[0] && typeof arguments[0].label === "string" && arguments[0].label) ? arguments[0].label : k;
+      const top = compileDepth === 0;
       compiles(1);
       let r;
       try { r = real.apply(this, arguments); } catch (e) { compiles(-1); throw e; }
       // a pipeline made at once compiles on the GPU timeline: done when the queue's work is
-      const done = () => compiles(-1), p = k.endsWith("Async") ? r : this.queue.onSubmittedWorkDone();
+      const done = () => { recordCompile(label, realNow() - t0, top); compiles(-1); };
+      const p = k.endsWith("Async") ? r : this.queue.onSubmittedWorkDone();
       Promise.resolve(p).then(done, done);
       return r;
     };
   }
+  // Track three.js renderer.compile / compileAsync durations so slow-load reports can name shader compile cost.
+  const wrappedRenderers = new WeakSet();
+  const wrapRendererCompile = (r) => {
+    if (!r || wrappedRenderers.has(r)) return;
+    if (typeof r.compile !== "function" && typeof r.compileAsync !== "function") return;
+    wrappedRenderers.add(r);
+    const labelOf = (obj, fallback) => {
+      const mat = obj && !Array.isArray(obj.material) ? obj.material : null;
+      return (mat && (mat.name || mat.type)) || (obj && (obj.name || obj.type)) || fallback;
+    };
+    if (typeof r.compile === "function") {
+      const orig = r.compile;
+      r.compile = function (obj) {
+        const t0 = realNow(), top = compileDepth++ === 0;
+        compiles(1);
+        try { return orig.apply(this, arguments); }
+        finally { compileDepth--; recordCompile(labelOf(obj, "compile"), realNow() - t0, top); compiles(-1); }
+      };
+    }
+    if (typeof r.compileAsync === "function") {
+      const orig = r.compileAsync;
+      r.compileAsync = function (obj) {
+        const t0 = realNow(), top = compileDepth++ === 0;
+        compiles(1);
+        let res;
+        try { res = orig.apply(this, arguments); }
+        catch (e) { compileDepth--; compiles(-1); throw e; }
+        const done = () => { compileDepth--; recordCompile(labelOf(obj, "compileAsync"), realNow() - t0, top); compiles(-1); };
+        return Promise.resolve(res).then(v => { done(); return v; }, e => { done(); throw e; });
+      };
+    }
+  };
+  if (window.__THREE_DEVTOOLS__?.addEventListener) {
+    window.__THREE_DEVTOOLS__.addEventListener("observe", (e) => wrapRendererCompile(e?.detail));
+  }
+  for (const r of window.__harness?.renderers ?? []) wrapRendererCompile(r);
   const clear = (id) => {
+    const real = realIds.get(id);
+    if (real) {
+      realIds.delete(id);
+      (real[1] ? realClearInterval : realClearTimeout)(real[0]);
+      return;
+    }
     live.delete(id);
     // a far timer set and cleared every frame never reaches the top: rebuild once cleared ones outnumber live ones
     if (timers.length > 2 * live.size + 64) {
@@ -155,8 +256,8 @@
       timers.length = 0; timers.push(...kept);
     }
   };
-  window.setTimeout = (cb, delay, ...args) => add(cb, delay, args, false);
-  window.setInterval = (cb, delay, ...args) => add(cb, delay, args, true);
+  window.setTimeout = (cb, delay, ...args) => isViteCaller(delay) ? addReal(cb, delay, args, false) : add(cb, delay, args, false);
+  window.setInterval = (cb, delay, ...args) => isViteCaller(delay) ? addReal(cb, delay, args, true) : add(cb, delay, args, true);
   window.clearTimeout = clear;
   window.clearInterval = clear;
   // Idle callbacks fired on real time, even while paused; here they are timers. The time they report left is real,
@@ -209,6 +310,7 @@
     now = end;
     const cbs = frames; frames = new Map();
     for (const cb of cbs.values()) try { cb(now); } catch (e) { reportError(e); } // one throw must not skip the rest, as in a browser
+    if (realNow() - told > 250) { told = realNow(); tell("f"); }
   }
 
   // On a software renderer (cfg.software, set by the harness once it knows) every frame, stepped or real-time, ends with
@@ -234,6 +336,7 @@
     frame((t - last) * scale);
     last = t;
     const next = () => {
+      if (realNow() - told > 250) { told = realNow(); tell("f"); }
       const wait = pace - (realNow() - began);
       if (pace && wait > 1) realSetTimeout(() => realRaf(pump(c)), wait - 1); // the frame comes a little after the timer
       else realRaf(pump(c));
@@ -252,39 +355,58 @@
     Promise.resolve(p).catch(reportError).finally(() => { realClearTimeout(t); ok(); });
   });
 
+  async function step(n = 1, dt = 1000 / 60) {
+    booting = false;
+    stepping++;
+    try { for (let i = 0; i < n; i++) {
+      frame(dt);
+      // a browser runs every microtask before the next frame; a callback that awaits an async function needs a few
+      // turns, and with one it ran every other frame. 16 turns, still no task, so nothing from outside slips in.
+      for (let k = 0; k < 16; k++) await null;
+      const h = held; held = [];
+      if (h.length) await Promise.all(h.map(settle));
+      if (cfg.software) { await sync(); if (realNow() - told > 250) { told = realNow(); tell("f"); } }
+      // a step is one main-thread task as long as its frames: a real task each second lets guarded()'s ping answer,
+      // which reads 30 s of silence as hung. The second counts across calls: feel's one-frame steps in one evaluate,
+      // each just under a second on SwiftShader, never yielded and the page was closed
+      if (realNow() - yielded > 1000) { await realTick(); yielded = realNow(); }
+    } } finally { stepping--; realTick().then(() => { yielded = realNow(); }); }
+    return now;
+  }
+
   window.__clock = {
-    /** Runs n frames of dt ms and resolves to the new time. Each frame is its own turn, as in a browser: microtasks
+    /** Runs n frames of unscaled dt ms and resolves to the new time. Each frame is its own turn, as in a browser: microtasks
         the frame queued (promise callbacks, the runtime layer's end of frame) run before the next frame starts,
         and so do the promises held so far. */
-    async step(n = 1, dt = 1000 / 60) {
-      booting = false;
-      stepping++;
-      try { for (let i = 0; i < n; i++) {
-        frame(dt);
-        // a browser runs every microtask before the next frame; a callback that awaits an async function needs a few
-        // turns, and with one it ran every other frame. 16 turns, still no task, so nothing from outside slips in.
-        for (let k = 0; k < 16; k++) await null;
-        const h = held; held = [];
-        if (h.length) await Promise.all(h.map(settle));
-        if (cfg.software) await sync();
-        // a step is one main-thread task as long as its frames: a real task each second lets guarded()'s ping answer,
-        // which reads 30 s of silence as hung. The second counts across calls: feel's one-frame steps in one evaluate,
-        // each just under a second on SwiftShader, never yielded and the page was closed
-        if (realNow() - yielded > 1000) { await realTick(); yielded = realNow(); }
-      } } finally { stepping--; realTick().then(() => { yielded = realNow(); }); }
-      return now;
+    step,
+    /** Runs n frames scaled by the current timescale (for interact and video stepping, leaving measurement callers unscaled). */
+    stepScaled(n = 1, dt = 1000 / 60) { return step(n, dt * scale); },
+    /** Awaits GPU work completion plus two real browser animation frames (bounded by a short real timeout) so Blink
+        commits DOM and WebGL/WebGPU swap-chain updates before screenshot readback. */
+    async present(timeoutMs = 250) {
+      try { await window.__harness?.sync?.(); } catch {}
+      await new Promise(ok => {
+        let done = false;
+        const finish = () => { if (done) return; done = true; realClearTimeout(t); ok(); };
+        const t = realSetTimeout(finish, timeoutMs);
+        realRaf(() => { if (!done) realRaf(finish); });
+      });
     },
     hold(p) { if (!running) held.push(p); },
-    compiling(delta) { compiling += delta; },
+    compiling(delta) { compiling = Math.max(0, compiling + delta); tell("w" + compiling); },
+    compiles: () => ({ count: compileCount, totalMs: Math.round(compileTotalMs), slowest: [...compileLog].sort((a, b) => b.ms - a.ms).slice(0, 5) }),
+    progress: (phase) => { tell(phase ? "p:" + phase : "f"); },
     now: () => now,
     realNow,
     /** Resolves after ms of real time, paused or not. */
     realSleep: (ms) => new Promise(ok => realSetTimeout(ok, ms)),
     /** Resolves on the next real task: a MessageChannel message, which Chrome does not clamp as it does a nested setTimeout(0). */
     realTick,
-    /** How many timers and animation frames were ever scheduled: a change while paused means code waits on the clock. */
-    scheduled: () => nextTimer + nextFrame,
+    /** How many virtual timers and animation frames were ever scheduled: a change while paused means code waits on the clock. */
+    scheduled: () => virtualTimers + nextFrame,
     paused: () => !running && !stepping, // a step in progress (the eval's own code stepping) is moving the clock
+    booting: () => booting,
+    devClient: () => devClient,
     pause() { running = false; },
     resume() { booting = false; if (running) return; running = true; const c = ++chain; realRaf(t => { if (c === chain) { last = t; realRaf(pump(c)); } }); },
     timescale(x) { scale = x; },

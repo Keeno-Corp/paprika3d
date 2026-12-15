@@ -24,10 +24,19 @@ const RUN_MS = 60_000; // a run past this (scaled by the host's load) is stopped
 
 export interface View { label: string; position: number[]; lookAt?: number[] }
 /** A project's modelling page; `lost` says why it can no longer be used (a crash), `dropped` that it was let go on purpose. */
-type Studio = { page: Page; watch: CDPSession; cwd: string; lost?: string; dropped?: true };
+type Studio = { page: Page; watch: CDPSession; cwd: string; lost?: string; dropped?: true; inUse: number };
 const PAGES = 4; // modelling pages at once, one per project, least recently used closed first
 /** The pages by project, least recently used first, and why a project's last page went, for its next page's note. */
 const studios = new Map<string, Studio>(), gone = new Map<string, string>();
+/** Projects with a modelling page currently being created (counted synchronously against PAGES before newPage()). */
+const openingCwd = new Set<string>();
+const waiters = new Set<() => void>();
+const wake = () => {
+  const list = [...waiters];
+  waiters.clear();
+  for (const w of list) w();
+};
+const waitSlot = () => new Promise<void>(ok => { waiters.add(ok); });
 let spills = 0;
 
 /** A path the code names, under the project, or a refusal naming the project. */
@@ -51,26 +60,60 @@ export function script(cwd: string, a: { code?: string; file?: string }): string
 }
 
 /** Drops `cwd`'s page, saying why for the note on the next one; closes it unless it is already gone. */
-function drop(cwd: string, why: string) {
+function drop(cwd: string, why: string): Promise<void> {
   const s = studios.get(cwd);
-  if (!s) return;
+  if (!s) return Promise.resolve();
   studios.delete(cwd); gone.set(cwd, why); s.dropped = true;
-  if (!s.page.isClosed()) void s.page.close().catch(() => {});
+  const closing = s.page.isClosed() ? Promise.resolve() : s.page.close().catch(() => {});
+  wake();
+  return closing;
 }
 
-/** The modelling page for `cwd`, made (and its scene loaded back from the project) when it has none or it was lost; a
-    page per project, so subagents on other projects do not reload each other's scene, up to PAGES (the least recently
-    used one closes, its scene already saved). */
-async function page(chrome: () => Promise<Browser>, cwd: string): Promise<{ page: Page; note: string }> {
-  const had = studios.get(cwd);
-  if (had && !had.lost && !had.page.isClosed() && had.page.browser().connected) { studios.delete(cwd); studios.set(cwd, had); return { page: had.page, note: "" }; }
-  if (had) drop(cwd, had.lost ?? (had.page.browser().connected ? "the page holding it was closed" : "Chrome closed"));
-  for (const [other] of studios) if (studios.size >= PAGES) drop(other, `its page was closed to make room for other projects' (${PAGES} modelling pages at most)`);
-  if (!existsSync(STUDIO)) throw new Error(`model: ${STUDIO} is missing: run bun geo/build.ts`);
-  const p = await (await chrome()).newPage(), s: Studio = { page: p, watch: await p.createCDPSession(), cwd };
-  // a crashed page never answers again (an evaluate on it waits forever): mark it, so the next call makes a new one
-  p.on("error", e => { s.lost ??= `the page holding it crashed (${String(e?.message ?? e).split("\n")[0]})`; });
+/** Acquires the modelling page for `cwd` (incrementing its active `inUse` count synchronously before returning),
+    creating it when it has none or it was lost. Reserves capacity synchronously before async `newPage()`, evicts only
+    idle LRU pages (`inUse === 0`), and waits when all `PAGES` slots are actively in use or opening. */
+async function acquire(chrome: () => Promise<Browser>, cwd: string): Promise<{ studio: Studio; note: string }> {
+  let evictedPage: Promise<void> | null = null;
+  for (;;) {
+    const had = studios.get(cwd);
+    if (had && !had.lost && !had.page.isClosed() && had.page.browser().connected) {
+      studios.delete(cwd); studios.set(cwd, had);
+      had.inUse++;
+      return { studio: had, note: "" };
+    }
+    if (had) {
+      if (had.inUse > 0) { await waitSlot(); continue; }
+      evictedPage = drop(cwd, had.lost ?? (had.page.browser().connected ? "the page holding it was closed" : "Chrome closed"));
+    }
+    if (openingCwd.has(cwd)) { await waitSlot(); continue; }
+    // Prune any dead idle pages first before evicting a healthy LRU page
+    for (const [other, st] of [...studios]) {
+      if (st.inUse === 0 && (st.lost || st.page.isClosed() || !st.page.browser().connected)) {
+        drop(other, st.lost ?? (st.page.browser().connected ? "the page holding it was closed" : "Chrome closed"));
+      }
+    }
+    if (studios.size + openingCwd.size >= PAGES) {
+      let evicted = false;
+      for (const [other, st] of studios) {
+        if (st.inUse === 0) {
+          evictedPage = drop(other, `its page was closed to make room for other projects' (${PAGES} modelling pages at most)`);
+          evicted = true;
+          break;
+        }
+      }
+      if (!evicted) { await waitSlot(); continue; }
+    }
+    openingCwd.add(cwd);
+    break;
+  }
+  let p: Page | undefined;
   try {
+    if (evictedPage) await evictedPage;
+    if (!existsSync(STUDIO)) throw new Error(`model: ${STUDIO} is missing: run bun geo/build.ts`);
+    p = await (await chrome()).newPage();
+    const s: Studio = { page: p, watch: await p.createCDPSession(), cwd, inUse: 1 };
+    // a crashed page never answers again (an evaluate on it waits forever): mark it, so the next call makes a new one
+    p.on("error", e => { s.lost ??= `the page holding it crashed (${String(e?.message ?? e).split("\n")[0]})`; });
     await p.exposeFunction("__studioRead", (path: string) => readFileSync(inside(s.cwd, path)).toString("base64"));
     await p.exposeFunction("__studioWrite", (path: string, b64: string) => {
       const to = inside(s.cwd, path);
@@ -83,13 +126,23 @@ async function page(chrome: () => Promise<Browser>, cwd: string): Promise<{ page
     await p.waitForFunction("window.__studio", { timeout: 30_000 });
     await p.addScriptTag({ content: readFileSync(GEOMETRY, "utf8") });
     await p.evaluate("__studio.ready");
-  } catch (e) { void p.close().catch(() => {}); throw e; }
-  studios.set(cwd, s);
-  const file = join(cwd, SCENE), why = gone.get(cwd) ?? "this server had no page for it yet (it started since, or another server built it)";
-  gone.delete(cwd);
-  if (!existsSync(file)) return { page: p, note: "" };
-  const n = await p.evaluate((b64: string) => (window as any).__studio.restore(b64), readFileSync(file).toString("base64"));
-  return { page: p, note: `The modelling scene was loaded back from ${SCENE} (${n} object${n === 1 ? "" : "s"} at the top) on a new page: ${why}, so variables from earlier runs are gone.\n` };
+    const file = join(cwd, SCENE), why = gone.get(cwd) ?? "this server had no page for it yet (it started since, or another server built it)";
+    gone.delete(cwd);
+    let note = "";
+    if (existsSync(file)) {
+      const n = await p.evaluate((b64: string) => (window as any).__studio.restore(b64), readFileSync(file).toString("base64"));
+      note = `The modelling scene was loaded back from ${SCENE} (${n} object${n === 1 ? "" : "s"} at the top) on a new page: ${why}, so variables from earlier runs are gone.\n`;
+    }
+    studios.set(cwd, s);
+    openingCwd.delete(cwd);
+    wake();
+    return { studio: s, note };
+  } catch (e) {
+    openingCwd.delete(cwd);
+    if (p && !p.isClosed()) void p.close().catch(() => {});
+    wake();
+    throw e;
+  }
 }
 
 /** A page lost under a call: closed, crashed, or its Chrome gone. */
@@ -99,7 +152,9 @@ const LOST = /Target closed|Session closed|Connection closed|Target crashed|Page
 async function onPage<T>(chrome: () => Promise<Browser>, cwd: string, fn: (p: Page, note: string, s: Studio) => Promise<T>, again = false): Promise<T> {
   let s: Studio | undefined, off = () => {};
   try {
-    const { page: p, note } = await page(chrome, cwd), b = p.browser(), t = s = studios.get(cwd)!;
+    const { studio, note } = await acquire(chrome, cwd);
+    s = studio;
+    const p = s.page, b = p.browser(), t = s;
     let lose: (e: Error) => void = () => {};
     const lost = new Promise<never>((_, no) => { lose = no; });
     const onCrash = (e: Error) => lose(new Error(`Target crashed (${e?.message ?? e})`)), onClose = () => { if (!t.dropped) lose(new Error("Target closed")); };
@@ -109,9 +164,18 @@ async function onPage<T>(chrome: () => Promise<Browser>, cwd: string, fn: (p: Pa
   } catch (e) {
     const why = String((e as Error)?.message ?? e).split("\n")[0]!;
     if (again || s?.dropped || !LOST.test(why)) throw e;
-    if (s) drop(cwd, s.lost ?? `the page holding it was lost (${why})`);
+    if (s) {
+      s.inUse = Math.max(0, s.inUse - 1);
+      const dead = s;
+      s = undefined;
+      drop(cwd, dead.lost ?? `the page holding it was lost (${why})`);
+      wake();
+    }
     return await onPage(chrome, cwd, (q, n, t) => fn(q, `The modelling page was lost during this call (${why}); the call ran again on a new page.\n${n}`, t), true);
-  } finally { off(); }
+  } finally {
+    off();
+    if (s) { s.inUse = Math.max(0, s.inUse - 1); wake(); }
+  }
 }
 
 /** The text a run's value or a summary becomes, cut to the cap with the whole of it in paprika3d/model/. */

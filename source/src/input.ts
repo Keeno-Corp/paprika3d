@@ -49,7 +49,10 @@ export type Trace = { first: number; last: number; min: [number, number]; max: [
     and whether every entry held. */
 export interface ActResult { before: unknown; after: unknown; changed: Record<string, unknown>; hint?: string; motion?: string; controls?: string; contact?: string; sound?: string;
   trace?: Record<string, Trace>; traceText?: string; resources?: string; expect?: string; passed?: boolean; framesRun: number; clip?: Clip; video?: Video;
-  /** with `visual`: measureVisual's answer for those names on the play's last frame */ visual?: Visual }
+  /** with `visual`: measureVisual's answer for those names on the play's last frame */ visual?: Visual;
+  /** true when the call stopped cooperatively on an AbortSignal (time limit or cancellation), keeping the page alive */ aborted?: boolean;
+  /** why the cooperative abort fired ("limit" | "cancelled" | "aborted") */ abortedReason?: string;
+  /** stepping summary captured before clearing game.stepping on a cooperative stop */ steppingInfo?: { asked: number; most?: { at: number; step: Step; frames: number }; ran: number } }
 
 const STATE = "window.__game?.observe ? __game.observe() : null";
 
@@ -233,7 +236,11 @@ export interface ActOptions { trace?: string[]; resources?: boolean; expect?: Re
   visual?: string[];
   /** The caller set the leading { state } steps already, merged, as a saved check's replay does (check.ts realize): only
       their frames run here, as one wait (contract.ts savedPlay), so the save plays what its replay will. */
-  realized?: boolean }
+  realized?: boolean;
+  /** Cooperative abort signal (call time limit or MCP cancellation): stops cleanly between step chunks, releasing transient held keys. */
+  signal?: AbortSignal;
+  /** Optional MCP progress callback for long stepped runs. */
+  progress?: (done: number, total: number, line: string) => void }
 
 const RESOURCE_SNAPSHOT = `(() => {
   const h = window.__harness, renderer = () => h?.main()?.[1].renderer ?? h?.renderers[0];
@@ -318,7 +325,7 @@ function recordable(steps: Step[], video: boolean) {
 
 /** Runs the steps in order on the page's queue and returns the state before and after, with the changed keys. Leading
     { state } steps set the scene up: the Motion line and the trace start after them, so a setup jump is never motion. */
-export function act(game: Game, steps: Step[], { trace, resources, expect, record, video: filming, visual, realized }: ActOptions = {}): Promise<ActResult> {
+export function act(game: Game, steps: Step[], { trace, resources, expect, record, video: filming, visual, realized, signal, progress }: ActOptions = {}): Promise<ActResult> {
   return game.queue(async () => {
     // all checked before any input, so a typo costs no play: an unknown step thrown mid-loop left the earlier ones played
     const bad = Array.isArray(steps) ? steps.find(s => !s || typeof s !== "object" || !KINDS.some(k => k in s)) : undefined;
@@ -339,16 +346,18 @@ export function act(game: Game, steps: Step[], { trace, resources, expect, recor
     const before = await read(), [heard, named] = await game.page.evaluate(AUDIO) as [number, number];
     const n = Array.isArray(steps) ? (i => i < 0 ? steps.length : i)(steps.findIndex(s => !isSetup(s))) : 0;
     game.stepping = Array.isArray(steps) ? stepping(steps) : undefined;
-    const setup = n ? await run(game, realized ? savedPlay(steps.slice(0, n) as Record<string, unknown>[]).actions as Step[] : steps.slice(0, n)) : { frames: 0 };
-    if (resources) await game.page.evaluate(RESOURCE_SNAPSHOT);
-    await game.page.evaluate(motionStart(statePos(n ? await read() : before))).catch(() => {});
-    if (trace) await game.page.evaluate(traceStart(trace));
+    const setup = n ? await run(game, realized ? savedPlay(steps.slice(0, n) as Record<string, unknown>[]).actions as Step[] : steps.slice(0, n), undefined, 0, undefined, signal, progress) : { frames: 0, aborted: false };
+    if (resources && !signal?.aborted) await game.page.evaluate(RESOURCE_SNAPSHOT);
+    if (!signal?.aborted) await game.page.evaluate(motionStart(statePos(n ? await read() : before))).catch(() => {});
+    if (trace && !signal?.aborted) await game.page.evaluate(traceStart(trace));
     const played = n ? steps.slice(n) : steps, heldBefore = [...game.held];
-    let clip: Clip | undefined, video: Video | undefined, hint: string | undefined, frames: number, released: number | undefined;
+    let clip: Clip | undefined, video: Video | undefined, hint: string | undefined, frames = 0, released: number | undefined, aborted: boolean | undefined = !!setup.aborted;
     // the stable build has no video (server.ts); the channel test folds at build time, so its bundle holds no mp4-muxer
-    if (process.env.PAPRIKA3D_CHANNEL !== "stable" && record === "video") {
+    if (signal?.aborted) {
+      aborted = true;
+    } else if (process.env.PAPRIKA3D_CHANNEL !== "stable" && record === "video") {
       const film = await startVideo(game, filming);
-      try { ({ hint, frames, released } = await run(game, played, undefined, n, film.frame)); }
+      try { ({ hint, frames, released, aborted } = await run(game, played, undefined, n, film.frame, signal, progress)); }
       catch (e) {
         // the video up to the failed step is still kept, and said (none after a navigation: stop() throws then)
         const v = await film.stop().catch(() => null);
@@ -361,7 +370,7 @@ export function act(game: Game, steps: Step[], { trace, resources, expect, recor
       // the clock is paused again whatever happens to the steps: a later call finds it as every other call leaves it
       // (a step that navigates is not followed while recording: the call fails as a navigation, from run() or stop()'s
       // REC_NAVIGATED, and answer() runs it again)
-      try { ({ hint, frames, released } = await run(game, played, Date.now() + RECORD_MAX_S * 1000)); }
+      try { ({ hint, frames, released, aborted } = await run(game, played, Date.now() + RECORD_MAX_S * 1000, n, undefined, signal, progress)); }
       catch (e) {
         // the clip up to the failed step is still kept, and said (none after a navigation: stop() throws then)
         const c = await stop().catch(() => null);
@@ -376,30 +385,40 @@ export function act(game: Game, steps: Step[], { trace, resources, expect, recor
       if (asked && frames < asked * 0.9) hint = [hint, `The steps asked for ${asked} frames (${(asked / 60).toFixed(1)} s at 60 Hz); the game ran ${frames} of them in that time, ${clip.median} ms apart, so each held key and wait got about ${Math.round(100 * frames / asked)}% of its frames. Leave record out to play every frame on the paused clock.`].filter(Boolean).join("\n");
     } else {
       const t0 = Date.now();
-      ({ hint, frames, released } = await run(game, played, undefined, n));
+      ({ hint, frames, released, aborted } = await run(game, played, undefined, n, undefined, signal, progress));
       // a { wait: 590 } at 280 ms a frame ran for minutes with nothing said of why
       const took = Date.now() - t0;
-      if (frames >= 30 && took > 10_000) hint = [hint, `These ${frames} frames took ${Math.round(took / 1000)} s of real time (${Math.round(took / frames)} ms a frame here): a wait counts frames, not milliseconds, and about ${Math.max(1, Math.floor(60_000 * frames / took))} fit in a minute${game.software ? " on this software renderer (no GPU)" : ""}. Ask for fewer per call, or set the moment up with a { state } step.`].filter(Boolean).join("\n");
+      if (!aborted && frames >= 30 && took > 10_000) hint = [hint, `These ${frames} frames took ${Math.round(took / 1000)} s of real time (${Math.round(took / frames)} ms a frame here): a wait counts frames, not milliseconds, and about ${Math.max(1, Math.floor(60_000 * frames / took))} fit in a minute${game.software ? " on this software renderer (no GPU)" : ""}. Ask for fewer per call, or set the moment up with a { state } step.`].filter(Boolean).join("\n");
     }
+    const stoppedEarly = Boolean(aborted || signal?.aborted);
+    const steppingInfo = stoppedEarly && game.stepping ? { asked: game.stepping.asked, most: game.stepping.most, ran: game.stepping.now() } : undefined;
     // counted before anything reads the page: an observe() that updates a matrix leaves the frame changed since its draw
-    const counted = visual ? await measureVisual(game, visual) : undefined;
-    await gpuSettled(game.page);
-    const retained = resources ? await resourceChange(game) : undefined;
+    const counted = visual && !stoppedEarly ? await measureVisual(game, visual) : undefined;
+    if (!stoppedEarly) await gpuSettled(game.page);
+    const retained = resources && !stoppedEarly ? await resourceChange(game) : undefined;
     const sampled = await game.page.evaluate("window.__harnessMotion?.end() ?? null").catch(() => null) as (NonNullable<Parameters<typeof controlsText>[0]> & { contact?: Contact | null }) | null;
     const motion = motionText(sampled, released, Array.isArray(played) ? straightKey(played, heldBefore) : undefined);
+    // Until the game places its meshes, the first movement interval has no reliable starting pose (#176).
+    if (motion && sampled?.samples[0]?.[3] === 1) hint = [hint, "Motion starts at the first drawn pose (frame 1). Distance excludes movement before that pose."].filter(Boolean).join("\n");
     const controls = Array.isArray(played) ? controlsText(sampled, played, heldBefore) : undefined;
     const contact = sampled ? contactText(sampled.name, sampled.contact) : undefined;
     game.stepping = undefined;
-    if (Array.isArray(steps)) game.played.push(...steps);
-    const rows = trace ? await game.page.evaluate("window.__harnessTrace?.end() ?? []") as unknown[][] : [];
-    const after = await read(), end = await game.page.evaluate(`({ audio: window.__harness?.audio ?? 0, names: window.__harness?.sounds?.slice(${named}) ?? [] })`) as { audio: number; names: string[] };
+    if (Array.isArray(steps) && !stoppedEarly) game.played.push(...steps);
+    const rows = trace ? await game.page.evaluate("window.__harnessTrace?.end() ?? []").catch(() => []) as unknown[][] : [];
+    const after = stoppedEarly
+      ? await Promise.race([read().catch(() => null), new Promise<null>(r => setTimeout(() => r(null), 3_000))])
+      : await read();
+    const end = stoppedEarly
+      ? { audio: heard, names: [] as string[] }
+      : await game.page.evaluate(`({ audio: window.__harness?.audio ?? 0, names: window.__harness?.sounds?.slice(${named}) ?? [] })`) as { audio: number; names: string[] };
     const sound = soundText(heard, end.audio, end.names);
     const traced = trace?.map(p => [p, traceOf(p, rows.map(r => (c => c && typeof c === "object" && !("type" in c) ? undefined : c)(r[trace.indexOf(p)])))] as const);
-    const vs = want && verdicts(want, after);
+    const vs = want && !stoppedEarly ? verdicts(want, after) : null;
     return { before, after, changed: diff(before, after), framesRun: setup.frames + frames, ...(clip && { clip }), ...(video && { video }), ...(hint ? { hint } : {}), ...(motion ? { motion } : {}), ...(controls ? { controls } : {}), ...(contact ? { contact } : {}), ...(sound ? { sound } : {}), ...(retained && { resources: retained }),
       ...(traced && { trace: Object.fromEntries(traced.flatMap(([p, t]) => t.trace ? [[p, t.trace]] : [])),
         traceText: `${rows.length > TRACE_MAX ? `Trace (the first ${TRACE_MAX} frames):\n` : ""}${traced.map(([, t]) => t.line).join("\n")}` }),
-      ...(vs && { expect: expectText(vs), passed: vs.every(v => v.ok) }), ...(counted && { visual: counted }) };
+      ...(vs && { expect: expectText(vs), passed: vs.every(v => v.ok) }), ...(counted && { visual: counted }),
+      ...(stoppedEarly && { aborted: true, abortedReason: String(signal?.reason ?? "aborted"), ...(steppingInfo && { steppingInfo }) }) };
   });
 }
 
@@ -430,24 +449,53 @@ export const GAME_WAIT_S = 5;
     __game failed every saved check. */
 export const GAME_LATE = `after ${GAME_WAIT_S} s with no frame stepped (a __game set in the animation loop or after awaiting a frame, as renderer.compileAsync does on a GPU, comes only once a frame runs: set it before that await)`;
 /** Waits up to GAME_WAIT_S of real time, no frame stepped, until window.__game has each of `keys`; whether it does. */
-export const gameUp = (game: Game, keys: string[]) => game.page.evaluate(`(async (keys) => { const up = () => keys.every(k => window.__game?.[k]);
-  for (const end = __clock.realNow() + ${GAME_WAIT_S * 1000}; !up() && __clock.realNow() < end;) await __clock.realSleep(20); return up(); })(${JSON.stringify(keys)})`)
-  // a navigation under the wait is a lost page, which the caller reloads and reruns: read as `false` it blamed the game ("no
-  // window.__game.act after 5 s", in under a second: 260 calls after an idle Vite reload, each fixed by repeating it)
-  .catch(e => { if (NAV_LOST.test(String((e as Error)?.message))) throw e; return false; }) as Promise<boolean>;
+export async function gameUp(game: Game, keys: string[], signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return false;
+  if (!signal) {
+    return game.page.evaluate(`(async (keys) => { const up = () => keys.every(k => window.__game?.[k]);
+      for (const end = __clock.realNow() + ${GAME_WAIT_S * 1000}; !up() && __clock.realNow() < end;) await __clock.realSleep(20); return up(); })(${JSON.stringify(keys)})`)
+      // a navigation under the wait is a lost page, which the caller reloads and reruns: read as `false` it blamed the game
+      .catch(e => { if (NAV_LOST.test(String((e as Error)?.message))) throw e; return false; }) as Promise<boolean>;
+  }
+  const expr = `${JSON.stringify(keys)}.every(k => window.__game?.[k])`;
+  for (const end = Date.now() + GAME_WAIT_S * 1000; !signal.aborted;) {
+    let ok = false;
+    try { ok = Boolean(await game.page.evaluate(expr)); }
+    catch (e) { if (NAV_LOST.test(String((e as Error)?.message))) throw e; return false; }
+    if (ok || Date.now() >= end) return ok;
+    await new Promise<void>(r => {
+      const t = setTimeout(() => { signal.removeEventListener("abort", onAbort); r(); }, 20);
+      const onAbort = () => { clearTimeout(t); r(); };
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+  return false;
+}
 
 /** Rethrows puppeteer's "Unknown key" with the names it takes, which its own text leaves out. */
 const keyHint = (e: Error): never => { throw e.message.startsWith("Unknown key") ? new Error(`${e.message}; use KeyboardEvent.key names (ArrowRight, a, " " for space, Enter)`) : e; };
 
 /** Runs the steps in order on the page's queue, without reading the state around them (a keypoint reads its own:
     two observe() round trips a keypoint saved). Returns a hint when a drawn wait was slow or a pointer step missed the canvas. */
-export const play = (game: Game, steps: Step[]) => run(game, steps).then(r => r.hint);
+export const play = (
+  game: Game,
+  steps: Step[],
+  opts?: { signal?: AbortSignal; progress?: (done: number, total: number, line: string) => void },
+) => run(game, steps, undefined, 0, undefined, opts?.signal, opts?.progress).then(r => r.hint);
 /** play(), with the frames the steps ran: an until step runs to its held frame (#77). With `deadline`
     (real ms, for `record`), the clock is running: each frame a step advances is 1/60 s of real time, an until reads the
     state each 1/60 s, and steps not started by the deadline are not played. A step that sends the page to another URL
     is followed: the steps after it run on the new document; `offset` is the steps before these in the agent's list. With
     `film` (for a video), every frame is drawn, one evaluate each, and filmed after it. */
-function run(game: Game, steps: Step[], deadline?: number, offset = 0, film?: () => Promise<void>): Promise<{ hint?: string; frames: number; released?: number }> {
+function run(
+  game: Game,
+  steps: Step[],
+  deadline?: number,
+  offset = 0,
+  film?: () => Promise<void>,
+  signal?: AbortSignal,
+  progress?: (done: number, total: number, line: string) => void,
+): Promise<{ hint?: string; frames: number; released?: number; aborted?: boolean }> {
   return game.queue(async () => {
     // the tool descriptions show a step ({ key, ... }) first, and agents sent one without the steps array around it
     if (!Array.isArray(steps)) throw new Error('steps must be an array of steps, as in { steps: [{ key: "ArrowRight", frames: 5 }] }');
@@ -461,22 +509,68 @@ function run(game: Game, steps: Step[], deadline?: number, offset = 0, film?: ()
     let frame = 0, released: number | undefined; // frames stepped so far, for the until lines; the frame the last key went up
     const before = game.stepping?.now() ?? 0;
     if (game.stepping) game.stepping.now = () => before + frame;
+    const progressIntervalMs = Number(process.env.PAPRIKA3D_PROGRESS_MS) || 2_000;
+    let lastProgressAt = Date.now();
+    const totalAsked = game.stepping?.asked || fixedFrames(steps);
+    const reportProgress = () => {
+      if (!progress) return;
+      const now = Date.now();
+      if (now - lastProgressAt < progressIntervalMs) return;
+      lastProgressAt = now;
+      const done = before + frame;
+      const total = Math.max(done, totalAsked || done);
+      progress(done, total, `Stepped ${done} of ${total} frames`);
+    };
     // All but a step's last frame run without drawing (devtools.js's skip: the game's logic runs, three's draw does not),
     // unless the step says draw: true: a drawn 230-frame wait took 80 s under software WebGL in an AA-3D cell, and a
     // tester's full-race `until` runs took 2 minutes drawn (2026-10-20). Trails and progressive rendering build up over
     // drawn frames, so a picture after skipped ones differs: that is what draw: true is for.
-    const SKIP = (k: number) => `(async () => { __harness.skip = true; try { await __clock.step(${k}); } finally { __harness.skip = false; } })()`;
-    const real = deadline !== undefined, wall = (ms: number) => new Promise(r => setTimeout(r, Math.max(0, Math.min(ms, deadline! - Date.now()))));
+    const STEP_SCALED = (k: number) => `(__clock.stepScaled ? __clock.stepScaled(${k}) : __clock.step(${k}))`;
+    const SKIP = (k: number) => `(async () => { __harness.skip = true; try { await ${STEP_SCALED(k)}; } finally { __harness.skip = false; } })()`;
+    const real = deadline !== undefined;
+    const wall = (ms: number) => new Promise<void>(r => {
+      const waitMs = Math.max(0, Math.min(ms, deadline! - Date.now()));
+      if (!signal || signal.aborted) { if (!signal) setTimeout(r, waitMs); else r(); return; }
+      const t = setTimeout(() => { signal.removeEventListener("abort", onAbort); r(); }, waitMs);
+      const onAbort = () => { clearTimeout(t); r(); };
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
     const step = async (n: number, draw = false) => {
+      if (signal?.aborted) return;
       // in real time, the frames the game actually ran (a slow page runs fewer than 1/60 s each), as the clip counts them
-      if (real) { const k = Math.max(0, Math.floor(n)); if (k) { await wall(k * 1000 / 60); frame = Math.max(frame, await page.evaluate(REC_FRAMES).catch(() => 0) as number); } return; }
-      if (film) { for (let k = Math.max(0, Math.floor(n)); k > 0; k--) { await page.evaluate("__clock.step(1)"); frame++; await film(); } return; }
+      if (real) { const k = Math.max(0, Math.floor(n)); if (k) { await wall(k * 1000 / 60); frame = Math.max(frame, await page.evaluate(REC_FRAMES).catch(() => 0) as number); reportProgress(); } return; }
+      if (film) {
+        for (let k = Math.max(0, Math.floor(n)); k > 0; k--) {
+          if (signal?.aborted) break;
+          await page.evaluate(STEP_SCALED(1));
+          frame++;
+          reportProgress();
+          await film();
+        }
+        return;
+      }
       for (let left = Math.max(0, Math.floor(n)); left > 0;) {
+        if (signal?.aborted) break;
         const k = Math.min(left, 10), skipped = draw ? 0 : left > k ? k : k - 1;
         if (skipped) await page.evaluate(SKIP(skipped));
-        if (k > skipped) await page.evaluate(`__clock.step(${k - skipped})`);
+        if (signal?.aborted) { frame += skipped; reportProgress(); break; }
+        if (k > skipped) await page.evaluate(STEP_SCALED(k - skipped));
         left -= k; frame += k;
+        reportProgress();
       }
+    };
+    // Pointer steps right after open or reload run before any three.js frame has drawn: step one frame first when the
+    // clock is paused so h.pick() and page raycasters see rendered camera matrices and meshes without freezing record: true.
+    let drawn = false;
+    const ensureDrawn = async () => {
+      if (drawn || real) return;
+      drawn = true;
+      await page.evaluate(`(async () => {
+        const h = window.__harness;
+        if (!h || h.firstFrameAt != null || !window.__clock?.paused?.()) return;
+        if (!h.scenes?.length || !h.renderers?.some(r => typeof h.raw?.get(r) === "function")) return;
+        await __clock.step(1);
+      })()`).catch(() => {});
     };
     const untils: string[] = [];
     let slow = 0; // the longest wait drawn on request that took over 20 s
@@ -488,30 +582,49 @@ function run(game: Game, steps: Step[], deadline?: number, offset = 0, film?: ()
     const aim = async (kind: string, x: number, y: number, dom = true) => {
       three ??= await threeUrl(game, String(await page.evaluate("__harness.revision")));
       // a visible control under the pointer ("" from hit) took the click: nothing to say, and nothing in the scene under it
-      const [on, at] = await page.evaluate(`(async () => { const on = ${dom} && __harness.hit(${+x}, ${+y}); return [on, on === "" ? null : await __harness.pick(${+x}, ${+y}, ${JSON.stringify(three)})]; })()`)
-        .catch(() => [null, null]) as [string | null | false, string | null];
+      const [px, py, on, at] = await page.evaluate(`(async () => {
+        const [x, y] = __harness.layoutPoint(${+x}, ${+y}), on = ${dom} && __harness.hit(x, y);
+        return [x, y, on, on === "" ? null : await __harness.pick(x, y, ${JSON.stringify(three)}).catch(() => null)];
+      })()`).catch(() => [x, y, null, null]) as [number, number, string | null | false, string | null];
       if (on && !missed.has(on)) missed.set(on, `${kind} at (${x}, ${y})`);
       if (at && !over.has(at.split(" (")[0]!)) over.set(at.split(" (")[0]!, `${kind} at (${x}, ${y}): over ${at}`);
+      return [px, py] as const;
     };
     // a { key, frames: 0 } press stays down until a later step has run a frame, so two keys share one (a diagonal):
     // released before any frame ran, it moved nothing
     const pending: KeyInput[] = [];
-    const release = async () => { for (const k of pending.splice(0)) { await page.keyboard.up(k); game.held.delete(k); released = frame; } };
+    // Track any transient key currently held by a `{ key, frames }` step or paired with a later `{ key, down: false }`
+    // step so cooperative aborts always send keyup and clear game.held.
+    const transient = new Set<KeyInput>();
+    const pairedDown = new Set<KeyInput>();
+    const releaseKey = async (k: KeyInput) => {
+      await page.keyboard.up(k).catch(() => {});
+      game.held.delete(k);
+      released = frame;
+    };
+    const release = async () => { for (const k of pending.splice(0)) await releaseKey(k); };
+    const releaseOnAbort = async () => {
+      for (const k of [...transient]) { transient.delete(k); await releaseKey(k); }
+      await release();
+      for (const k of [...pairedDown]) { pairedDown.delete(k); await releaseKey(k); }
+    };
     let cut = -1; // the first step a recording's deadline left unplayed
     // the page's URL, and the last step that sent input (named when the page navigates: the commit lags the key event, so
     // the error can surface in a later step)
     let url = page.url(), input: string | undefined;
-    const one = async (s: Step) => {
+    const one = async (s: Step, idx: number) => {
       const frames = "frames" in s && s.frames !== undefined ? s.frames : 1, from = frame;
       // action first: its open fields would otherwise match every other step's `in` check
       if ("action" in s) {
         const { frames: _, ...call } = s;
-        const ok = await gameUp(game, ["act"]) && await page.evaluate(call => { const g = (window as any).__game; if (!g?.act) return false; g.act(call); return true; }, call);
+        const ok = await gameUp(game, ["act"], signal) && await page.evaluate(call => { const g = (window as any).__game; if (!g?.act) return false; g.act(call); return true; }, call);
+        if (signal?.aborted) return;
         if (!ok) throw new Error(`action "${s.action}": no window.__game.act ${GAME_LATE}`);
         await step(frames, s.draw === true);
       } else if ("state" in s) {
         if (!s.state || typeof s.state !== "object" || Array.isArray(s.state)) throw new Error("state step needs an object for window.__game.setState, as { state: { player: { x: 2, z: 0 } } }");
-        const ok = await gameUp(game, ["setState"]) && await page.evaluate(st => { const g = (window as any).__game; if (!g?.setState) return false; g.setState(st); return true; }, s.state as any);
+        const ok = await gameUp(game, ["setState"], signal) && await page.evaluate(st => { const g = (window as any).__game; if (!g?.setState) return false; g.setState(st); return true; }, s.state as any);
+        if (signal?.aborted) return;
         if (!ok) throw new Error(`state step: no window.__game.setState ${GAME_LATE}`);
         await step(frames, s.draw === true); // so the drawn pose follows the state
       } else if ("pad" in s) {
@@ -545,19 +658,20 @@ function run(game: Game, steps: Step[], deadline?: number, offset = 0, film?: ()
         // (look's redraw covers a page drawn straight to the screen); replay look's DRAW here when a tester hits it
         // a saved visual check counts the frame its play ends on, so its untils draw: the frame one ends on is not known
         // until it has run, and run without drawing it left the canvas on the frame before
-        const one = s.draw || film || visualArmed(game) ? "await __clock.step(1);" : "__harness.skip = true; try { await __clock.step(1); } finally { __harness.skip = false; }";
+        const oneFrame = s.draw || film || visualArmed(game) ? `await ${STEP_SCALED(1)};` : `__harness.skip = true; try { await ${STEP_SCALED(1)}; } finally { __harness.skip = false; }`;
         // in real time a read every 1/60 s, with the game frames run so far: reads come 20-30 % fewer than frames
-        while (!vs.every(v => v.ok) && n < max && frame - at < max && !(real && Date.now() >= deadline)) {
+        while (!signal?.aborted && !vs.every(v => v.ok) && n < max && frame - at < max && !(real && Date.now() >= deadline)) {
           if (real) { const [st, f] = await page.evaluate(`(async () => { await __clock.realSleep(${1000 / 60}); return [${STATE}, ${REC_FRAMES}]; })()`) as [unknown, number]; vs = verdicts(want, st); frame = Math.max(frame, f); }
-          else { vs = verdicts(want, await page.evaluate(`(async () => { ${one} return ${STATE}; })()`)); frame++; if (film) await film(); }
+          else { vs = verdicts(want, await page.evaluate(`(async () => { ${oneFrame} return ${STATE}; })()`)); frame++; if (film) await film(); }
           n++;
+          reportProgress();
         }
         untils.push(vs.every(v => v.ok) ? `until: ${vs.map(v => `${v.path} ${v.cond}`).join(", ")} held at frame ${frame}`
           : `until: not met in ${frame - at} frames (${vs.filter(v => !v.ok).map(v => `${v.path} ${show(v.got)}, expected ${v.want}`).join("; ")})`);
       } else if ("wait" in s) {
         const n = Math.max(0, Math.floor(s.wait)), t = Date.now();
         await step(n, s.draw === true);
-        if (s.draw === true && n >= 60 && Date.now() - t > 20_000) slow = Math.max(slow, n);
+        if (!signal?.aborted && s.draw === true && n >= 60 && Date.now() - t > 20_000) slow = Math.max(slow, n);
       } else if ("clock" in s) {
         // the clock tool's pause, resume and time scale, as a step; its step n is { wait: n }
         const c = s.clock;
@@ -566,20 +680,38 @@ function run(game: Game, steps: Step[], deadline?: number, offset = 0, film?: ()
         await step(frames, s.draw === true);
       } else if ("key" in s) {
         const key = s.key as KeyInput;
-        if (s.down === false) { await page.keyboard.up(key).catch(keyHint); game.held.delete(key); released = frame; }
-        else { await page.keyboard.down(key).catch(keyHint); game.held.add(key); }
-        await step(frames, s.draw === true);
-        if (s.down === undefined && frames === 0) pending.push(key);
-        else if (s.down === undefined) { await page.keyboard.up(key); game.held.delete(key); released = frame; }
+        if (s.down === false) {
+          await page.keyboard.up(key).catch(keyHint);
+          game.held.delete(key);
+          pairedDown.delete(key);
+          released = frame;
+          await step(frames, s.draw === true);
+        } else {
+          await page.keyboard.down(key).catch(keyHint);
+          game.held.add(key);
+          const hasLaterUp = s.down === true && steps.slice(idx + 1).some(later => "key" in later && later.key === key && later.down === false);
+          if (hasLaterUp) pairedDown.add(key);
+          if (s.down === undefined && frames > 0) transient.add(key);
+          try {
+            await step(frames, s.draw === true);
+          } finally {
+            if (s.down === undefined && frames > 0 && transient.delete(key)) {
+              await releaseKey(key);
+            }
+          }
+          if (s.down === undefined && frames === 0) pending.push(key);
+        }
       } else if ("mouse" in s && "relative" in s) {
         // movement under pointer lock (mouse look): Chrome reports movementX/Y 0 for CDP mouse moves, so an AA-3D agent
         // read "yaw change 0.000, locked true" and dropped its pointer lock; the events carry the movement themselves
+        await ensureDrawn();
         const [dx, dy] = s.relative;
         await page.evaluate(`(() => { const t = document.pointerLockElement ?? __harness.canvas() ?? document.body, o = { bubbles: true, movementX: ${+dx}, movementY: ${+dy} };
           t.dispatchEvent(new PointerEvent("pointermove", { ...o, pointerType: "mouse", isPrimary: true })); t.dispatchEvent(new MouseEvent("mousemove", o)); })()`);
         await step(frames, s.draw === true);
       } else if ("wheel" in s) {
-        if (s.x !== undefined && s.y !== undefined) { await aim("wheel", s.x, s.y); await page.mouse.move(s.x, s.y); }
+        await ensureDrawn();
+        if (s.x !== undefined && s.y !== undefined) await page.mouse.move(...await aim("wheel", s.x, s.y));
         await page.mouse.wheel({ deltaY: s.wheel });
         await step(frames, s.draw === true);
       } else if ("resize" in s) {
@@ -601,12 +733,13 @@ function run(game: Game, steps: Step[], deadline?: number, offset = 0, film?: ()
         if (!["click", "dblclick", "down", "up", "move"].includes(s.mouse)) throw new Error(`unknown mouse verb ${JSON.stringify(s.mouse)}: use click, dblclick, down, up or move`);
         // without numbers CDP fails with a 141 B "Failed to deserialize params.x" protocol error
         if (!Number.isFinite(s.x) || !Number.isFinite(s.y)) throw new Error(`mouse step ${JSON.stringify(s)} needs numbers x and y: { mouse: "click"|"down"|"up"|"move", x, y }`);
+        await ensureDrawn();
         const { mouse } = page, opts = { button: s.button }, held = `mouse:${s.button ?? "left"}`;
-        await aim(`mouse ${s.mouse}`, s.x, s.y, s.mouse !== "move" || game.held.has(held)); // an element over the canvas takes only a press or drag
-        if (s.mouse === "click") await mouse.click(s.x, s.y, opts);
-        else if (s.mouse === "dblclick") await mouse.click(s.x, s.y, { ...opts, count: 2 });
+        const point = await aim(`mouse ${s.mouse}`, s.x, s.y, s.mouse !== "move" || game.held.has(held)); // an element over the canvas takes only a press or drag
+        if (s.mouse === "click") await mouse.click(...point, opts);
+        else if (s.mouse === "dblclick") await mouse.click(...point, { ...opts, count: 2 });
         else {
-          await mouse.move(s.x, s.y);
+          await mouse.move(...point);
           // a button an earlier call left down stays down rather than failing the call ("'left' is already pressed": a
           // drag split over two `interact` calls in an AA-3D cell), and an up of a button that is not down does nothing
           if (s.mouse === "down" && !game.held.has(held)) { await mouse.down(opts); game.held.add(held); }
@@ -615,40 +748,46 @@ function run(game: Game, steps: Step[], deadline?: number, offset = 0, film?: ()
         await step(frames, s.draw === true);
       } else if ("touch" in s) {
         if (!["start", "move", "end", "tap"].includes(s.touch)) throw new Error(`unknown touch verb ${JSON.stringify(s.touch)}: use start, move, end or tap`);
+        await ensureDrawn();
         const t = page.touchscreen;
-        if (s.touch !== "end") await aim(`touch ${s.touch}`, s.x, s.y);
-        if (s.touch === "tap") await t.tap(s.x, s.y);
-        else if (s.touch === "start") await t.touchStart(s.x, s.y);
-        else if (s.touch === "move") await t.touchMove(s.x, s.y);
-        else await t.touchEnd();
+        if (s.touch === "end") await t.touchEnd();
+        else {
+          const point = await aim(`touch ${s.touch}`, s.x, s.y);
+          if (s.touch === "tap") await t.tap(...point);
+          else if (s.touch === "start") await t.touchStart(...point);
+          else await t.touchMove(...point);
+        }
         await step(frames, s.draw === true);
       } else throw new Error(`unknown step: ${JSON.stringify(s)}`);
       if (frame > from) await release();
     };
     for (const [i, s] of steps.entries()) {
+      if (signal?.aborted) break;
       if (real && Date.now() >= deadline) { cut = i; break; }
       const kind = kindOf(s), v = (s as Record<string, unknown>)[kind];
       if (!["state", "until", "wait", "clock"].includes(kind)) input = `${kind === "key" ? v : typeof v === "string" ? `${kind} ${v}` : kind} (step ${offset + i + 1})`;
-      try { await one(s); } catch (e) {
+      try { await one(s, i); } catch (e) {
+        if (signal?.aborted) { await releaseOnAbort(); break; }
         // a recording is not followed: its clip and running clock are the old document's, so act() fails and answer() runs it again
         if (real || !(e instanceof Error && NAV_LOST.test(e.message))) throw e;
         const to = await game.settle().catch(() => { throw e; }); // no page booted there (about:blank): answer() puts the game's back, as before
         if (to === url) throw e; // the same URL is a live reload or location.reload(): the call is run again on the page put back (#135)
         // the step sent the page somewhere (location.replace('?plan=B') on a key): the new document booted under the harness, so
         // the rest of the call runs there; replaying every step reran a toggle and cancelled it (#142)
-        url = to; pending.length = 0; // settle() let go of the old document's keys
+        url = to; drawn = false; pending.length = 0; transient.clear(); pairedDown.clear(); // settle() let go of the old document's keys
         const u = new URL(to);
         untils.push(`${input ?? `step ${offset + i + 1}`} navigated to ${u.pathname + u.search + u.hash}; the rest of the call ran there, from its frame 0.`);
-        game.url = to; // shortcut: a saved check or sheet cell whose step navigates starts its next run there (reload() keeps the current URL); upgrade with a home URL apart from game.url when a check needs one
+        game.url = to; // reflects current location; game.homeUrl stays immutable so reload() returns to the opened URL
       }
     }
-    await release();
+    if (signal?.aborted) await releaseOnAbort();
+    else await release();
     // a heavy software-rendered page (1.7 s a frame) reached the cap before the moment the agent wanted to show
     if (cut >= 0) untils.push(`record: ${RECORD_MAX_S} s of real time passed before step ${cut + 1} of ${steps.length}, so it and the steps after it were not played. To show a later moment, play the steps before it in a call without record, then record only the moment${process.env.PAPRIKA3D_CHANNEL !== "stable" ? '; record: "video" films every frame on the paused clock, however slow the page' : ""}.`);
     const hints = [...untils, ...[...missed].map(([on, at]) => `${at} landed on ${on}, not the canvas: listeners on the canvas never got it.`), ...over.values(),
       ...slow ? [`A ${slow}-frame wait took over 20 s drawing every frame: leave draw: true out unless the picture builds up over frames.`] : [],
-      ...scrolled ? [await page.evaluate(SCROLL) as string] : []];
-    return { hint: hints.length ? hints.join("\n") : undefined, frames: frame, released };
+      ...scrolled && !signal?.aborted ? [await page.evaluate(SCROLL) as string] : []];
+    return { hint: hints.length ? hints.join("\n") : undefined, frames: frame, released, ...(signal?.aborted ? { aborted: true } : {}) };
   });
 }
 

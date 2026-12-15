@@ -16,7 +16,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { join, resolve } from "node:path";
 import { deflateSync, inflateSync } from "node:zlib";
 import type { Game, HarnessPage } from "./browser.ts";
-import { gpuLine, harnessLoads, uniq } from "./browser.ts";
+import { CooperativeAbort, gpuLine, harnessLoads, uniq } from "./browser.ts";
 import { isEnterprise } from "./enterprise.ts";
 import { VIEWPORTS } from "./contract.ts";
 import { act, gameUp, play, GAME_LATE, type Step } from "./input.ts";
@@ -32,7 +32,7 @@ export interface OnScreen { name: string; coverage: number; bbox: [x0: number, y
 
 /** A named object no look of this run has seen: the longest side of its world box and where it is against the camera.
     `group`: its nearest named ancestor below the scene; `own`: what covers it (`over`) is inside that ancestor. */
-export interface NeverVisible { name: string; size: number; where: "in view" | "behind the camera" | "outside the view" | "no geometry" | "hidden" | "own shader"; over?: string; group?: string; own?: true }
+export interface NeverVisible { name: string; size: number; where: string; over?: string; group?: string; own?: true }
 
 /** A page element over the canvas (`__harness.covers()`): the share of the canvas it shows over and of the clicks there it takes. */
 export interface Cover { what: string; over: number; clicks: number; opacity: number; background: string | null }
@@ -60,6 +60,7 @@ export interface Seam {
   labels: { count: number; kinds: string[]; overlap: number; off: number; cut: number; list: { what: string; box: OnScreen["bbox"] | null; overlaps: boolean; cut: boolean }[] } | null;
 }
 export interface Look { picture: string; ids: string; onScreen: OnScreen[]; neverVisible: NeverVisible[];
+  advancedFrom?: number;
   /** background below the horizon (past the world's edge): its share of the picture and its box */ edge?: { share: number; bbox: OnScreen["bbox"] };
   /** named objects an earlier look of this run saw that are now behind the camera or outside the view */ left?: { name: string; where: string; group?: string }[]; covers: Cover[]; subject: Subject | { name: string; absent: true } | null; pixels?: Pixels; canvas?: Canvas; seam?: Seam;
   /** an opaque page element over 90% or more of the canvas (its `what`): the picture's pixels are its, so Surface, Depth, Stands out and the objects' hues are left out */ veil?: string;
@@ -70,6 +71,7 @@ export interface Look { picture: string; ids: string; onScreen: OnScreen[]; neve
   /** the page's frame (FRAME) this look pictured */ frame?: number;
   /** the sizes of the render targets the last frame drew into when none of its calls drew to the screen (#130) */ offscreen?: string[];
   /** with `offscreen`: the page has drawn no scene to the screen yet, so it is a game still loading, not a target left bound */ loading?: true;
+  /** set when no verified draw reached the screen (offscreen-only, cleared canvas without redraw, failed/empty screen draw, or lost context) */ noScreenDraw?: string;
   /** no part of the picture changed since the last look, though these keys of observe() did, top-level numbers aside (#130) */ unchanged?: string[];
   /** the Pixels, Hues and Stands out numbers are within 5 points of the last look's: the reply folds them unless one flags something */ numbersSame?: boolean;
   /** mean [brightness, saturation] of the nearest and farthest third of named objects (9 or more on screen), and whether the scene has fog */
@@ -109,27 +111,64 @@ const VIEW = "const h = window.__harness, [scene, { renderer: r, camera: c0 }] =
 // whose glow pass and upscale share one quad came out with the whole frame added to its sky (rgb 13,17,25 pictured
 // as 70,83,105), and an agent spent nine calls proving the picture wrong. A camera moved for one picture still needs it.
 const DRAW = `(() => { const h = window.__harness, saved = new Map(), nodes = new Map();
+  window.__clock?.progress?.("draw");
   let frame = h.frame;
   if (!frame.length) { ${VIEW} frame = [{ r, target: null, scene, camera, auto: [true, true, true, true] }]; }
+  const clearOf = (r) => { if (typeof r.getClearColor !== "function") return null; let hex = 0; try { r.getClearColor({ copy(c) { hex = c.getHex(); return this; } }); } catch { return null; } return [hex, r.getClearAlpha?.() ?? 1]; };
+  const vec4Of = (r, fn) => { if (typeof fn !== "function") return null; let out = null; try { fn.call(r, { copy(v) { out = [v.x, v.y, v.z, v.w]; return this; } }); } catch {} return out; };
   h.depth++;
   try {
     for (const e of frame) {
       const r = e.r;
-      if (!saved.has(r)) saved.set(r, [r.getRenderTarget(), r.autoClear, r.autoClearColor, r.autoClearDepth, r.autoClearStencil, { ...r.info.render }, r.toneMapping, r.outputColorSpace]);
+      if (!saved.has(r)) saved.set(r, [r.getRenderTarget(), r.autoClear, r.autoClearColor, r.autoClearDepth, r.autoClearStencil, { ...r.info.render }, r.toneMapping, r.outputColorSpace, clearOf(r), vec4Of(r, r.getViewport), vec4Of(r, r.getScissor), typeof r.getScissorTest === "function" ? !!r.getScissorTest() : null]);
       // PassNode renders once per NodeFrame. Refresh its render-preparation cache, not the frame or node time.
       const nf = r._nodes?.nodeFrame;
       if (nf && !nodes.has(nf)) { nodes.set(nf, nf.updateBeforeMap); nf.updateBeforeMap = new WeakMap(); }
       r.setRenderTarget(e.target);
+      if (e.target === null && !h.probeScissor) {
+        if (e.vp && r.setViewport) r.setViewport(e.vp[0], e.vp[1], e.vp[2], e.vp[3]);
+        if (e.sc && r.setScissor) r.setScissor(e.sc[0], e.sc[1], e.sc[2], e.sc[3]);
+        if (typeof e.sct === "boolean" && r.setScissorTest) r.setScissorTest(e.sct);
+      }
+      if (e.cc && r.setClearColor) r.setClearColor(e.cc[0], e.cc[1]);
       if (e.clear) r.clear(...e.clear);
-      else { [r.autoClear, r.autoClearColor, r.autoClearDepth, r.autoClearStencil] = e.auto; if (e.out) [r.toneMapping, r.outputColorSpace] = e.out; h.raw.get(r).call(r, e.scene, e.camera && h.lookCam?.from === e.camera ? h.lookCam.to : e.camera); }
+      else {
+        [r.autoClear, r.autoClearColor, r.autoClearDepth, r.autoClearStencil] = e.auto;
+        if (e.out) [r.toneMapping, r.outputColorSpace] = e.out;
+        const hadO = "override" in e, prevO = hadO ? e.scene.overrideMaterial : null;
+        const hadM = "mat" in e, prevM = hadM ? e.scene.material : null;
+        const mat = hadM ? e.mat : e.scene?.material;
+        const hadU = Array.isArray(e.qu) && mat?.uniforms, prevU = hadU ? [] : null;
+        const hadB = "qb" in e && mat && !Array.isArray(mat), prevB = hadB ? mat.blending : 0;
+        if (hadO) e.scene.overrideMaterial = e.override;
+        if (hadM) e.scene.material = e.mat;
+        if (hadU) for (const [k, v] of e.qu) { const u = mat.uniforms[k]; if (u) { prevU.push([u, u.value]); u.value = v; } }
+        if (hadB) mat.blending = e.qb;
+        try {
+          h.raw.get(r).call(r, e.scene, e.camera && h.lookCam?.from === e.camera ? h.lookCam.to : e.camera);
+          if (e.target === null) h.cleared?.delete(r);
+        } finally {
+          if (prevU) for (const [u, v] of prevU) u.value = v;
+          if (hadB) mat.blending = prevB;
+          if (hadO) e.scene.overrideMaterial = prevO;
+          if (hadM) e.scene.material = prevM;
+        }
+      }
     }
   } finally {
     h.depth--;
     for (const [nf, before] of nodes) nf.updateBeforeMap = before;
-    for (const [r, [target, a, c, d, s, info, tone, space]] of saved) {
+    for (const [r, [target, a, c, d, s, info, tone, space, cc, vp, sc, sct]] of saved) {
       r.setRenderTarget(target); r.autoClear = a; r.autoClearColor = c; r.autoClearDepth = d; r.autoClearStencil = s; r.toneMapping = tone; r.outputColorSpace = space;
+      if (cc && r.setClearColor) r.setClearColor(cc[0], cc[1]);
+      if (target === null && !h.probeScissor) {
+        if (vp && r.setViewport) r.setViewport(vp[0], vp[1], vp[2], vp[3]);
+        if (sc && r.setScissor) r.setScissor(sc[0], sc[1], sc[2], sc[3]);
+        if (typeof sct === "boolean" && r.setScissorTest) r.setScissorTest(sct);
+      }
       Object.assign(r.info.render, info);
     }
+    window.__clock?.progress?.("draw-done");
   }
 })()`;
 
@@ -145,8 +184,12 @@ const HUE = `const HUES = ["red", "orange", "yellow", "green", "cyan", "blue", "
 // In three pieces, so MEASURE builds the same WebGL id material (ID_MAT) without a look having run.
 const PASS_HEAD = `(async (url, shot, cell) => { ${HUE}
   ${VIEW} const L = window.__harnessLook ??= {};
-  // a mesh or sprite seen through: transparent below half opacity, or additive (an engine glow adds light over what is behind it)
-  L.see = o => { const m = [o.material].flat()[0]; return !!((o.isMesh || o.isSprite) && m && (m.transparent && m.opacity < 0.5 || m.blending === 2)); };
+  // a mesh, sprite, points or line seen through: transparent below half opacity, additive, or transmissive glass
+  L.see = o => {
+    const mats = [o.material].flat().filter(Boolean);
+    if (!((o.isMesh || o.isSprite || o.isPoints || o.isLine) && mats.length)) return false;
+    return mats.some(m => (m.transparent && m.opacity < 0.5) || m.blending === 2 || (m.transmission ?? 0) > 0);
+  };
   if (!L.mat && r.isWebGPURenderer) { // a node material: WebGPURenderer draws no GLSL, on either of its backends
     const R = window.__threeRuntime?.THREE, T = R?.MeshBasicNodeMaterial ? R : await import(url);
     L.from = T === R ? "runtime" : url;
@@ -165,28 +208,35 @@ const PASS_HEAD = `(async (url, shot, cell) => { ${HUE}
     L.mat.fragmentNode = L.idColor = vec4(byte(0), byte(8), byte(16), 1); // the whole output: no tone mapping or colour space
     const one = (k) => float(id.shiftRight(k).bitAnd(255)).div(255);
     L.idOne = vec4(one(0), one(8), one(16), 1); // a Sprite drawn sprite.count times is one object, every copy its one id
+    if (T.TSL.batchIndirectIndex) {
+      const nb = id.add(int(T.TSL.batchIndirectIndex));
+      const bByte = (k) => float(nb.shiftRight(k).bitAnd(255)).div(255);
+      L.idBatch = vec4(bByte(0), bByte(8), bByte(16), 1);
+    }
     L.Sprite = r.library?.getMaterialNodeClass?.("SpriteMaterial") ?? T.SpriteNodeMaterial;
     L.Points = r.library?.getMaterialNodeClass?.("PointsMaterial") ?? T.PointsNodeMaterial;
-    // a cut-out card (alphaTest: grass, leaves), a mesh drawn from its back or both sides (a BackSide sky sphere)
-    // and a Sprite (its own vertex code places it, and a SpriteNodeMaterial's positionNode each copy of it) draw
-    // in a second pass in a material of their own that drops the texels their material drops (three's own map, alphaMap,
-    // opacity and alphaTest) and keeps its side, its output the id; one per source material
+    // a cut-out card (alphaTest: grass, leaves), a mesh drawn from its back or both sides (a BackSide sky sphere),
+    // a displaced mesh, a BatchedMesh, and a Sprite draw in a material of their own that keeps their visibility/shape,
+    // its output the id; separate caches for opaque cuts and non-occluding see-through/additive passes
     L.cuts = new WeakMap();
+    L.seeCuts = new WeakMap();
     // an InstancedMesh in a SpriteNodeMaterial (a bullet batch) is placed by the sprite's vertex code too: a mesh
     // material takes its positionNode as every vertex's position, so each quad shrank to a point
     L.sprite = o => !!(o.isSprite || o.material?.isSpriteNodeMaterial);
-    L.cut = (m, o) => {
-      let c = L.cuts.get(m);
+    L.cut = (m, o, noDepthWrite = false) => {
+      const cache = noDepthWrite ? L.seeCuts : L.cuts;
+      let c = cache.get(m);
       // a Sprite in a PointsNodeMaterial is a point of its size in pixels (three's GPU particles): as a plain sprite each copy
       // drew a unit quad, unattenuated the whole frame, and hid every object behind it
-      const spr = L.sprite(o), pts = spr && !o.isPoints && m.isPointsNodeMaterial;
-      if (!c) { c = pts ? new L.Points() : spr ? new L.Sprite() : new L.Basic(); c.fog = false; c.toneMapped = false; c.transparent = false; c.depthWrite = true; L.cuts.set(m, c); }
+      const spr = L.sprite(o), pts = (spr && !o.isPoints && m.isPointsNodeMaterial) || o.isPoints;
+      if (!c) { c = pts ? new L.Points() : spr ? new L.Sprite() : new L.Basic(); c.fog = false; c.toneMapped = false; c.transparent = false; c.depthWrite = !noDepthWrite; cache.set(m, c); }
       // a Sprite's copies, and a mesh's instances whose count its indirect buffer holds (a GPU-culled forest), are one object: every copy its one id
-      const out = o.isSprite || o.geometry?.indirect ? L.idOne : L.idColor;
+      const out = o.isSprite || o.geometry?.indirect ? L.idOne : o.isBatchedMesh && L.idBatch ? L.idBatch : L.idColor;
       if (c.outputNode !== out) { c.outputNode = out; c.needsUpdate = true; }
-      if (c.map !== m.map || c.alphaMap !== m.alphaMap || c.positionNode !== (m.positionNode ?? null) || c.maskNode !== (m.maskNode ?? null) || (spr && (c.scaleNode !== m.scaleNode || c.rotationNode !== m.rotationNode))) c.needsUpdate = true;
-      // its positionNode and maskNode too: a clipmap terrain's levels drew flat at y = 0 and unmasked, covering the rider
-      Object.assign(c, { map: m.map ?? null, alphaMap: m.alphaMap ?? null, alphaTest: m.alphaTest, opacity: m.opacity, side: m.side ?? 0, positionNode: m.positionNode ?? null, maskNode: m.maskNode ?? null });
+      const dMap = m.displacementMap ?? null;
+      if (c.map !== (m.map ?? null) || c.alphaMap !== (m.alphaMap ?? null) || c.displacementMap !== dMap || c.positionNode !== (m.positionNode ?? null) || c.maskNode !== (m.maskNode ?? null) || (spr && (c.scaleNode !== (m.scaleNode ?? null) || c.rotationNode !== (m.rotationNode ?? null)))) c.needsUpdate = true;
+      // its positionNode, maskNode and displacementMap too: displaced terrain must occlude what sits beneath it
+      Object.assign(c, { map: m.map ?? null, alphaMap: m.alphaMap ?? null, alphaTest: m.alphaTest, opacity: m.opacity, side: m.side ?? 0, positionNode: m.positionNode ?? null, maskNode: m.maskNode ?? null, displacementMap: dMap, displacementScale: m.displacementScale ?? 1, displacementBias: m.displacementBias ?? 0, depthWrite: !noDepthWrite && m.depthWrite !== false, depthTest: m.depthTest !== false, visible: m.visible !== false });
       if (pts) { if (c.sizeNode !== (m.sizeNode ?? null)) c.needsUpdate = true; Object.assign(c, { size: m.size ?? 1, sizeNode: m.sizeNode ?? null }); }
       if (spr) Object.assign(c, { scaleNode: m.scaleNode ?? null, rotationNode: m.rotationNode ?? null, rotation: m.rotation ?? 0, sizeAttenuation: m.sizeAttenuation ?? true });
       return c;
@@ -201,24 +251,35 @@ const ID_MAT = `if (!L.mat) {
     L.mat = new T.ShaderMaterial({
       glslVersion: "300 es",
       uniforms: { objectId: { value: 0 }, pointSize: { value: 1 }, pointScale: { value: 0 }, alphaTest: { value: 0 }, opacity: { value: 1 }, hasMap: { value: false }, hasAlphaMap: { value: false },
-        cutMap: { value: null }, cutAlphaMap: { value: null }, mapTransform: { value: [1, 0, 0, 0, 1, 0, 0, 0, 1] }, alphaMapTransform: { value: [1, 0, 0, 0, 1, 0, 0, 0, 1] } },
-      vertexShader: \`flat out int vInst; out vec2 vMapUv, vAlphaMapUv; uniform float pointSize, pointScale; uniform mat3 mapTransform, alphaMapTransform;
+        cutMap: { value: null }, cutAlphaMap: { value: null }, mapTransform: { value: [1, 0, 0, 0, 1, 0, 0, 0, 1] }, alphaMapTransform: { value: [1, 0, 0, 0, 1, 0, 0, 0, 1] },
+        hasDispMap: { value: false }, dispMap: { value: null }, dispScale: { value: 1 }, dispBias: { value: 0 }, dispMapTransform: { value: [1, 0, 0, 0, 1, 0, 0, 0, 1] } },
+      vertexShader: \`flat out int vInst; out vec2 vMapUv, vAlphaMapUv; uniform float pointSize, pointScale, dispScale, dispBias; uniform bool hasDispMap; uniform sampler2D dispMap; uniform mat3 mapTransform, alphaMapTransform, dispMapTransform;
         #include <common>
         #include <batching_pars_vertex>
         #include <morphtarget_pars_vertex>
         #include <skinning_pars_vertex>
         void main() {
           #include <batching_vertex>
-          #include <skinbase_vertex>
+          #include <beginnormal_vertex>
           #include <morphinstance_vertex>
+          #include <morphnormal_vertex>
+          #include <skinbase_vertex>
+          #include <skinnormal_vertex>
           #include <begin_vertex>
           #include <morphtarget_vertex>
           #include <skinning_vertex>
+          if (hasDispMap) {
+            vec2 dUv = (dispMapTransform * vec3(uv, 1.0)).xy;
+            float nl = length(objectNormal);
+            if (nl > 0.0) transformed += (objectNormal / nl) * (texture(dispMap, dUv).x * dispScale + dispBias);
+          }
           #include <project_vertex>
           vMapUv = (mapTransform * vec3(uv, 1)).xy; vAlphaMapUv = (alphaMapTransform * vec3(uv, 1)).xy;
           gl_PointSize = pointScale > 0.0 && isPerspectiveMatrix(projectionMatrix) ? pointSize * pointScale / -mvPosition.z : pointSize; // three's points_vert
           #ifdef USE_INSTANCING
             vInst = gl_InstanceID;
+          #elif defined(USE_BATCHING)
+            vInst = int(getIndirectIndex(gl_DrawID));
           #else
             vInst = 0;
           #endif
@@ -241,50 +302,94 @@ const ID_MAT = `if (!L.mat) {
       u.alphaTest.value = cut ? m0.alphaTest : 0; u.opacity.value = m0?.opacity ?? 1;
       u.cutMap.value = cut ? tex(m0.map, "mapTransform") : null; u.cutAlphaMap.value = cut ? tex(m0.alphaMap, "alphaMapTransform") : null;
       u.hasMap.value = !!u.cutMap.value; u.hasAlphaMap.value = !!u.cutAlphaMap.value;
+      const disp = !o.isPoints && !!m0?.displacementMap && !!o.geometry?.attributes?.normal;
+      u.dispMap.value = disp ? tex(m0.displacementMap, "dispMapTransform") : null;
+      u.hasDispMap.value = !!u.dispMap.value;
+      u.dispScale.value = disp ? (m0.displacementScale ?? 1) : 0;
+      u.dispBias.value = disp ? (m0.displacementBias ?? 0) : 0;
       L.mat.uniformsNeedUpdate = true;
-      // each draw culls and writes depth as its own material does (three r186 reads side and depthWrite in state.setMaterial,
-      // after this call, and neither recompiles): a BackSide sky was culled (blender-pilot-2, #60) and a see-through beam hid the
-      // flag behind it (#91); a see-through mesh draws nothing here
-      const see = L.see(o);
-      L.mat.side = m0?.side ?? 0; L.mat.depthWrite = !see && m0?.depthWrite !== false; L.mat.colorWrite = !see;
+      // each draw culls and writes depth as its own material does (three r186 reads side, depthTest, depthWrite and colorWrite in state.setMaterial,
+      // after this call, without recompiling): pass 1 draws opaque objects only; pass 2 draws see-through/additive objects without writing depth
+      const pass2 = L.pass === 2, see = L.see(o);
+      const linked = m0?.visible !== false && (window.__harness?.linked ? window.__harness.linked(r, m0) : true);
+      const drawIt = linked && (pass2 ? see : !see);
+      L.mat.side = m0?.side ?? 0; L.mat.depthTest = m0?.depthTest !== false; L.mat.depthWrite = drawIt && !pass2 && m0?.depthWrite !== false; L.mat.colorWrite = drawIt;
     };
   }
 `;
 const PASS = `${PASS_HEAD}${ID_MAT}
-  // Ids from 1 (0 is the cleared background); an InstancedMesh takes one per instance. A material that refuses the
-  // override (allowOverride false) would draw itself into the image, so its object is hidden for the pass. So is a shadow
-  // catcher (ShadowMaterial, stage()'s default ground): it draws only shadows, and as an object it read as a flat floor
-  // with a world's edge on every product page (four of four).
-  const objs = [], hidden = [], names = new Set(), seenNames = new Set();
-  // an unnamed part goes by its nearest named ancestor below the scene: "Mesh" was most lines of every look (#93)
-  const named = o => { for (let a = o; a && a !== scene; a = a.parent) if (a.name) return a.name; return ""; };
+  // Ids from 1 (0 is the cleared background); InstancedMesh and BatchedMesh take one per instance. A material that refuses
+  // the override (allowOverride false) would draw itself into the image, so its object is excluded. So is a shadow catcher
+  // (ShadowMaterial, stage()'s default ground): it draws only shadows, and as an object it read as a flat floor.
+  const objs = [], hidden = [], badShaders = new Set(), names = new Set(), seenNames = new Set();
+  // an unnamed part goes by its nearest named ancestor below the scene
+  const namedNode = o => { for (let a = o; a && a !== scene; a = a.parent) if (a.name) return a; return null; };
+  const named = o => namedNode(o)?.name ?? "";
+  const slots = o => o.isInstancedMesh ? Math.max(o.count, 1) : o.isBatchedMesh ? Math.max(o.maxInstanceCount ?? o.instanceCount ?? 1, 1) : 1;
+  const isShown = o => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return true; };
   L.ids = new Map();
   let next = 1;
   scene.traverse(o => {
     if (!(o.isMesh || o.isLine || o.isPoints || o.isSprite)) return;
-    if ([o.material].flat().some(m => m?.allowOverride === false || m?.isShadowMaterial)) { if (o.visible) hidden.push(o); return; }
+    const mats = [o.material].flat().filter(Boolean);
+    if (mats.some(m => m?.allowOverride === false || m?.isShadowMaterial)) { if (o.visible) hidden.push(o); return; }
+    if (r.isWebGLRenderer && mats.length && h.linked && mats.every(m => !h.linked(r, m))) badShaders.add(o);
     L.ids.set(o, next);
     objs.push(o);
-    if (o.name) names.add(o.name); // neverVisible lists named objects only
-    next += o.isInstancedMesh ? Math.max(o.count, 1) : 1;
+    const nm = named(o);
+    if (nm) names.add(nm); // neverVisible lists named objects and named groups
+    next += slots(o);
   });
   const owner = new Int32Array(next).fill(-1);
-  objs.forEach((o, i) => owner.fill(i, L.ids.get(o), L.ids.get(o) + (o.isInstancedMesh ? Math.max(o.count, 1) : 1)));
+  objs.forEach((o, i) => owner.fill(i, L.ids.get(o), L.ids.get(o) + slots(o)));
 
   const w = r.domElement.width, ht = r.domElement.height, buf = new Uint8Array(w * ht * 4);
   const rt = new (r.isWebGPURenderer ? L.T.RenderTarget : L.T.WebGLRenderTarget)(w, ht); // no MSAA, so edges never blend two ids
   const prev = { override: scene.overrideMaterial, bg: scene.background, bgNode: scene.backgroundNode, target: r.getRenderTarget(),
-    clear: r.getClearColor(new L.T.Color()), alpha: r.getClearAlpha(), info: { ...r.info.render } };
-  // WebGPU's pass has no per-draw hook, so its cut-out cards, masked (maskNode, which the override material drops) back- and
-  // double-sided meshes, indirect-drawn meshes and sprites draw after the rest (see L.cut)
-  // WebGPU's node material has no per-draw hook either, so a see-through object is hidden for the pass there
-  const sees = r.isWebGPURenderer ? objs.filter(o => o.visible && L.see(o)) : [];
-  const cuts = r.isWebGPURenderer ? objs.filter(o => o.visible && !sees.includes(o) && !Array.isArray(o.material) && (L.sprite(o) || o.isMesh && (o.material?.alphaTest > 0 || o.material?.side || o.material?.maskNode || o.geometry?.indirect))) : [];
-  const swapped = new Map(), drawnFirst = cuts.length ? objs.filter(o => o.visible && !cuts.includes(o) && !sees.includes(o)) : [];
+    clear: r.getClearColor(new L.T.Color()), alpha: r.getClearAlpha(), info: { ...r.info.render },
+    auto: [r.autoClear, r.autoClearColor, r.autoClearDepth, r.autoClearStencil] };
+  const hasVisMat = o => [o.material].flat().some(m => m && m.visible !== false);
+  const sees = objs.filter(o => isShown(o) && !badShaders.has(o) && hasVisMat(o) && L.see(o));
+  const seeSet = new Set(sees);
+  // WebGPU's pass has no per-draw hook, so cut-out cards, masked/displaced meshes, back/double-sided meshes, BatchedMesh,
+  // indirect-drawn meshes and sprites draw in a layer-isolated pass in a material of their own (see L.cut)
+  const cuts = r.isWebGPURenderer ? objs.filter(o => isShown(o) && !seeSet.has(o) && hasVisMat(o) && !Array.isArray(o.material) && (L.sprite(o) || o.isBatchedMesh || o.isMesh && (o.material?.alphaTest > 0 || o.material?.side || o.material?.maskNode || o.material?.displacementMap || o.geometry?.indirect))) : [];
+  const cutSet = new Set(cuts);
+  const firstPass = r.isWebGPURenderer ? objs.filter(o => isShown(o) && !seeSet.has(o) && !cutSet.has(o) && hasVisMat(o)) : [];
+  const swapped = new Map();
   const draw = () => (window.__threeRuntime?.originals ?? (f => f()))(() => h.raw.get(r).call(r, scene, camera));
+  const readRt = async (dst) => {
+    if (!r.isWebGPURenderer) r.readRenderTargetPixels(rt, 0, 0, w, ht, dst);
+    else if (!r.backend.isWebGPUBackend) { // WebGPURenderer's own read on its WebGL 2 backend waits on a fence it polls with rAF, which the paused clock never runs
+      const gl = r.getContext(), { textureGPU } = r.backend.get(rt.texture), fb = gl.createFramebuffer(), was = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, textureGPU, 0);
+      gl.readPixels(0, 0, w, ht, gl.RGBA, gl.UNSIGNED_BYTE, dst);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, was);
+      gl.deleteFramebuffer(fb);
+    } else { // WebGPU reads rows top-down, each padded to 256 bytes
+      const got = new Uint8Array((await r.readRenderTargetPixelsAsync(rt, 0, 0, w, ht)).buffer);
+      for (let row = 0, stride = Math.ceil(w * 4 / 256) * 256; row < ht; row++) dst.set(got.subarray(row * stride, row * stride + w * 4), (ht - 1 - row) * w * 4);
+    }
+  };
+  // Layer 31 isolates a subset of objects without setting visible = false on ancestors, which would hide child sprites/meshes.
+  const drawOnly = (list, prep) => {
+    const camMask = camera.layers.mask, masks = new Map();
+    camera.layers.set(31);
+    for (const o of list) {
+      if ((o.layers.mask & camMask) === 0) continue;
+      masks.set(o, o.layers.mask); o.layers.enable(31);
+      if (prep) prep(o);
+    }
+    try { if (masks.size) draw(); }
+    finally { camera.layers.mask = camMask; for (const [o, m] of masks) o.layers.mask = m; }
+  };
+  let buf2 = null;
+  window.__clock?.progress?.("pass");
   h.depth++; // the pass's clear and render are not the game's frame
   try {
-    for (const o of [...hidden, ...sees, ...cuts]) o.visible = false;
+    if (!r.isWebGPURenderer) for (const o of hidden) o.visible = false;
+    L.pass = 1;
     scene.overrideMaterial = L.mat;
     scene.background = null;
     // a WebGPU scene's backgroundNode (a TSL sky) draws a mesh with no depth test, and the cut pass below draws without the override material, so it painted over every id the first draw wrote
@@ -295,34 +400,48 @@ const PASS = `${PASS_HEAD}${ID_MAT}
     r.setRenderTarget(rt);
     r.setClearColor(0x000000, 1);
     r.clear();
-    // The runtime's auto-instancing draws its grouped originals here instead of their instances, so ids name them.
-    draw();
-    if (cuts.length) {
-      for (const o of drawnFirst) o.visible = false;
-      for (const o of cuts) { o.visible = true; swapped.set(o, o.material); o.material = L.cut(o.material, o); }
-      scene.overrideMaterial = null;
-      const clear = r.autoClear; r.autoClear = false;
-      try { draw(); } finally { r.autoClear = clear; }
+    // Pass 1: opaque and cut-out objects (writing IDs and depth).
+    if (r.isWebGPURenderer) {
+      r.autoClear = false;
+      drawOnly(firstPass);
+      if (cuts.length) {
+        scene.overrideMaterial = null;
+        drawOnly(cuts, o => { swapped.set(o, o.material); o.material = L.cut(o.material, o, false); });
+      }
+    } else {
+      draw();
     }
-    if (!r.isWebGPURenderer) r.readRenderTargetPixels(rt, 0, 0, w, ht, buf);
-    else if (!r.backend.isWebGPUBackend) { // WebGPURenderer's own read on its WebGL 2 backend waits on a fence it polls with rAF, which the paused clock never runs
-      const gl = r.getContext(), { textureGPU } = r.backend.get(rt.texture), fb = gl.createFramebuffer(), was = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fb);
-      gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, textureGPU, 0);
-      gl.readPixels(0, 0, w, ht, gl.RGBA, gl.UNSIGNED_BYTE, buf);
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, was);
-      gl.deleteFramebuffer(fb);
-    } else { // WebGPU reads rows top-down, each padded to 256 bytes
-      const got = new Uint8Array((await r.readRenderTargetPixelsAsync(rt, 0, 0, w, ht)).buffer);
-      for (let row = 0, stride = Math.ceil(w * 4 / 256) * 256; row < ht; row++) buf.set(got.subarray(row * stride, row * stride + w * 4), (ht - 1 - row) * w * 4);
+    window.__clock?.progress?.("pass-read");
+    await readRt(buf);
+    window.__clock?.progress?.("pass-read-done");
+    // Pass 2: non-occluding see-through and additive objects (depth test on against Pass 1, depth write off, color cleared).
+    if (sees.length) {
+      buf2 = new Uint8Array(w * ht * 4);
+      r.autoClear = true; r.autoClearColor = true; r.autoClearDepth = false; r.autoClearStencil = false;
+      if (r.isWebGPURenderer) {
+        scene.overrideMaterial = null;
+        drawOnly(sees, o => {
+          if (!swapped.has(o)) swapped.set(o, o.material);
+          o.material = Array.isArray(o.material) ? o.material.map(m => L.cut(m, o, true)) : L.cut(o.material, o, true);
+        });
+      } else {
+        L.pass = 2;
+        scene.overrideMaterial = L.mat;
+        drawOnly(sees);
+      }
+      window.__clock?.progress?.("pass2-read");
+      await readRt(buf2);
+      window.__clock?.progress?.("pass2-read-done");
     }
   } finally {
     h.depth--;
+    L.pass = 1;
     for (const [o, m] of swapped) o.material = m;
-    for (const o of [...hidden, ...sees, ...cuts, ...drawnFirst]) o.visible = true;
+    if (!r.isWebGPURenderer) for (const o of hidden) o.visible = true;
     scene.overrideMaterial = prev.override;
     scene.background = prev.bg;
     if (prev.bgNode) scene.backgroundNode = prev.bgNode;
+    [r.autoClear, r.autoClearColor, r.autoClearDepth, r.autoClearStencil] = prev.auto;
     r.setRenderTarget(prev.target);
     r.setClearColor(prev.clear, prev.alpha);
     Object.assign(r.info.render, prev.info); // the pass is not one of the game's frames
@@ -331,11 +450,10 @@ const PASS = `${PASS_HEAD}${ID_MAT}
 
   // A material that places its own vertices (a ShaderMaterial, a node material's vertexNode, or a built-in one changed in onBeforeCompile: a sky dome at
   // gl_Position.xyww, wind-bent trees) draws elsewhere than the id pass, which uses three's own vertex code.
-  // A see-through mesh draws nothing in the pass (L.see), so it is listed with them.
-  const own = o => L.see(o) || [o.material].flat().some(m => m?.isShaderMaterial || m?.vertexNode || (m && Object.hasOwn(m, "onBeforeCompile")));
+  const own = o => [o.material].flat().some(m => m?.isShaderMaterial || m?.vertexNode || (m && Object.hasOwn(m, "onBeforeCompile")));
 
   // where the canvas sits on the page, so boxes come back in the picture's pixels rather than the drawing buffer's
-  const rect = r.domElement.getBoundingClientRect();
+  const layout = r.domElement.getBoundingClientRect(), rect = h.pictureRect(layout);
   // The screenshot (CSS pixels, the whole page) scaled onto the drawing buffer, rows top-down, so pixel t matches buf's.
   // shot is null when PIXELS already decoded this look's screenshot and left it in window.__harnessShot
   const sc = new OffscreenCanvas(w, ht), sx = sc.getContext("2d"), bm = shot ? await createImageBitmap(${PNG_BLOB}(shot)) : window.__harnessShot;
@@ -351,6 +469,7 @@ const PASS = `${PASS_HEAD}${ID_MAT}
   // cnt, bx: each id's pixel count and box in typed arrays (a Map lookup a pixel was the loop's slowest step), made into
   // seen in first-drawn order after it; a stray id past next (a shader that ignored the override) counts at next, which no object owns
   const B = new Float64Array(next), S = new Float64Array(next), O = new Float64Array(13), H = new Int32Array(9 * next + 9), cnt = new Int32Array(next + 1), bx = new Int32Array(4 * next + 4), first = [];
+  // Orthographic projections have no finite horizon.
   // background below the horizon's row is past the world's edge (above it is sky): three of three reviewers walked the
   // template's player to where the void showed, and no line said so; a scene with fog may hide it.
   // Only with ground under the camera (most of the bottom row drawn): a product on a plain backdrop has no ground to end
@@ -377,8 +496,34 @@ const PASS = `${PASS_HEAD}${ID_MAT}
       else { if (x < bx[b4]) bx[b4] = x; if (x > bx[b4 + 2]) bx[b4 + 2] = x; if (y < bx[b4 + 1]) bx[b4 + 1] = y; if (y > bx[b4 + 3]) bx[b4 + 3] = y; }
     }
   }
-  ctx.putImageData(img, 0, 0);
   const seen = new Map(first.map(id => [id, [cnt[id], bx[4 * id], bx[4 * id + 1], bx[4 * id + 2], bx[4 * id + 3]]]));
+  if (buf2) {
+    const cnt2 = new Int32Array(next + 1), bx2 = new Int32Array(4 * next + 4), first2 = [], fillO = O[0] === 0;
+    for (let row = 0; row < ht; row++) {
+      const y = ht - 1 - row;
+      for (let x = 0; x < w; x++) {
+        const s = (row * w + x) * 4, t = (y * w + x) * 4;
+        const id = buf2[s] | (buf2[s + 1] << 8) | (buf2[s + 2] << 16);
+        if (!id || id >= next) continue;
+        const o = objs[owner[id]];
+        if (!o || !seeSet.has(o)) continue;
+        const b4 = 4 * id;
+        if (!cnt2[id]++) { first2.push(id); bx2[b4] = bx2[b4 + 2] = x; bx2[b4 + 1] = bx2[b4 + 3] = y; }
+        else { if (x < bx2[b4]) bx2[b4] = x; if (x > bx2[b4 + 2]) bx2[b4 + 2] = x; if (y < bx2[b4 + 1]) bx2[b4 + 1] = y; if (y > bx2[b4 + 3]) bx2[b4 + 3] = y; }
+        if (!(buf[s] | buf[s + 1] | buf[s + 2])) {
+          const k = Math.imul(id, 0x9e3779b1) >>> 0;
+          px[t] = 64 + (k & 0xbf); px[t + 1] = 64 + ((k >> 8) & 0xbf); px[t + 2] = 64 + ((k >> 16) & 0xbf);
+        }
+        if (fillO) {
+          const R = sd[t], G = sd[t + 1], Bl = sd[t + 2], hi = Math.max(R, G, Bl), lo = Math.min(R, G, Bl), l = lum(t), sa = hi ? (hi - lo) / hi : 0;
+          const hb = bucket(R, G, Bl, hi, lo, l, sa);
+          O[0]++; O[1] += l; O[2] += sa; if (hi < 16) O[3]++; O[4 + hb]++;
+        }
+      }
+    }
+    for (const id of first2) if (!seen.has(id)) seen.set(id, [cnt2[id], bx2[4 * id], bx2[4 * id + 1], bx2[4 * id + 2], bx2[4 * id + 3]]);
+  }
+  ctx.putImageData(img, 0, 0);
   // A thin or long object's two largest sides and whether it runs along or across the view: a start line turned 90° ran
   // down the road through 25 looks unflagged (a6f6e9cf). Geometry box times matrixWorld's column lengths, no vertex walk.
   const XM = camera.matrixWorld.clone(), XV = camera.position.clone(), UP = camera.up.clone().normalize(), GF = camera.getWorldDirection(camera.position.clone());
@@ -399,9 +544,22 @@ const PASS = `${PASS_HEAD}${ID_MAT}
   const extent = (o, i) => {
     const g = o.geometry;
     if (!g?.isBufferGeometry || o.isSprite || o.isPoints) return null;
-    g.boundingBox ?? g.computeBoundingBox();
-    if (o.isInstancedMesh) { o.getMatrixAt(i, XM); XM.premultiply(o.matrixWorld); } else XM.copy(o.matrixWorld);
-    const s = (skinned(o) ?? g.boundingBox).getSize(XV), e = XM.elements, len = [0, 1, 2].map(k => s.getComponent(k) * Math.hypot(e[4 * k], e[4 * k + 1], e[4 * k + 2]));
+    let lb = null;
+    if (o.isBatchedMesh) {
+      try {
+        o.getMatrixAt(i, XM); XM.premultiply(o.matrixWorld);
+        const gid = o.getGeometryIdAt?.(i);
+        if (gid !== undefined && o.getBoundingBoxAt) { g.boundingBox ?? g.computeBoundingBox(); lb = o.getBoundingBoxAt(gid, g.boundingBox.clone()); }
+      } catch { return null; }
+    } else if (o.isInstancedMesh) {
+      try { o.getMatrixAt(i, XM); XM.premultiply(o.matrixWorld); } catch { return null; }
+    } else {
+      XM.copy(o.matrixWorld);
+    }
+    if (!lb) { g.boundingBox ?? g.computeBoundingBox(); lb = skinned(o) ?? g.boundingBox; }
+    if (!lb || lb.isEmpty()) return null;
+    const s = lb.getSize(XV), e = XM.elements, len = [0, 1, 2].map(k => s.getComponent(k) * Math.hypot(e[4 * k], e[4 * k + 1], e[4 * k + 2]));
+    if (!len.every(Number.isFinite)) return null;
     const [a, b, c] = [0, 1, 2].sort((p, q) => len[q] - len[p]);
     if (!len[a] || !(len[a] >= 3 * len[b] || len[c] < len[a] / 10)) return null;
     const L = XV.set(e[4 * a], e[4 * a + 1], e[4 * a + 2]), full = L.length(); L.addScaledVector(UP, -L.dot(UP)); // on the ground, by camera.up
@@ -419,11 +577,32 @@ const PASS = `${PASS_HEAD}${ID_MAT}
     if (nm) seenNames.add(nm);
     // a sprite, or a shader that places its own vertices (a full-screen quad), draws elsewhere than the id pass does
     const shader = own(o);
-    entries.push([o.isInstancedMesh ? name + "[" + (id - base) + "]" : name, n, x0, y0, x1, y1, !!o.isSprite || shader, extent(o, id - base)]);
+    entries.push([(o.isInstancedMesh || o.isBatchedMesh) ? name + "[" + (id - base) + "]" : name, n, x0, y0, x1, y1, !!o.isSprite || shader, extent(o, id - base)]);
   }
-  // What is named but drew no pixel: its world size and where it is, so a model loaded at the wrong scale is named.
-  // Box3 comes from a geometry's bounding box (Frustum is not reachable from an instance, so the box's corners are projected).
+  // What is named (directly or via its nearest named ancestor) but drew no pixel: exact world size and visibility cause.
   const missing = new Map();
+  const vm = camera.matrixWorldInverse.elements, eye = camera.getWorldPosition(camera.position.clone());
+  const clipMat = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse), cm = clipMat.elements;
+  const isGPUCoord = camera.coordinateSystem === 2001;
+  const mkPlane = (a, b, c, d) => { const l = Math.hypot(a, b, c) || 1; return [a / l, b / l, c / l, d / l]; };
+  const frustumPlanes = [
+    mkPlane(cm[3] - cm[0], cm[7] - cm[4], cm[11] - cm[8], cm[15] - cm[12]),
+    mkPlane(cm[3] + cm[0], cm[7] + cm[4], cm[11] + cm[8], cm[15] + cm[12]),
+    mkPlane(cm[3] + cm[1], cm[7] + cm[5], cm[11] + cm[9], cm[15] + cm[13]),
+    mkPlane(cm[3] - cm[1], cm[7] - cm[5], cm[11] - cm[9], cm[15] - cm[13]),
+    mkPlane(cm[3] - cm[2], cm[7] - cm[6], cm[11] - cm[10], cm[15] - cm[14]),
+    isGPUCoord ? mkPlane(cm[2], cm[6], cm[10], cm[14]) : mkPlane(cm[3] + cm[2], cm[7] + cm[6], cm[11] + cm[10], cm[15] + cm[14]),
+  ];
+  const sphereCulled = (sp, mw) => {
+    if (!sp || !sp.center) return false;
+    const c = sp.center.clone().applyMatrix4(mw), e = mw.elements;
+    const sc = Math.max(Math.hypot(e[0], e[1], e[2]), Math.hypot(e[4], e[5], e[6]), Math.hypot(e[8], e[9], e[10]));
+    const rad = sp.radius * sc;
+    if (!Number.isFinite(rad) || !Number.isFinite(c.x) || !Number.isFinite(c.y) || !Number.isFinite(c.z)) return false;
+    return frustumPlanes.some(([a, b, g, d]) => a * c.x + b * c.y + g * c.z + d < -rad);
+  };
+  const viewDepth = (x, y, z) => -(vm[2] * x + vm[6] * y + vm[10] * z + vm[14]);
+  const BOX_EDGES = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
   // What is drawn where an object that drew nothing would be: at its box's centre, else at most of its corners in view.
   const nameAt = (x, y) => {
     if (Math.abs(x) > 1 || Math.abs(y) > 1) return null;
@@ -432,7 +611,12 @@ const PASS = `${PASS_HEAD}${ID_MAT}
     return o ? named(o) || o.type : null;
   };
   const over = (box, self, v) => {
-    const at = (p) => (v.copy(p).project(camera), v.z <= 1 ? nameAt(v.x, v.y) : null), n = new Map();
+    const at = (p) => {
+      const d = viewDepth(p.x, p.y, p.z);
+      if (d < camera.near || d > camera.far) return null;
+      v.copy(p).project(camera);
+      return nameAt(v.x, v.y);
+    }, n = new Map();
     const mid = at(box.getCenter(v.clone()));
     if (mid && mid !== self) return mid;
     for (let i = 0; i < 8; i++) {
@@ -446,46 +630,134 @@ const PASS = `${PASS_HEAD}${ID_MAT}
   const nested = new Map(), hasNamed = x => { let n = false; x.traverse(y => { n ||= y !== x && !!y.name; }); return n; };
   const container = a => nested.get(a) ?? nested.set(a, a.children.some(function inner(c) { return c.name ? hasNamed(c) : c.children.some(inner); })).get(a);
   const groupOf = o => { for (let a = o.parent; a && a !== scene; a = a.parent) if (a.name) return container(a) ? null : a; return null; };
+  const boxFinite = b => !!b && [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z].every(Number.isFinite);
+  const measureBox = (o) => {
+    const keptB = o.boundingBox, keptS = o.boundingSphere, skin = skinned(o);
+    if (o.isInstancedMesh || o.isBatchedMesh) o.boundingBox = null;
+    let box;
+    try { box = skin && !o.children.length ? skin.clone().applyMatrix4(o.matrixWorld) : new Box3().setFromObject(o); }
+    catch { box = new Box3(); }
+    if (o.isInstancedMesh || o.isBatchedMesh) { o.boundingBox = keptB; o.boundingSphere = keptS; }
+    return box;
+  };
+  const safeSize = (box) => {
+    if (!boxFinite(box) || box.isEmpty()) return 0;
+    const s = box.getSize(XV), raw = Math.max(s.x, s.y, s.z);
+    return Number.isFinite(raw) ? +raw.toPrecision(3) : 0;
+  };
   let Box3;
   objs.find(o => o.geometry && (o.geometry.boundingBox ?? o.geometry.computeBoundingBox(), Box3 = o.geometry.boundingBox.constructor));
-  if (Box3) for (const o of objs) {
-    if (!o.name || seenNames.has(o.name) || missing.has(o.name)) continue;
-    const g = groupOf(o);
-    // hidden by the game (culled around its own camera, hidden for a pass) or drawn where the pass cannot follow: not
-    // "never visible in view", which sent agents looking for objects that were fine (AA-3D excavator and aurora)
-    let shown = true;
-    for (let x = o; x; x = x.parent) if (!x.visible) { shown = false; break; }
-    if (!shown || own(o)) { missing.set(o.name, [0, shown ? "own shader" : "hidden", null, g?.name]); continue; }
-    // an InstancedMesh keeps the box it had when first asked (a forest at count 0, before its streamer filled it), so measure its instances now
-    // and a skinned mesh is measured as its skin draws it, whatever box the mesh or its geometry keeps
-    const kept = o.boundingBox, skin = skinned(o); if (o.isInstancedMesh) o.boundingBox = null;
-    const box = skin && !o.children.length ? skin.clone().applyMatrix4(o.matrixWorld) : new Box3().setFromObject(o);
-    if (o.isInstancedMesh) o.boundingBox = kept;
-    // an empty particle pool (burst before its first emit) is not missing: "sparks (0 units, no geometry)" on every look
-    if (box.isEmpty()) { if (o.isPoints) names.delete(o.name); else missing.set(o.name, [0, "no geometry", null, g?.name]); continue; }
-    const size = box.getSize(camera.position.clone()), v = camera.position.clone();
-    let behind = 0, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    for (let i = 0; i < 8; i++) {
-      v.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(camera);
-      if (v.z > 1) behind++;
-      x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
+  if (Box3) for (const passHidden of [false, true]) for (const o of objs) {
+    const nn = namedNode(o), nm = nn?.name ?? "";
+    if (!nm || seenNames.has(nm) || missing.has(nm)) continue;
+    if (o.isSprite && !o.visible && o.parent?.isPoints) continue; // inactive WebGPU burst child sprite
+    const shown = isShown(o) && hasVisMat(o);
+    if (passHidden !== !shown) continue; // classify visible objects before hidden siblings under the same named group
+    const g = groupOf(nn);
+    if (!shown) { missing.set(nm, [0, "hidden", null, g?.name]); continue; }
+    if (!o.layers.test(camera.layers)) {
+      const ls = [];
+      for (let k = 0; k < 32; k++) if ((o.layers.mask >>> k) & 1) ls.push(k);
+      const layerDesc = ls.length ? "on layer " + ls.join(", ") + ", which the camera does not enable" : "on no layer (layers.mask is 0)";
+      missing.set(nm, [safeSize(measureBox(o)), layerDesc, null, g?.name]);
+      continue;
     }
-    const where = behind === 8 ? "behind the camera" : x1 < -1 || x0 > 1 || y1 < -1 || y0 > 1 ? "outside the view" : "in view";
-    const ov = where === "in view" ? over(box, o.name, v) : null;
-    missing.set(o.name, [+Math.max(size.x, size.y, size.z).toPrecision(3), where, ov, g?.name, !!g && !!ov && (ov === g.name || !!g.getObjectByName(ov))]);
+    if (badShaders.has(o)) {
+      missing.set(nm, [safeSize(measureBox(o)), "shader failed to compile", null, g?.name]);
+      continue;
+    }
+    if (own(o)) { missing.set(nm, [0, "own shader", null, g?.name]); continue; }
+    if (o.isInstancedMesh && o.count > (o.instanceMatrix?.count ?? 0)) {
+      missing.set(nm, [0, "instanceMatrix smaller than count (rebuild InstancedMesh with full capacity)", null, g?.name]);
+      continue;
+    }
+    const box = measureBox(o);
+    // an empty particle pool (burst before its first emit) is not missing: "sparks (0 units, no geometry)" on every look
+    if (!boxFinite(box) || box.isEmpty()) { if (o.isPoints) names.delete(nm); else missing.set(nm, [0, "no geometry", null, g?.name]); continue; }
+    const sz = safeSize(box), v = camera.position.clone();
+    const corners = [], depths = [];
+    let minD = Infinity, maxD = -Infinity;
+    for (let i = 0; i < 8; i++) {
+      const cx = i & 1 ? box.max.x : box.min.x, cy = i & 2 ? box.max.y : box.min.y, cz = i & 4 ? box.max.z : box.min.z;
+      const d = viewDepth(cx, cy, cz);
+      corners.push([cx, cy, cz]); depths.push(d);
+      if (d < minD) minD = d;
+      if (d > maxD) maxD = d;
+    }
+    let where;
+    if (maxD <= 0 && (camera.isPerspectiveCamera || camera.near >= 0)) {
+      where = "behind the camera";
+    } else if (minD > camera.far) {
+      where = "past the far plane (camera.far = " + +camera.far.toPrecision(4) + ")";
+    } else if (maxD < camera.near) {
+      where = "cut by the near plane";
+    } else {
+      // Clip the box's 12 edges against [nearClip, camera.far] so every projected clip-space point has w > 0.
+      const nearClip = camera.isPerspectiveCamera ? Math.max(camera.near, 1e-6) : camera.near, pts = [];
+      for (let i = 0; i < 8; i++) if (depths[i] >= nearClip && depths[i] <= camera.far) pts.push(corners[i]);
+      for (const [a, b] of BOX_EDGES) for (const planeD of [nearClip, camera.far]) {
+        const da = depths[a], db = depths[b];
+        if ((da - planeD) * (db - planeD) < 0) {
+          const t = (planeD - da) / (db - da);
+          pts.push([corners[a][0] + t * (corners[b][0] - corners[a][0]), corners[a][1] + t * (corners[b][1] - corners[a][1]), corners[a][2] + t * (corners[b][2] - corners[a][2])]);
+        }
+      }
+      let outL = true, outR = true, outB = true, outT = true;
+      for (const [px0, py0, pz0] of pts) {
+        const cx = cm[0] * px0 + cm[4] * py0 + cm[8] * pz0 + cm[12];
+        const cy = cm[1] * px0 + cm[5] * py0 + cm[9] * pz0 + cm[13];
+        const cw = cm[3] * px0 + cm[7] * py0 + cm[11] * pz0 + cm[15];
+        if (cx >= -cw) outL = false;
+        if (cx <= cw) outR = false;
+        if (cy >= -cw) outB = false;
+        if (cy <= cw) outT = false;
+      }
+      if (!pts.length || outL || outR || outB || outT) {
+        const mid = box.getCenter(v);
+        const midD = viewDepth(mid.x, mid.y, mid.z);
+        where = minD < camera.near && midD > 0 && midD < camera.near ? "cut by the near plane" : "outside the view";
+      } else {
+        where = "in view";
+      }
+    }
+    if (where === "in view" && !o.isInstancedMesh && !o.isBatchedMesh && o.geometry?.boundingBox && [o.material].flat().every(m => (m?.side ?? 0) === 0)) {
+      const lb = skinned(o) ?? o.geometry.boundingBox, ls = lb.getSize(XV);
+      if (ls.x > 1e-4 && ls.y > 1e-4 && ls.z > 1e-4 && Math.abs(o.matrixWorld.determinant()) > 1e-12) {
+        const localEye = eye.clone().applyMatrix4(XM.copy(o.matrixWorld).invert());
+        if (lb.containsPoint(localEye)) where = "camera inside (FrontSide backfaces are culled)";
+      }
+    }
+    if (where === "in view" && o.frustumCulled !== false) {
+      const cachedSp = (o.isInstancedMesh || o.isBatchedMesh) ? o.boundingSphere : o.geometry?.boundingSphere;
+      if (cachedSp && sphereCulled(cachedSp, o.matrixWorld)) where = "frustum-culled (stale bounding sphere: call computeBoundingSphere())";
+    }
+    const ov = where === "in view" ? over(box, nm, v) : null;
+    missing.set(nm, [sz, where, ov, g?.name, !!g && !!ov && (ov === g.name || !!g.getObjectByName(ov))]);
   }
   // Depth: whether far objects come out lighter and paler than near ones, by each object's box centre from the camera.
   // shortcut: each instance is its own object and numbered names stay apart (as coverage counts them); group them if one big instanced field skews the thirds.
   let depth = null;
   if (Box3 && !cell) {
-    const eye = camera.getWorldPosition(camera.position.clone()), v = eye.clone(), M = camera.matrixWorld.clone(), at = [];
+    const v = eye.clone(), M = camera.matrixWorld.clone(), at = [];
     for (const [id, [k]] of seen) {
       const o = objs[owner[id]], g = o?.geometry;
-      if (!o?.name || !g || k < 0.001 * w * ht) continue;
-      g.boundingBox ?? g.computeBoundingBox();
-      if (o.isInstancedMesh) { o.getMatrixAt(id - L.ids.get(o), M); M.premultiply(o.matrixWorld); } else M.copy(o.matrixWorld);
-      const box = g.boundingBox.clone().applyMatrix4(M);
-      if (!box.isEmpty()) at.push([box.getCenter(v).distanceTo(eye), B[id] / k, S[id] / k]);
+      if (!o?.name || !g || k < 0.001 * w * ht || seeSet.has(o)) continue;
+      let lb = null;
+      if (o.isBatchedMesh) {
+        try {
+          const i = id - L.ids.get(o);
+          o.getMatrixAt(i, M); M.premultiply(o.matrixWorld);
+          const gid = o.getGeometryIdAt?.(i);
+          if (gid !== undefined && o.getBoundingBoxAt) { g.boundingBox ?? g.computeBoundingBox(); lb = o.getBoundingBoxAt(gid, g.boundingBox.clone()); }
+        } catch { continue; }
+      } else if (o.isInstancedMesh) {
+        try { o.getMatrixAt(id - L.ids.get(o), M); M.premultiply(o.matrixWorld); } catch { continue; }
+      } else {
+        M.copy(o.matrixWorld);
+      }
+      if (!lb) { g.boundingBox ?? g.computeBoundingBox(); lb = g.boundingBox; }
+      const box = lb.clone().applyMatrix4(M);
+      if (boxFinite(box) && !box.isEmpty()) at.push([box.getCenter(v).distanceTo(eye), B[id] / k, S[id] / k]);
     }
     if (at.length >= 9) {
       at.sort((a, b) => a[0] - b[0]);
@@ -504,7 +776,7 @@ const PASS = `${PASS_HEAD}${ID_MAT}
     const t0 = __clock.realNow(), area = new Map();
     for (const [id, [k]] of seen) {
       const o = objs[owner[id]];
-      if (!o?.isMesh || [o.material].flat()[0]?.side === 1) continue;
+      if (!o?.isMesh || seeSet.has(o) || [o.material].flat()[0]?.side === 1) continue;
       const key = o.name || o, a = area.get(key) ?? { n: 0, ids: [], o };
       a.n += k; a.ids.push(id); area.set(key, a);
     }
@@ -618,7 +890,7 @@ const PASS = `${PASS_HEAD}${ID_MAT}
       ...n === 0 && [...inside].some(d => d.geometry && own(d)) ? { unseen: true } : {} };
     // Whether it stands out: its pixels against a ring around its box (grown 15% a side), and the brightness step across its outline
     const mine = new Uint8Array(next);
-    objs.forEach((o, i) => { if (inside.has(o)) mine.fill(1, L.ids.get(o), L.ids.get(o) + (o.isInstancedMesh ? Math.max(o.count, 1) : 1)); });
+    objs.forEach((o, i) => { if (inside.has(o)) mine.fill(1, L.ids.get(o), L.ids.get(o) + slots(o)); });
     const at = (x, y) => { const s = ((ht - 1 - y) * w + x) * 4; return mine[buf[s] | (buf[s + 1] << 8) | (buf[s + 2] << 16)] === 1; };
     const gx = Math.ceil((x1 - x0 + 1) * 0.15), gy = Math.ceil((y1 - y0 + 1) * 0.15), m = [0, 0, 0, 0, 0, 0, 0, 0]; // subject n, b, s; ring n, b, s; edge n, sum
     if (n) for (let y = Math.max(0, y0 - gy); y <= Math.min(ht - 1, y1 + gy); y++) for (let x = Math.max(0, x0 - gx); x <= Math.min(w - 1, x1 + gx); x++) {
@@ -631,7 +903,7 @@ const PASS = `${PASS_HEAD}${ID_MAT}
     if (m[0] && m[3] && !cell) subj.contrast = { bright: [f(m[1] / m[0]), f(m[4] / m[3])], sat: [f(m[2] / m[0]), f(m[5] / m[3])], edge: f(m[6] ? m[7] / m[6] : 0) };
   }
   // for __harness.seam(): whether no object is drawn at page point x, y (GL rows run bottom-up)
-  L.free = (x, y) => { const i = Math.floor((x - rect.left) / rect.width * w), j = ht - 1 - Math.floor((y - rect.top) / rect.height * ht), s = (j * w + i) * 4;
+  L.free = (x, y) => { const i = Math.floor((x - layout.left) / layout.width * w), j = ht - 1 - Math.floor((y - layout.top) / layout.height * ht), s = (j * w + i) * 4;
     return i < 0 || j < 0 || i >= w || j >= ht || !(buf[s] | (buf[s + 1] << 8) | (buf[s + 2] << 16)); };
   const r3 = (v) => +v.toFixed(3), objects = O[0] ? { share: +(O[0] / (w * ht)).toPrecision(3), brightness: r3(O[1] / O[0]), saturation: r3(O[2] / O[0]), black: r3(O[3] / O[0]),
     hues: Object.fromEntries(HUES.map((k, i) => [k, r3(O[4 + i] / O[0])])) } : null;
@@ -639,7 +911,7 @@ const PASS = `${PASS_HEAD}${ID_MAT}
   // coin's or the player's colour (#178): the hues of everything else, with that object's name
   const big = first.filter(id => id < next && objs[owner[id]]).sort((a, b) => cnt[b] - cnt[a])[0], others = big === undefined ? 0 : O[0] - cnt[big];
   if (objects && cnt[big] > w * ht / 2 && others) { const o = objs[owner[big]]; objects.rest = { name: named(o) || o.type, share: +(others / (w * ht)).toPrecision(2), hues: Object.fromEntries(HUES.map((k, i) => [k, r3((O[4 + i] - H[9 * big + i]) / others)])) }; }
-  return { png: cell ? "" : c.toDataURL("image/png").split(",")[1], pixels: w * ht, entries, objects, edge: V[0] / (w * ht) > 0.02 && V[5] > w / 2 ? [V[0] / (w * ht), V[1], V[2], V[3], V[4]] : null, names: [...names], seen: [...seenNames], missing: [...missing], subject: subj, depth, surface,
+  return { png: cell ? "" : c.toDataURL("image/png").split(",")[1], pixels: w * ht, entries, objects, edge: camera.isPerspectiveCamera && V[0] / (w * ht) > 0.02 && V[5] > w / 2 ? [V[0] / (w * ht), V[1], V[2], V[3], V[4]] : null, names: [...names], seen: [...seenNames], missing: [...missing], subject: subj, depth, surface,
     rect: [rect.left, rect.top, rect.width / w, rect.height / ht] };
 })`;
 
@@ -811,29 +1083,46 @@ async function knownOf(page: HarnessPage): Promise<Known> {
 // edited: the sources changed since the last look (the caller reloaded the page for them), so a fault line gone since can be closed.
 // For grid cells (a cameras grid runs it in its first cell and prints those Surfaces lines; other sheets print none): `surfaces` false skips the z-fighting check (up to 21% of a sheet)
 // and the ID pass's parts no cell line prints (Surface, Depth, Stands out, the look-N-ids.png picture, which is not written), and `probed` carries the resize probe's answer across the cells' reloads of one page (resizeProbe)
-export function look(game: Game, { moved = false, peek = false, edited = false, hint = true, surfaces: fights = true, probed }: { moved?: boolean; peek?: boolean; edited?: boolean; hint?: boolean; surfaces?: boolean; probed?: Probed } = {}): Promise<Look> {
+const checkLookAbort = (game: Game, signal?: AbortSignal) => {
+  if (game.progress) game.progress.at = Date.now();
+  if (signal?.aborted) throw new CooperativeAbort("`look` stopped cooperatively (cancelled or call time limit reached); the page is kept.", String(signal.reason ?? "aborted"));
+};
+
+export function look(game: Game, { moved = false, peek = false, edited = false, hint = true, surfaces: fights = true, probed, signal }: { moved?: boolean; peek?: boolean; edited?: boolean; hint?: boolean; surfaces?: boolean; probed?: Probed; signal?: AbortSignal } = {}): Promise<Look> {
   return game.queue(() => keepSeed(game, async () => {
     const { page } = game;
+    checkLookAbort(game, signal);
     const resized = await resizeProbe(game, probed);
+    checkLookAbort(game, signal);
     // `moved`: a camera moved for this picture, which only a redraw shows.
     const from = game.errors.length;
-    await page.evaluate(FIRST);
+    const before = await page.evaluate(`(async () => { const frame = ${FRAME}; await ${FIRST}; return frame; })()`) as number;
+    checkLookAbort(game, signal);
     // offscreen: the last frame's top-level calls all drew into render targets after the game had drawn to the screen, so
     // the canvas kept an older frame: the Backrooms build's feedback node left its target bound, and pictures stayed on
     // frame 1 while the state played on (#130); state: observe() as JSON, for a picture the same as the last one's
-    const { views, raw, revision, webgpu, offscreen, loading, state } = await page.evaluate(`${REDRAW(moved)}
-      ({ views: __harness.views.size, raw: __harness.gl.size > 0 && !__harness.renderers.length, revision: String(__harness.revision),
-        webgpu: !!__harness.main()?.[1].renderer.isWebGPURenderer,
-        offscreen: (f => f.length && (__harness.firstFrameAt !== undefined || !__harness.shown) && f.every(e => e.target) ? [...new Set(f.map(e => e.target.width + "×" + e.target.height))] : null)(__harness.frame),
-        loading: !__harness.shown,
-        state: (() => { try { return JSON.stringify(window.__game?.observe?.() ?? null); } catch { return null; } })() })`) as
-      { views: number; raw: boolean; revision: string; webgpu: boolean; offscreen: string[] | null; loading: boolean; state: string | null };
+    const { views, raw, revision, webgpu, offscreen, loading, screenDrawn, screenCleared, contextLost, state } = await page.evaluate(`${REDRAW(moved)}
+      (() => {
+        const h = __harness, m = h.main(), mr = m?.[1].renderer, f = h.frame;
+        // A separate environment bake in this clock frame does not replace the displayed scene.
+        const sidePass = m?.[1].screen && h.lastScreen?.r === mr && h.lastScreen.t === f[0]?.t && f.every(e => e.target && e.scene !== m[0]);
+        const offscreen = f.length && !sidePass && (h.firstFrameAt !== undefined || !h.shown) && f.every(e => e.target) ? [...new Set(f.map(e => e.target.width + "×" + e.target.height))] : null;
+        const screenDrawn = !f.length || sidePass || f.some(e => e.target === null && !e.clear && e.ok && (!mr || e.r === mr));
+        const screenCleared = !!(mr && h.cleared?.has(mr));
+        const contextLost = !!(mr?.isWebGLRenderer && mr.getContext?.()?.isContextLost?.());
+        return { views: h.views.size, raw: h.gl.size > 0 && !h.renderers.length, revision: String(h.revision),
+          webgpu: !!mr?.isWebGPURenderer, offscreen, loading: !h.shown, screenDrawn, screenCleared, contextLost,
+          state: (() => { try { return JSON.stringify(window.__game?.observe?.() ?? null); } catch { return null; } })() };
+      })()`) as
+      { views: number; raw: boolean; revision: string; webgpu: boolean; offscreen: string[] | null; loading: boolean; screenDrawn: boolean; screenCleared: boolean; contextLost: boolean; state: string | null };
     if (!views && !raw) throw notDrawn(game, from);
+    checkLookAbort(game, signal);
     const run = runs.get(game) ?? { n: 0, all: new Set<string>(), seen: new Set<string>(), where: new Map() };
     runs.set(game, run);
     const n = ++run.n;
     const picture = join(game.runDir, `look-${n}.png`), ids = join(game.runDir, `look-${n}-ids.png`);
-    const png = Buffer.from(await screenshot(page, picture)).toString("base64");
+    const png = Buffer.from(await screenshot(page, picture, game.software ? 60_000 : 20_000)).toString("base64");
+    checkLookAbort(game, signal);
     const st = await page.evaluate(PIXELS_FN, png).catch(() => null) as (Omit<Pixels, "changed"> & { grid: number[] }) | null;
     const c = await page.evaluate(CANVAS) as (Omit<Canvas, "resized"> & { frame: number; reduce: boolean }) | null;
     const canvas = c ? { buffer: c.buffer, css: c.css, dpr: c.dpr, ratio: c.ratio, resized, pixelated: c.pixelated } : undefined;
@@ -846,18 +1135,30 @@ export function look(game: Game, { moved = false, peek = false, edited = false, 
       ...(c?.reduce && prev && c.frame > prev.frame ? { reduced: c.frame - prev.frame } : {}) } : undefined;
     if (st && !peek) lastGrid.set(game, { grid: st.grid, frame: c?.frame ?? 0 });
     const was = lastState.get(game), keys = pixels?.changed === 0 && state !== null && was != null && was !== state ? keysChanged(JSON.parse(was), JSON.parse(state)) : [];
-    const stale = { ...offscreen ? { offscreen } : {}, ...offscreen && loading ? { loading: true as const } : {}, ...keys.length ? { unchanged: keys } : {} };
+    const stale = { ...c && c.frame > before ? { advancedFrom: before } : {}, ...offscreen ? { offscreen } : {}, ...offscreen && loading ? { loading: true as const } : {}, ...keys.length ? { unchanged: keys } : {} };
     if (!peek) lastState.set(game, state);
     // raw WebGL has no scene graph to name objects from, so the picture and its pixels are all there is
     // a canvas 0 px tall or wide has no pixels for the ID pass to read (#96): the Canvas line says why
     if (!views || (c && !(c.buffer[0] && c.buffer[1]))) return { picture, ids: "", onScreen: [], neverVisible: [], covers: [], subject: null, pixels, canvas, canvasSame, frame: c?.frame, ...stale };
     const covers = await page.evaluate("__harness.covers()") as Cover[];
+    // Gate PASS_FN on verified screen-draw evidence: skip the synthetic ID pass when every call stayed offscreen,
+    // the canvas was cleared without a subsequent redraw, no screen draw succeeded, or the WebGL context was lost.
+    const noScreenDraw = offscreen ? "every render call drew into a render target, none to the screen"
+      : contextLost ? "the WebGL context was lost"
+      : screenCleared ? "the canvas was cleared since the last screen draw and the page has not redrawn it"
+      : !screenDrawn ? "no render call drew to the screen in the last frame"
+      : undefined;
+    if (noScreenDraw) {
+      return { picture, ids: "", onScreen: [], neverVisible: [], covers, subject: null, pixels, canvas, canvasSame, frame: c?.frame, ...stale, noScreenDraw };
+    }
     // an opaque element over the whole canvas (a loader, a click-to-start screen): the picture's pixels are its, while the ID pass draws
     // the scene behind it, so every line read from the pixels at the scene's objects would judge the overlay (#129, #130).
     // Only a solid colour counts: covers() says "an image" for an opaque gradient and a see-through vignette PNG alike
     const veil = covers.find(c => c.over >= 0.9 && c.opacity >= 0.95 && /^rgb\(/.test(c.background ?? ""));
     // the PNG goes as an argument, not pasted into the code (puppeteer scans every code string), and only when PIXELS failed
+    checkLookAbort(game, signal);
     const three = await threeUrl(game, revision, webgpu);
+    checkLookAbort(game, signal);
     const r = await page.evaluate(PASS_FN, three, st ? null : png, !fights).catch(e => {
       throw /dynamically imported module/.test(String(e?.message)) ? new Error(`look cannot name what is on screen: this page could not import a copy of three from ${three}. Its Content-Security-Policy refused it, or the network is down.`) : e;
     }) as
@@ -866,6 +1167,7 @@ export function look(game: Game, { moved = false, peek = false, edited = false, 
     if (r.png) writeFileSync(ids, Buffer.from(r.png, "base64"));
     if (veil) { r.surface = null; r.depth = null; r.objects = null; if (r.subject && !("absent" in r.subject)) delete r.subject.contrast; }
     if (pixels && r.objects) pixels.objects = r.objects;
+    checkLookAbort(game, signal);
     const { setup, surfaces, unchecked, hidden } = await pageFaults(page, known, fights);
     const surfaceKnown = r.surface ? surfaceText(r.surface).map(known.line).find(Boolean) : undefined;
     if (surfaceKnown) r.surface = null;
@@ -885,7 +1187,7 @@ export function look(game: Game, { moved = false, peek = false, edited = false, 
       ...(ext ? { extent: [ext[0], ext[1]] as [number, number], ...(ext[2] ? { runs: ext[2] } : {}) } : {}),
     }));
     // a coin respawned below the frame dropped out of the list without a word (3 of 3 reviewers)
-    const gone = [...r.missing].filter(([name, [, where]]) => run.seen.has(name) && (where === "behind the camera" || where === "outside the view")).map(([name, [, where, , group]]) => ({ name, where, ...(group ? { group } : {}) }));
+    const gone = [...r.missing].filter(([name, [, where]]) => run.seen.has(name) && (where === "behind the camera" || where === "outside the view" || where.startsWith("past the far plane") || where === "cut by the near plane")).map(([name, [, where, , group]]) => ({ name, where, ...(group ? { group } : {}) }));
     for (const name of r.names) run.all.add(name);
     for (const name of r.seen) run.seen.add(name);
     for (const [name, at] of r.missing) run.where.set(name, at);
@@ -934,10 +1236,10 @@ export function faultsNow(game: Game): Promise<{ lines: string[]; frame: number;
 /** look() from another place for this picture only: a copy of the camera that last drew the main scene, at `position`
     and facing `lookAt` (or the camera's own way), drawn in its place. The game's own camera is never moved, so a game that
     sets it every frame cannot undo the view (AA-3D air-hockey: "the harness's custom camera gets overridden"). */
-export function lookFrom(game: Game, cam: Cam, { surfaces = true, peek = false } = {}): Promise<Look> {
+export function lookFrom(game: Game, cam: Cam, { surfaces = true, peek = false, signal }: { surfaces?: boolean; peek?: boolean; signal?: AbortSignal } = {}): Promise<Look> {
   return game.queue(() => keepSeed(game, async () => {
     const restore = await placeCam(game, cam);
-    try { return await look(game, { moved: true, surfaces, peek }); }
+    try { return await look(game, { moved: true, surfaces, peek, signal }); }
     finally { await restore(); }
   }));
 }
@@ -945,16 +1247,17 @@ export function lookFrom(game: Game, cam: Cam, { surfaces = true, peek = false }
 /** Saves `look-<n>-cameras.png`: the page at this moment, with no reload, from each camera as lookFrom draws it, in one
     labelled grid (the no-plugin scene loop scripted its own, shot.mjs); each labelled camera is kept for later calls by
     name (keepCams). */
-export function cameras(game: Game, cwd: string, cams: (Cam & { label?: string })[]): Promise<{ picture: string; cells: { label: string; look: Look }[]; kept: string[] }> {
+export function cameras(game: Game, cwd: string, cams: (Cam & { label?: string })[], { signal }: { signal?: AbortSignal } = {}): Promise<{ picture: string; cells: { label: string; look: Look }[]; kept: string[] }> {
   return game.queue(async () => {
     if (!Array.isArray(cams) || !cams.length || cams.length > SHEET_MAX) throw new Error(`look: cameras takes 1 to ${SHEET_MAX} cameras`);
     const cells: { label: string; look: Look }[] = [], said = new Set(lastHint.get(game));
     try {
       for (const [i, c] of cams.entries()) {
+        checkLookAbort(game, signal);
         // `left` is dropped: between two angles of one moment, nothing left the view. The z-fighting check covers the whole
         // scene, so the first cell runs it and sheetText prints its Surfaces lines once (with every cell skipping
         // it, a grid-first look never named a fight, and Sonnet's flicker recall fell from 79% to 46%)
-        const { left, ...l } = await lookFrom(game, c, { surfaces: i === 0 });
+        const { left, ...l } = await lookFrom(game, c, { surfaces: i === 0, signal });
         cells.push({ label: c.label ?? `[${c.position.join(", ")}]${c.lookAt ? ` at [${c.lookAt.join(", ")}]` : ""}`, look: l });
       }
     } finally { lastFaults.delete(game); lastHint.set(game, said); lastNumbers.delete(game); } // as a sheet
@@ -1278,10 +1581,10 @@ export async function capture(page: Pick<HarnessPage, "screenshot">, path?: stri
 /** A screenshot of the page in CSS pixels at any DPR, so boxes in it are the page coordinates mouse steps take (#32). */
 // Scaled down in the page: puppeteer drops a clip's scale when it keeps the capture inside the viewport, and capturing
 // beyond it can resize the page.
-async function screenshot(page: HarnessPage, path?: string): Promise<Uint8Array> {
+async function screenshot(page: HarnessPage, path?: string, ms = 20_000): Promise<Uint8Array> {
   const v = page.viewport(), dpr = v?.deviceScaleFactor ?? 1;
-  if (!v || dpr === 1) return capture(page, path);
-  const png = Buffer.from(await page.evaluate(SHRINK_FN, Buffer.from(await capture(page)).toString("base64"), v.width, v.height) as string, "base64");
+  if (!v || dpr === 1) return capture(page, path, ms);
+  const png = Buffer.from(await page.evaluate(SHRINK_FN, Buffer.from(await capture(page, undefined, ms)).toString("base64"), v.width, v.height) as string, "base64");
   if (path) writeFileSync(path, png);
   return png;
 }
@@ -1484,7 +1787,14 @@ const byObject = <T extends { name: string; group?: string }>(xs: T[]) => {
 
 export function lookText(l: Look): string {
   const canvas = l.canvasSame ? [] : canvasText(l.canvas);
-  if (!l.ids) return [`Picture: ${l.picture}`, ...pixelsText(l.pixels), ...staleText(l), ...canvas, "No three.js scene: a raw WebGL page gets the picture only, no object list."].join("\n");
+  const picture = `Picture: ${l.picture}` + (l.advancedFrom === undefined ? "" : `\nAdvanced from frame ${l.advancedFrom} to ${l.frame} for the first draw. Subsequent inputs start here.`);
+  if (!l.ids) {
+    if (l.noScreenDraw) {
+      return [picture, ...pixelsText(l.pixels), ...staleText(l), ...canvas, ...coversText(l.covers),
+        ...(!l.offscreen ? [`No screen draw: ${l.noScreenDraw}.`] : []), "On screen (0):", "Never visible: none"].join("\n");
+    }
+    return [picture, ...pixelsText(l.pixels), ...staleText(l), ...canvas, "No three.js scene: a raw WebGL page gets the picture only, no object list."].join("\n");
+  }
   const pct = (c: number) => { const p = c * 100; return `${p === 0 ? "0" : p >= 10 ? p.toFixed(0) : +p.toPrecision(2)}%`; };
   const on = group(l.onScreen).map(({ name, all }) => {
     const box = all.reduce<OnScreen["bbox"]>((b, o) => [Math.min(b[0], o.bbox[0]), Math.min(b[1], o.bbox[1]), Math.max(b[2], o.bbox[2]), Math.max(b[3], o.bbox[3])], all[0]!.bbox);
@@ -1516,7 +1826,7 @@ export function lookText(l: Look): string {
     ? " Far objects are no lighter or paler than near ones, and there is no fog: depth does not read. Add scene.fog in the background's colour, or lighten distant colour." : ""}`] : [];
   const folded = foldedText(l), leftBy = byObject(l.left ?? []);
   const left = [...leftBy.rest.map(o => `${o.name} (${o.where})`), ...leftBy.objects.map(({ name, all }) => `${name}: ${all.length} parts (${[...new Set(all.map(o => o.where))].join(" or ")})`)];
-  return [`Picture: ${l.picture}`, ...folded.length ? folded : pixelsText(l.pixels), ...staleText(l), ...depth, ...canvas, ...fault, ...l.unchecked ?? [], ...(l.closed ?? []).map(f => `Closed since the last look: ${f}`), ...edgeText(l.edge), ...coversText(l.covers),
+  return [picture, ...folded.length ? folded : pixelsText(l.pixels), ...staleText(l), ...depth, ...canvas, ...fault, ...l.unchecked ?? [], ...(l.closed ?? []).map(f => `Closed since the last look: ${f}`), ...edgeText(l.edge), ...coversText(l.covers),
     ...(l.veil ? [`The picture is ${l.veil}, over the canvas: Surface, Depth, Stands out and the objects' hues are not judged under it; On screen and Never visible come from the scene behind it.`] : []), ...seamText(l.seam), ...subjectText(l.subject, !!folded.length), `On screen (${l.onScreen.length}):`, ...on.slice(0, 40),
     ...(on.length > 40 ? [`… ${on.length - 40} more`] : []),
     `Never visible: ${never.slice(0, 50).join(", ") || "none"}${never.length > 50 ? `, … ${never.length - 50} more` : ""}`,
@@ -1557,33 +1867,39 @@ export const COMPOSE = `(async (shots, labels) => {
     a screenshot script of the agent's own (two AA-3D cells built one). A moment past puppeteer's 180 s, or not started
     after 8 min, is left out and named in `missed`. Leaves the game reloaded at its first frame, or with `reload` false at
     its last moment, for the server to reload before the next call that needs frame 0. */
-export function sheet(game: Game, items: SheetItem[], { reload = true } = {}): Promise<{ picture: string; labels: string[]; missed: string[]; cells: { label: string; look: Look }[] }> {
+export function sheet(game: Game, items: SheetItem[], { reload = true, signal }: { reload?: boolean; signal?: AbortSignal } = {}): Promise<{ picture: string; labels: string[]; missed: string[]; cells: { label: string; look: Look }[] }> {
   return game.queue(async () => {
     if (!items.length || items.length > SHEET_MAX) throw new Error(`look: a sheet takes 1 to ${SHEET_MAX} moments`);
     const shots: string[] = [], labels: string[] = [], missed: string[] = [], cells: { label: string; look: Look }[] = [], start = Date.now(), said = new Set(lastHint.get(game)), probed: Probed = new Map();
     let failed: unknown;
     for (const [i, it] of items.entries()) {
       const label = it.label ?? (it.state ? JSON.stringify(it.state).slice(0, 60) : String(i + 1));
+      if (signal?.aborted) { missed.push(`${label} (not run: stopped early)`); continue; }
       // each moment caught on its own lost only that one; 8 min keeps the sheet under limited()'s 10 min cap
       if (Date.now() - start > 8 * 60_000) { missed.push(`${label} (not run: the sheet passed 8 min)`); continue; }
       try {
         await game.reload();
-        if (it.state && !await gameUp(game, ["setState"])) throw new Error(`no window.__game.setState ${GAME_LATE}`);
+        if (it.state && !await gameUp(game, ["setState"], signal)) {
+          if (signal?.aborted) { missed.push(`${label} (not run: stopped early)`); continue; }
+          throw new Error(`no window.__game.setState ${GAME_LATE}`);
+        }
         if (it.state) await game.page.evaluate(st => { const g = (window as any).__game; if (!g?.setState) throw new Error("the page has no window.__game.setState"); g.setState(st); }, it.state as any);
-        if (it.steps?.length) await act(game, it.steps);
+        if (it.steps?.length) await act(game, it.steps, { signal });
         // at least one frame, so the state is drawn; ten per evaluate, as act() steps them
-        for (let left = Math.max(1, Math.floor(it.frames ?? 1)); left > 0; left -= 10) await game.page.evaluate(`__clock.step(${Math.min(left, 10)})`);
+        for (let left = Math.max(1, Math.floor(it.frames ?? 1)); left > 0 && !signal?.aborted; left -= 10) await game.page.evaluate(`__clock.step(${Math.min(left, 10)})`);
+        if (signal?.aborted) { missed.push(`${label} (not run: stopped early)`); continue; }
         // a look, not a bare screenshot, so each moment gets its lines (sheet returned a picture and nothing else)
-        const l = await look(game, { surfaces: false, probed }); // sheetText prints no Surfaces lines
+        const l = await look(game, { surfaces: false, probed, signal }); // sheetText prints no Surfaces lines
         shots.push(readFileSync(l.picture).toString("base64"));
         labels.push(label); cells.push({ label, look: l });
       } catch (e) {
+        if (e instanceof CooperativeAbort) { failed ??= e; missed.push(`${label} (not run: stopped early)`); continue; }
         if (!/timed out/.test(String((e as Error)?.message))) throw e;
         failed = e; missed.push(`${label} (past 180 s)`);
       }
     }
-    if (!shots.length) throw failed;
-    if (reload) await game.reload();
+    if (!shots.length) throw failed ?? (signal?.aborted ? new CooperativeAbort(`\`look\` sheet stopped early (${String(signal.reason ?? "aborted")})`, String(signal.reason ?? "aborted")) : new Error("look: sheet captured no cells"));
+    if (reload && !signal?.aborted) await game.reload();
     // only their Lighting lines are in the reply, so the next look prints its fault lines in full; their camera hints are not either,
     // so the hint said before the sheet stays the one said (a sheet cleared it and the hint repeated: #80)
     lastFaults.delete(game); lastHint.set(game, said); lastNumbers.delete(game);
@@ -1765,7 +2081,7 @@ export function zoom(game: Game, [x, y, right, bottom]: number[], cam?: Cam): Pr
 // which WebGL keeps until the task ends. An object is hidden by turning its layers off for one redraw, so its children still
 // draw (`visible` would hide them with it), and put back before the read.
 const PROBE = `(async (pt, url) => { ${VIEW}
-  const c = r.domElement, rect = c.getBoundingClientRect(), persp = !!camera.isPerspectiveCamera;
+  const c = r.domElement, rect = h.pictureRect(c.getBoundingClientRect()), persp = !!camera.isPerspectiveCamera;
   const gl = r.isWebGLRenderer || !r.backend?.isWebGPUBackend ? r.getContext?.() : null; // WebGPURenderer on its WebGL 2 backend too
   const can = typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext;
   // the drawing buffer's pixel under the point (GL rows run bottom-up)
@@ -1800,13 +2116,23 @@ const PROBE = `(async (pt, url) => { ${VIEW}
   for (const x of hits) { if (!first.has(x.object)) first.set(x.object, x); if (!x.edge && !mid.has(x.object)) mid.set(x.object, x); }
   const cand = [...first.keys()].map(o => mid.get(o) ?? first.get(o));
   const named = o => { for (let a = o; a && a !== scene; a = a.parent) if (a.name) return a.name; return o.type; };
-  const label = x => named(x.object) + (x.object.isInstancedMesh && x.instanceId !== undefined ? "[" + x.instanceId + "]" : "");
-  const entry = (x, i) => (i ? i === 1 ? "behind it " : "then " : "") + label(x) + (x.distance === undefined ? ", distance unknown (no ray hits it: its shader places its vertices)"
-    : " " + +x.distance.toPrecision(3) + " m" + (i ? "" : " at [" + [x.point.x, x.point.y, x.point.z].map(v => +v.toFixed(2)).join(", ") + "]"));
+  const label = x => named(x.object) + ((x.object.isInstancedMesh || x.object.isBatchedMesh) && x.instanceId !== undefined ? "[" + x.instanceId + "]" : "");
+  const ownShader = o => [o.material].flat().some(m => m?.isShaderMaterial || m?.vertexNode || (m && Object.hasOwn(m, "onBeforeCompile")));
+  const hasDisp = o => [o.material].flat().some(m => !!m?.displacementMap);
+  const missReason = o => {
+    if (o.isInstancedMesh && o.boundingSphere && !ownShader(o)) return "no ray hits it: stale bounding sphere on InstancedMesh — call computeBoundingSphere()";
+    if (hasDisp(o)) return "no ray hits it: displacementMap moves its vertices on the GPU";
+    if (ownShader(o)) return "no ray hits it: its shader places its vertices";
+    return "no ray hits it";
+  };
+  const entry = (x, i) => (i ? i === 1 ? "behind it " : "then " : "") + label(x) + (x.distance === undefined ? ", distance unknown (" + missReason(x.object) + ")"
+    : " " + +x.distance.toPrecision(3) + " m" + (i ? "" : " at [" + [x.point.x, x.point.y, x.point.z].map(v => +v.toFixed(2)).join(", ") + "]") + (hasDisp(x.object) ? " (undisplaced geometry: material uses displacementMap)" : ""));
   if (!can) return { line: cand.length ? cand.slice(0, 6).map(entry).join("; ") + "." : "a ray through it hits nothing.", untested: true };
   // the pixel with \`hide\` hidden, each set drawn once, through a 3 × 3 pixel scissor around it on WebGLRenderer (a render
-  // target keeps its own, so passes still draw whole); 8 s of drawing at most, well inside guarded()'s bound
-  const px = new Uint8Array(4), seen = new Map(), t0 = __clock.realNow(), STOP = {}, cut = !!r.isWebGLRenderer, pr = cut ? r.getPixelRatio() : 1;
+  // target keeps its own, so passes still draw whole); skip scissor when any material uses transmission, whose internal
+  // render target must render the full scene; 8 s of drawing at most, well inside guarded()'s bound
+  const hasTrans = all.some(o => [o.material].flat().some(m => (m?.transmission ?? 0) > 0));
+  const px = new Uint8Array(4), seen = new Map(), t0 = __clock.realNow(), STOP = {}, cut = !!r.isWebGLRenderer && !hasTrans, pr = cut ? r.getPixelRatio() : 1;
   const at = hide => {
     const set = [...new Set(hide)], key = set.map(o => o.id).sort((a, b) => a - b).join();
     if (seen.has(key)) return seen.get(key);
@@ -1814,9 +2140,10 @@ const PROBE = `(async (pt, url) => { ${VIEW}
     const masks = set.map(o => o.layers.mask), box = cut && r.getScissor({ copy(v) { return Object.assign(this, v); } }), test = cut && r.getScissorTest();
     for (const o of set) o.layers.mask = 0;
     try {
-      if (cut) { r.setScissorTest(true); r.setScissor((bx - 1) / pr, (by - 1) / pr, 3 / pr, 3 / pr); }
+      if (cut) { r.setScissorTest(true); r.setScissor((bx - 1) / pr, (by - 1) / pr, 3 / pr, 3 / pr); h.probeScissor = true; }
       (window.__threeRuntime?.originals ?? (f => f()))(() => ${DRAW}); // the runtime's auto-instancing draws its grouped originals, so hiding one hides it
     } finally {
+      delete h.probeScissor;
       set.forEach((o, i) => { o.layers.mask = masks[i]; });
       if (cut) { r.setScissor(box.x, box.y, box.z, box.w); r.setScissorTest(test); }
     }
@@ -1862,7 +2189,7 @@ const PROBE = `(async (pt, url) => { ${VIEW}
   } catch (e) { if (e !== STOP) throw e; end = "more not checked (8 s of drawing)"; }
   // a centre hit that left the pixel as it was draws nothing there: for certain once in front of a layer, or once the background was reached
   const sure = /^background/.test(end), notes = [...new Set([...quiet.values()].filter(x => !x.edge && (sure || done.has(x.object)))
-    .map(x => label(x) + " draws nothing here (" + ([x.object.material].flat()[0]?.transparent ? "see-through, or its shader discards" : "its shader discards") + ")"))];
+    .map(x => label(x) + " draws nothing here (" + ([x.object.material].flat().some(m => m?.transparent || (m?.transmission ?? 0) > 0) ? "see-through, or its shader discards" : "its shader discards") + ")"))];
   return { line: [...layers.map(entry), end].join("; ") + "." + notes.map(n => " " + n + ".").join(""), drew: seen.size > 0 };
 })`;
 const PROBE_FN = new Function(`return ${PROBE}`)();

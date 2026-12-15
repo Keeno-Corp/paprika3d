@@ -209,6 +209,18 @@ function writePrivate(file: string, text: string) {
 /** Rotated keys this process could not write to credentials.json (verify3 P3-3), by config folder and API: the server
     refuses the old secret already, so the new one lives here until a write succeeds. Filled only by that failure. */
 const unsaved = new Map<string, Cred>();
+/** In-process serialization for key minting and rotation per (configDir, api), so concurrent first publishes or
+    rotations never mint duplicate keys or race on credentials.json. */
+const keyLocks = new Map<string, Promise<unknown>>();
+function withKeyLock<T>(api: string, fn: () => Promise<T>): Promise<T> {
+  const k = `${configDir()}\0${api}`;
+  const prev = keyLocks.get(k) ?? Promise.resolve();
+  const next = prev.catch(() => {}).then(fn);
+  const tail = next.then(() => {}, () => {});
+  keyLocks.set(k, tail);
+  void tail.then(() => { if (keyLocks.get(k) === tail) keyLocks.delete(k); });
+  return next;
+}
 /** Writes `api`'s key entry into credentials.json (0600), keeping the other entries. */
 function storeKey(api: string, k: { public_id: string; secret: string }, extra: Record<string, string>) {
   const f = join(configDir(), CREDENTIALS), all = readJson(f);
@@ -345,7 +357,7 @@ async function ready(api: string, minting: boolean): Promise<void> {
 const notOpen = (what: string) => `Not published: publishing to paprika3d.app is not open yet (an invite-only preview), and its server ${what}. Nothing was built or uploaded, and trying again soon will not help. Tell the person they can ask for an invite at ${INVITE_URL}.`;
 
 /** Mints this install's key (proof of work, then the identity record) and saves it 0600. */
-async function mint(who: Who): Promise<Cred> {
+async function mint(who: Who, api = apiBase()): Promise<Cred> {
   const { challenge, bits } = await call("/v1/mint");
   const nonce = solve(challenge, Number(bits) || 20);
   const [client, client_version] = splitClient(who.client);
@@ -354,7 +366,7 @@ async function mint(who: Who): Promise<Cred> {
     plugin_version: process.env.PAPRIKA3D_VERSION ?? "0.0.0-src" }, headers: invite ? { "x-paprika3d-invite": invite } : {} });
   // only a key that was made leaves anything in the config folder: a refused mint writes no install id
   if (!had) writePrivate(join(configDir(), "install-id"), install);
-  storeKey(apiBase(), k, { created: new Date().toISOString() });
+  storeKey(api, k, { created: new Date().toISOString() });
   return { public_id: k.public_id, secret: k.secret, from: "file" };
 }
 const splitClient = (c: string): [string | null, string | null] => { const i = c.lastIndexOf("/"); return !c || c === "unknown" ? [null, null] : i > 0 ? [c.slice(0, i), c.slice(i + 1)] : [c, null]; };
@@ -370,25 +382,27 @@ type Reply = { url: string; public_id: string; slug: string; version: number; cl
     a full disk shows too), and a write that still fails keeps the new key in this process's memory, used by every
     publish until one manages to write it, with words that say so and never the key. */
 async function rotateKey(api: string, who: Who): Promise<string> {
-  const key = savedKey(api);
-  if (!key) return "This install has no publish key yet, so there is nothing to rotate. Nothing was published.";
-  if (key.from === "env") return "The publish key in use is PAPRIKA3D_PUBLISH_KEY, which the person set: only they can replace it. Nothing was rotated or published.";
-  const f = join(configDir(), CREDENTIALS), probe = join(configDir(), `.rotate-${process.pid}`);
-  try { privateDir(); writeFileSync(probe, "x"); unlinkSync(probe); if (existsSync(f)) accessSync(f, fsConstants.W_OK); }
-  catch (e) { throw new Error(scrub(`Nothing was rotated: ${f} cannot be written (${(e as NodeJS.ErrnoException)?.code ?? e}), so the new key would have nowhere to go. Tell the person to make it writable (or free disk space), then ask again.`)); }
-  try {
-    const k = await call("/v1/key/rotate", { json: { client: splitClient(who.client)[0] }, secret: key.secret });
-    try { storeKey(api, k, { rotated: new Date().toISOString() }); unsaved.delete(`${configDir()} ${api}`); }
-    catch (e) {
-      unsaved.set(`${configDir()} ${api}`, { public_id: k.public_id, secret: k.secret, from: "file", unsaved: true });
-      return scrub(`Rotated this install's publish key, but the new key could not be saved to ${f} (${(e as NodeJS.ErrnoException)?.code ?? e}); the old key no longer works anywhere. This MCP server holds the new key in memory, so publishing works until the agent restarts, and the next publish saves it once the file can be written. Tell the person to make ${f} writable (or free disk space) and publish once. If the agent restarts before that, the key is lost: they write to founders@keeno.dev with the public id ${k.public_id} and ask for a reissue. Nothing was published.`);
+  return withKeyLock(api, async () => {
+    const key = savedKey(api);
+    if (!key) return "This install has no publish key yet, so there is nothing to rotate. Nothing was published.";
+    if (key.from === "env") return "The publish key in use is PAPRIKA3D_PUBLISH_KEY, which the person set: only they can replace it. Nothing was rotated or published.";
+    const f = join(configDir(), CREDENTIALS), probe = join(configDir(), `.rotate-${process.pid}-${randomUUID().slice(0, 8)}`);
+    try { privateDir(); writeFileSync(probe, "x"); unlinkSync(probe); if (existsSync(f)) accessSync(f, fsConstants.W_OK); }
+    catch (e) { throw new Error(scrub(`Nothing was rotated: ${f} cannot be written (${(e as NodeJS.ErrnoException)?.code ?? e}), so the new key would have nowhere to go. Tell the person to make it writable (or free disk space), then ask again.`)); }
+    try {
+      const k = await call("/v1/key/rotate", { json: { client: splitClient(who.client)[0] }, secret: key.secret });
+      try { storeKey(api, k, { rotated: new Date().toISOString() }); unsaved.delete(`${configDir()} ${api}`); }
+      catch (e) {
+        unsaved.set(`${configDir()} ${api}`, { public_id: k.public_id, secret: k.secret, from: "file", unsaved: true });
+        return scrub(`Rotated this install's publish key, but the new key could not be saved to ${f} (${(e as NodeJS.ErrnoException)?.code ?? e}); the old key no longer works anywhere. This MCP server holds the new key in memory, so publishing works until the agent restarts, and the next publish saves it once the file can be written. Tell the person to make ${f} writable (or free disk space) and publish once. If the agent restarts before that, the key is lost: they write to founders@keeno.dev with the public id ${k.public_id} and ask for a reissue. Nothing was published.`);
+      }
+      return scrub(k.reclaimed ? `Took this install's publish key back: it had been rotated from another network, and the copy made there no longer works. The new key is kept in ${f}, never shown; its games stay its own. Nothing was published. Tell the person the key had leaked, and to keep ${f} private.`
+        : `Rotated this install's publish key: the old one no longer works anywhere, and the new one is kept in ${f}, never shown. Its games stay its own. Nothing was published.`);
+    } catch (e) {
+      if (e instanceof PublishError) throw new Error(guidance(e, keyWhere(key)));
+      throw new Error(scrub(e instanceof Error ? e.message : String(e)));
     }
-    return scrub(k.reclaimed ? `Took this install's publish key back: it had been rotated from another network, and the copy made there no longer works. The new key is kept in ${f}, never shown; its games stay its own. Nothing was published. Tell the person the key had leaked, and to keep ${f} private.`
-      : `Rotated this install's publish key: the old one no longer works anywhere, and the new one is kept in ${f}, never shown. Its games stay its own. Nothing was published.`);
-  } catch (e) {
-    if (e instanceof PublishError) throw new Error(guidance(e, keyWhere(key)));
-    throw new Error(scrub(e instanceof Error ? e.message : String(e)));
-  }
+  });
 }
 
 /** Requests a publish invite (POST /v1/waitlist) after verifying locally that paprika3d was installed, ran on this
@@ -455,10 +469,16 @@ export async function publish(cwd: string, who: Who, opts: { slug?: string; rota
     byHash.set(hash, abs);
   }
 
-  let key = savedKey(api), minted = false;
+  let key: Cred | null = null, minted = false;
   const where = () => key ? keyWhere(key) : join(configDir(), CREDENTIALS);
   try {
-    if (!key) { key = await mint(who); minted = true; }
+    const ensured = await withKeyLock(api, async () => {
+      const existing = savedKey(api);
+      if (existing) return { key: existing, minted: false };
+      return { key: await mint(who, api), minted: true };
+    });
+    key = ensured.key;
+    minted = ensured.minted;
     const agent = { install: installId(), client: who.client === "unknown" ? null : who.client, model: who.model ?? null, plugin_version: process.env.PAPRIKA3D_VERSION ?? "0.0.0-src" };
     const chosen = opts.slug ? { slug: opts.slug, kept: true } : slugFor(cwd, api);
     let slug = chosen.slug, s: { session: string; missing: string[] } | undefined;
@@ -479,10 +499,19 @@ export async function publish(cwd: string, who: Who, opts: { slug?: string; rota
     const done = await call(`/v1/publish/${s.session}/finalize`, { json: opts.playtest ? { playtest: true } : {}, secret: key.secret });
     keepSlug(cwd, slug, api);
     if (key.unsaved) { // a rotated key only in memory (rotateKey): saved now if the file can be written
-      try { storeKey(api, { public_id: key.public_id!, secret: key.secret }, { rotated: new Date().toISOString() }); unsaved.delete(`${configDir()} ${api}`); built.warnings.push(`saved the rotated publish key to ${join(configDir(), CREDENTIALS)}, never shown`); }
-      catch { built.warnings.push(`the publish key is still only in this MCP server's memory: ${join(configDir(), CREDENTIALS)} cannot be written. Tell the person to fix that before the agent restarts, or the key is lost (then founders@keeno.dev for a reissue)`); }
+      await withKeyLock(api, async () => {
+        const cur = unsaved.get(`${configDir()} ${api}`);
+        if (cur?.secret !== key!.secret) return;
+        try { storeKey(api, { public_id: key!.public_id!, secret: key!.secret }, { rotated: new Date().toISOString() }); unsaved.delete(`${configDir()} ${api}`); built.warnings.push(`saved the rotated publish key to ${join(configDir(), CREDENTIALS)}, never shown`); }
+        catch { built.warnings.push(`the publish key is still only in this MCP server's memory: ${join(configDir(), CREDENTIALS)} cannot be written. Tell the person to fix that before the agent restarts, or the key is lost (then founders@keeno.dev for a reissue)`); }
+      });
     }
-    if (key.from === "file" && !key.public_id) { const f = join(configDir(), CREDENTIALS), c = readJson(f); if (c[api]) { c[api].public_id = done.public_id; writePrivate(f, JSON.stringify(c, null, 2)); } }
+    if (key.from === "file" && !key.public_id) {
+      await withKeyLock(api, async () => {
+        const f = join(configDir(), CREDENTIALS), c = readJson(f);
+        if (c[api] && c[api].secret === key!.secret) { c[api].public_id = done.public_id; writePrivate(f, JSON.stringify(c, null, 2)); }
+      });
+    }
     const reply: Reply = { url: done.url, public_id: done.public_id, slug: done.slug, version: done.version, claim_url: done.claim_url, ...done.held && { held: scrub(String(done.held)) }, ...done.warning && { warning: scrub(String(done.warning)) }, remaining_quota: done.remaining_quota,
       ...done.playtest_url && { playtest_url: done.playtest_url, playtest_expires: done.playtest_expires,
         playtest: "Send playtest_url to the friends who should try this build: it stays on this version until playtest_expires whatever is published later, is never listed or indexed, and has a Feedback button (no account). Read what they send with `publish` { cwd, feedback: true }." },

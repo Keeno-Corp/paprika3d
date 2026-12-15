@@ -19,7 +19,7 @@
 // latest frame run without drawing. measureVisual (look.ts) reads them to tell whether the frame the game ran last is
 // one plain draw of its scene, and whether the scene is still the one drawn; unarmed, none of it is read or kept.
 (() => {
-  const h = window.__harness = { revision: null, scenes: [], renderers: [], views: new Map(), raw: new Map(), frame: [], skipped: [], depth: 0, audio: 0, sounds: [], loads: [], gl: new Set() };
+  const h = window.__harness = { revision: null, scenes: [], renderers: [], views: new Map(), raw: new Map(), frame: [], skipped: [], depth: 0, audio: 0, sounds: [], loads: [], gl: new Set(), cleared: new WeakSet() };
   // `perf` sizes the assets from Resource Timing, which keeps 250 entries by default: a Vite dev page's modules fill that first (#131)
   performance.setResourceTimingBufferSize?.(100_000);
   for (const C of [window.HTMLCanvasElement, window.OffscreenCanvas]) {
@@ -70,7 +70,7 @@
   let open = false, at;
   const record = (e) => {
     const t = performance.now();
-    if (!open || t !== at) { open = true; at = t; h.frame = []; if (h.skipped.length) h.skipped = []; h.frameInfo = { calls: 0, triangles: 0 }; h.frameNo = (h.frameNo ?? 0) + 1; queueMicrotask(() => { open = false; }); }
+    if (!open || t !== at) { open = true; at = t; h.frame = []; if (h.skipped.length) h.skipped = []; h.frameInfo = { calls: 0, triangles: 0, screenDraws: 0, screenCalls: 0, t }; h.frameNo = (h.frameNo ?? 0) + 1; queueMicrotask(() => { open = false; }); }
     e.t = t;
     h.frame.push(e);
     // `open` / `perf` `network`: real ms after navigation of the first render to the screen (not to a target)
@@ -110,6 +110,14 @@
   // null when anything of it cannot be read (never a throw into the game's frame).
   // shortcut: any see-through, shader-placed, skinned, instanced (the runtime's instancing groups too), LOD, line, point or
   // sprite object the camera draws makes the frame unsupported, wherever it is; count where it cannot reach when real scenes need it.
+  // Whether a material's WebGL shader program linked cleanly (true when not WebGL, not yet compiled, or LINK_STATUS is true).
+  h.linked = (r, m) => {
+    if (!r?.isWebGLRenderer || !m) return true;
+    try {
+      const gl = r.getContext?.(), p = r.properties?.get?.(m)?.currentProgram?.program;
+      return !gl || !p || gl.getProgramParameter(p, gl.LINK_STATUS) !== false;
+    } catch { return true; }
+  };
   const box = { copy: (v) => [v.x, v.y, v.z, v.w], set: (x, y) => [x, y] }, fx = new WeakSet();
   h.evidence = (r, scene, camera) => { try {
     const gl = r.getContext(), refs = [], nums = [], drawn = [];
@@ -210,6 +218,7 @@
   const prune = (r) => {
     for (let i = h.renderers.length - 1; i >= 0; i--) if (h.renderers[i] === r) h.renderers.splice(i, 1);
     h.raw.delete(r);
+    h.cleared.delete(r);
     tracked.delete(r);
     const touched = new Set();
     for (const [scene, view] of h.views) if (view.renderer === r) { h.views.delete(scene); touched.add(scene); }
@@ -235,6 +244,7 @@
   const watch = (r) => {
     if (!rawRenders.has(r)) {
       const render = r.render, clear = r.clear;
+      let curVp = null, curSc = null, curSct = null;
       rawRenders.set(r, function (scene) { return within(scene, () => render.apply(this, arguments)); });
       r.render = function (scene, camera) { const nested = drawing.has(scene); return within(scene, () => {
         if (scene?.isScene && h.raw.has(r)) {
@@ -249,7 +259,27 @@
         area = screen ? full : Math.min(target.width * target.height || full, full),
         side = !screen && last && last.camera !== camera && area < Math.min(last.area, full);
       if (scene?.isScene && !nested && (screen || !last?.screen) && !side) h.views.set(scene, { renderer: r, camera, screen, area });
-      const entry = () => ({ r, target, scene, camera, auto: [r.autoClear, r.autoClearColor, r.autoClearDepth, r.autoClearStencil], out: [r.toneMapping, r.outputColorSpace] });
+      const clearCol = () => { if (typeof r.getClearColor !== "function") return null; let hex = 0; try { r.getClearColor({ copy(c) { hex = c.getHex(); return this; } }); } catch { return null; } return [hex, r.getClearAlpha?.() ?? 1]; };
+      const quadState = (o) => {
+        if (!o?.isMesh) return {};
+        const m = o.material, out = { mat: m };
+        if (m && !Array.isArray(m)) {
+          if (typeof m.blending === "number") out.qb = m.blending;
+          if (m.uniforms && typeof m.uniforms === "object") {
+            const qu = [];
+            for (const [k, u] of Object.entries(m.uniforms)) {
+              if (!u || typeof u !== "object" || !("value" in u)) continue;
+              const v = u.value;
+              const snap = v && typeof v === "object" && (v.isVector2 || v.isVector3 || v.isVector4 || v.isColor || v.isMatrix3 || v.isMatrix4) && typeof v.clone === "function" ? v.clone() : v;
+              qu.push([k, snap]);
+            }
+            if (qu.length) out.qu = qu;
+          }
+        }
+        return out;
+      };
+      const screenView = (isScreen) => isScreen ? { ...(curVp ? { vp: curVp } : {}), ...(curSc ? { sc: curSc } : {}), ...(curSct !== null ? { sct: curSct } : {}) } : {};
+      const entry = () => ({ r, target, scene, camera, auto: [r.autoClear, r.autoClearColor, r.autoClearDepth, r.autoClearStencil], out: [r.toneMapping, r.outputColorSpace], cc: clearCol(), ...screenView(screen), ...(scene?.isScene ? { override: scene.overrideMaterial } : {}), ...quadState(scene) });
       const kept = h.skip && !h.depth && armed(r) ? entry() : null; // a skipped frame's call, kept only for a visual check
       if (kept) skipped(kept);
       if (h.skip && !h.depth && r.domElement && !r.domElement.isConnected) { // a renderer whose canvas is not in the document
@@ -290,7 +320,13 @@
         h.depth--; window.__clock?.drawing(-1);
         const reset = r.isWebGLRenderer && r.info?.autoReset !== false; // info holds this call alone; otherwise a running total
         const calls = i ? (reset ? i[key] : i[key] - c0) : 0, triangles = i ? (reset ? i.triangles : i.triangles - t0) : 0;
+        e.calls = calls;
         if (i && h.frameInfo) { h.frameInfo.calls += calls; h.frameInfo.triangles += triangles; }
+        if (screen && e.ok) {
+          h.cleared.delete(r);
+          if (h.frameInfo) { h.frameInfo.screenDraws++; h.frameInfo.screenCalls += calls; }
+          h.lastScreen = { t: e.t, frameNo: h.frameNo, calls, r };
+        }
         if (t !== null) { // `perf`'s passes: each top-level call timed to the end of its GPU work, or by its GPU timestamps
           sync(r);
           const p = pool(r), uids = p ? [...p.queryOffsets.keys()].slice(q ? q0 : 0).map(u => [r, u]) : null;
@@ -300,14 +336,33 @@
       }
     }); };
       r.clear = function (color = true, depth = true, stencil = true) {
-        const keep = armed(r);
+        const keep = armed(r), target = r.getRenderTarget();
+        if (!h.depth && !h.skip && target === null && color) h.cleared.add(r);
         if (!h.depth && (!h.skip || keep)) { // a skipped frame records nothing in `frame`, and in `skipped` only for a visual check
-          const e = { r, target: r.getRenderTarget(), clear: [color, depth, stencil] };
+          let cc = null;
+          if (typeof r.getClearColor === "function") { let hex = 0; try { r.getClearColor({ copy(c) { hex = c.getHex(); return this; } }); cc = [hex, r.getClearAlpha?.() ?? 1]; } catch {} }
+          const e = { r, target, clear: [color, depth, stencil], cc, ...(target === null ? { ...(curVp ? { vp: curVp } : {}), ...(curSc ? { sc: curSc } : {}), ...(curSct !== null ? { sct: curSct } : {}) } : {}) };
           if (keep && !e.target) e.full = whole(r);
           (h.skip ? skipped : record)(e);
         }
         return clear.apply(this, arguments);
       };
+      if (typeof r.setViewport === "function") {
+        const orig = r.setViewport;
+        r.setViewport = function (x, y, w, ht) { if (!h.depth) curVp = typeof x === "object" && x ? [x.x, x.y, x.z, x.w] : [x, y, w, ht]; return orig.apply(this, arguments); };
+      }
+      if (typeof r.setScissor === "function") {
+        const orig = r.setScissor;
+        r.setScissor = function (x, y, w, ht) { if (!h.depth) curSc = typeof x === "object" && x ? [x.x, x.y, x.z, x.w] : [x, y, w, ht]; return orig.apply(this, arguments); };
+      }
+      if (typeof r.setScissorTest === "function") {
+        const orig = r.setScissorTest;
+        r.setScissorTest = function (on) { if (!h.depth) curSct = !!on; return orig.apply(this, arguments); };
+      }
+      for (const fn of ["setSize", "setPixelRatio"]) if (typeof r[fn] === "function") {
+        const orig = r[fn];
+        r[fn] = function () { const out = orig.apply(this, arguments); if (!h.depth) { h.cleared.add(r); if (fn === "setSize") { curVp = null; curSc = null; } } return out; };
+      }
       if (typeof r.setEffects === "function") { // kept whether or not a check is armed: effects are set once, long before one
         const set = r.setEffects;
         r.setEffects = function (effects) { if (effects?.length) fx.add(r); else fx.delete(r); return set.apply(this, arguments); };
@@ -353,6 +408,16 @@
     const s = getComputedStyle(e);
     return s.visibility !== "hidden" && (alpha(s.backgroundColor) > 0.05 || s.backgroundImage !== "none" || s.backdropFilter !== "none"
       || (s.webkitBackdropFilter ?? "none") !== "none" || ["IMG", "VIDEO", "CANVAS", "svg"].includes(e.tagName));
+  };
+  // A phone can scale a desktop layout into its viewport. Pictures use visible pixels, events use layout CSS pixels.
+  h.pictureRect = (rect) => {
+    const v = window.visualViewport;
+    if (!v || (v.scale === 1 && !v.offsetLeft && !v.offsetTop)) return rect;
+    return new DOMRect((rect.left - v.offsetLeft) * v.scale, (rect.top - v.offsetTop) * v.scale, rect.width * v.scale, rect.height * v.scale);
+  };
+  h.layoutPoint = (x, y) => {
+    const v = window.visualViewport;
+    return v ? [x / v.scale + v.offsetLeft, y / v.scale + v.offsetTop] : [x, y];
   };
   h.hit = (x, y) => { // the element a pointer event at x, y reaches when it is not the canvas
     const c = h.canvas(), e = document.elementFromPoint(x, y);
@@ -407,7 +472,7 @@
       .filter(f => f.over >= 0.25 || f.clicks >= 0.25).sort((a, b) => b.over - a.over || b.clicks - a.clicks).slice(0, n)
       .map(({ e, over, clicks }) => {
         const s = getComputedStyle(e);
-        return { what: label(e), over: +over.toFixed(2), clicks: +clicks.toFixed(2), opacity: +opacity(e).toFixed(2),
+        return { key: tag(e), what: label(e), over: +over.toFixed(2), clicks: +clicks.toFixed(2), opacity: +opacity(e).toFixed(2),
           background: alpha(s.backgroundColor) > 0.05 ? s.backgroundColor : s.backgroundImage !== "none" ? "an image" : s.backdropFilter !== "none" ? `backdrop-filter ${s.backdropFilter}` : null };
       });
   };
@@ -536,7 +601,7 @@
     }
     const kinds = [...new Set(all.map(l => `${l.e.classList[0] ? "." + l.e.classList[0] : l.e.tagName.toLowerCase()} via ${l.via}`))];
     return { behind, labels: { count: all.length, kinds: kinds.slice(0, 3), overlap: on.filter(l => l.overlaps).length, off: all.length - on.length, cut: on.filter(l => l.cut).length,
-      list: all.slice(0, 12).map(l => ({ what: label(l.e), box: l.off ? null : box(l.q), overlaps: l.overlaps, cut: l.cut })) } };
+      list: all.slice(0, 12).map(l => ({ what: label(l.e), box: l.off ? null : box(h.pictureRect(l.q)), overlaps: l.overlaps, cut: l.cut })) } };
   };
   const hook = new EventTarget();
   hook.addEventListener("register", (e) => { h.revision = e.detail.revision; });

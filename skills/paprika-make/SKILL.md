@@ -9,7 +9,7 @@ Outside Claude Code (an `npx skills add` install or Antigravity, where `${CLAUDE
 
 If `open` and `look` are not among your tools, the paprika3d MCP server is not installed: it runs as `npx -y paprika3d serve` (stdio), and https://paprika3d.com/docs/install?ref=skill has each agent's line.
 
-In Codex, use the available user-input tool or ask in chat when an answer is needed. If subagents are available and permitted, give them the reference, study and critique prompts below using their default models. Otherwise do those steps directly. Pass the project's absolute path as `cwd` to paprika3d tools that take it. Resolve resources relative to the installed skill file.
+In Codex, use the available user-input tool or ask in chat when an answer is needed. If subagents are available and permitted, give them the reference, study and critique prompts below using their default models. Otherwise do those steps directly. For an inline critique, use only the checklist in critic.md, apply the findings and resume the original task through its requested deliverables. Pass the project's absolute path as `cwd` to paprika3d tools that take it. Resolve resources relative to the installed skill file.
 
 ## The brief
 

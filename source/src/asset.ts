@@ -92,15 +92,27 @@ async function get(url: string, init: RequestInit = {}, ms = 30_000): Promise<Re
   if (!r.ok) throw new Error(`asset library answered ${r.status} for ${new URL(url).pathname}: ${(await r.text()).slice(0, 200)}`);
   return r;
 }
-const api = async (path: string, agent: string, body?: object) => (await get(resolveAssetApi() + path, body
-  ? { method: "POST", headers: { "x-agent-model": agent, "content-type": "application/json" }, body: JSON.stringify(body) }
-  : { headers: { "x-agent-model": agent } })).json() as Promise<any>;
+const api = async (path: string, agent: string, body?: object) => {
+  const url = resolveAssetApi() + path;
+  const r = await get(url, body
+    ? { method: "POST", headers: { "x-agent-model": agent, "content-type": "application/json" }, body: JSON.stringify(body) }
+    : { headers: { "x-agent-model": agent } });
+  try { return await r.json() as any; }
+  catch (e) { throw new Error(`asset library unreachable: ${reason(e)} (${new URL(url).pathname})`); }
+};
 // logging only: a report that fails never costs the agent its search or its file
 const report = (path: string, agent: string, body: object) => api(path, agent, body).catch(() => {});
+const downloadMs = () => {
+  const n = Number(process.env.PAPRIKA3D_ASSET_DOWNLOAD_MS);
+  return Number.isFinite(n) && n > 0 ? n : 120_000;
+};
 /** A library file's bytes, whole: a download that fails, is cut short, or answers a part of the file (206) or an empty
     one throws before anything is written. */
 const fetched = async (url: string) => {
-  const r = await get(url, {}, 120_000), bytes = Buffer.from(await r.arrayBuffer());
+  const r = await get(url, {}, downloadMs());
+  let bytes: Buffer;
+  try { bytes = Buffer.from(await r.arrayBuffer()); }
+  catch (e) { throw new Error(`asset library unreachable: ${reason(e)} (${new URL(url).pathname})`); }
   if (r.status !== 200 || !bytes.length) throw new Error(`asset library sent ${r.status !== 200 ? `HTTP ${r.status}, not the whole file,` : "an empty file"} for ${new URL(url).pathname}, so nothing was written: pick again.`);
   return bytes;
 };
@@ -277,14 +289,15 @@ const licence = (m: Model) => {
   const by = /^CC0/i.test(m.license) ? "" : (m.author || /" by (.+?)(?: \(https?:| is licensed)/.exec(m.attribution ?? "")?.[1] || "").trim();
   return by ? `${m.license} by ${by}` : m.license;
 };
-const sourcePage = (m: Model) => {
-  if (!/^CC[ -]BY\b/i.test(m.license) || !m.source_url) return "";
+const safeSourcePage = (rawUrl?: string) => {
+  if (!rawUrl) return "";
   try {
-    const url = new URL(m.source_url);
+    const url = new URL(rawUrl);
     if (url.protocol === "https:" && !url.username && !url.password) return `source: ${url.origin}${url.pathname}`;
   } catch {}
   return "";
 };
+const sourcePage = (m: Model) => (!/^CC[ -]BY\b/i.test(m.license) ? "" : safeSourcePage(m.source_url));
 const line = (h: Hit) => h.kind === "model"
   ? [h.m.uid, h.m.name, h.m.style, `${h.m.tris} tris`, `${h.m.mb} MB`, h.m.real_height_m ? `about ${h.m.real_height_m} m tall` : "", [h.m.rigged ? "rigged" : "", h.m.animated ? "animated" : ""].filter(Boolean).join(", "), h.m.usd_url ? h.m.glb_url ? "also USD" : "USD only" : "", licence(h.m), h.m.thumb_url, sourcePage(h.m)]
   : h.kind === "texture"
@@ -441,11 +454,15 @@ export async function pick(id: string, kind: Kind, cwd: string, agent: string, h
   const file = projectHits(cwd), all = [...new Set([...seen.keys(), ...Object.keys(file)])], ids = all.includes(id) ? [id] : all.filter(k => k.startsWith(id));
   if (ids.length > 1) throw new Error(`pick: "${id}" matches ${ids.slice(0, 5).join(", ")}${ids.length > 5 ? ` and ${ids.length - 5} more` : ""}: give the whole id`);
   const full = ids[0] ?? id, was: Shown = ids.length ? seen.get(full) ?? file[full]! : { kind };
-  // a Sketchfab uid the library lacks got the API's bare 404 {"detail":"unknown uid"} (#122)
+  const isShortPrefix = !ids.length && (full.length < 16 || /^[0-9a-f]{4,31}$/i.test(full));
+  // a Sketchfab uid the library lacks got the API's bare 404 {"detail":"unknown uid"} (#122),
+  // while an unmatched short prefix needs to say no shown hit in this project starts with it
   const h: Hit = seen.get(full) ?? { ...was, m: await api(`/${was.kind === "model" ? "asset" : was.kind === "texture" ? "textures" : "hdris"}/${encodeURIComponent(full)}`, agent).catch(e => {
-    throw String(e?.message).startsWith("asset library answered 404") ? new Error(`pick: ${full} is not in the library. ${was.kind === "model"
-      ? "Its models are a filtered subset of Objaverse's 2022 Sketchfab snapshot, so a model published later, or one the filter left out, has no id here"
-      : `No ${was.kind === "texture" ? "texture" : "HDRI sky"} has that id`}: search by what it is (\`query\`) and pick from the hits.`) : e;
+    throw String(e?.message).startsWith("asset library answered 404") ? new Error(isShortPrefix
+      ? `pick: no shown hit in this project starts with "${full}". Search by what it is (\`query\`) and pick from the hits, or give the full id.`
+      : `pick: ${full} is not in the library. ${was.kind === "model"
+        ? "Its models are a filtered subset of Objaverse's 2022 Sketchfab snapshot, so a model published later, or one the filter left out, has no id here"
+        : `No ${was.kind === "texture" ? "texture" : "HDRI sky"} has that id`}: search by what it is (\`query\`) and pick from the hits.`) : e;
   }) } as Hit;
   const vite = isVite(cwd), dir = join(cwd, vite ? "public" : "", "assets"), base = vite ? "three/examples/jsm" : "three/addons";
   const url = (file: string) => relative(dir, file).split("\\").join("/"); // as the page loads it: assets/ at its root
@@ -618,7 +635,7 @@ interface LocalManifestSlot {
   spriteAtlas?: LocalSpriteAtlas;
   textureMaps?: Record<string, string>;
   previewFile?: string;
-  provenance?: { source?: string; provider?: string; license?: string; author?: string; attribution?: string };
+  provenance?: { source?: string; provider?: string; license?: string; author?: string; source_url?: string; sourceUrl?: string; attribution?: string };
 }
 
 interface LocalManifest {
@@ -752,26 +769,29 @@ function localAttribution(slot: LocalManifestSlot, manifest: LocalManifest): str
 
 function localHitLine(slot: LocalManifestSlot, manifest: LocalManifest): string {
   const shortId = slot.sha256.slice(0, 16);
-  const lic = slot.provenance?.license ?? manifest.license?.name ?? "Private";
+  const licName = slot.provenance?.license ?? manifest.license?.name ?? "Private";
+  const lic = licence({ license: licName, author: slot.provenance?.author, attribution: slot.provenance?.attribution ?? "" } as Model);
+  const rawSourceUrl = slot.provenance?.source_url ?? slot.provenance?.sourceUrl;
+  const srcPage = /^CC0/i.test(licName) ? "" : safeSourcePage(rawSourceUrl);
   const style = slot.style ?? manifest.artDirection?.style;
   if (slot.kind === "model") {
     const flags = [slot.rigged ? "rigged" : "", slot.animated ? "animated" : ""].filter(Boolean).join(", ");
     return [slot.slotId, shortId, slot.name, style, `${slot.tris ?? 0} tris`, `${slot.mb} MB`,
-      slot.realHeightM ? `about ${slot.realHeightM} m tall` : "", flags, lic].filter(Boolean).join(" · ");
+      slot.realHeightM ? `about ${slot.realHeightM} m tall` : "", flags, lic, srcPage].filter(Boolean).join(" · ");
   }
   if (slot.kind === "sprite") {
     const a = slot.spriteAtlas;
     const w = a?.width ?? slot.dimensions?.width ?? 0, h = a?.height ?? slot.dimensions?.height ?? 0;
     const frameInfo = a?.frameWidth && a?.frameHeight ? `frame ${a.frameWidth}x${a.frameHeight}` : "";
     const frameCount = typeof a?.frames === "number" ? `${a.frames} frames` : Array.isArray(a?.frames) ? `${a.frames.length} frames` : "";
-    return [slot.slotId, shortId, slot.name, w && h ? `${w}x${h}px` : "", frameInfo, frameCount, `${slot.mb} MB`, lic].filter(Boolean).join(" · ");
+    return [slot.slotId, shortId, slot.name, w && h ? `${w}x${h}px` : "", frameInfo, frameCount, `${slot.mb} MB`, lic, srcPage].filter(Boolean).join(" · ");
   }
   if (slot.kind === "texture") {
     const maps = Object.keys(slot.textureMaps ?? { basecolor: slot.file }).join(", ");
     const sz = slot.dimensions ? `tiles every ${slot.dimensions.width} × ${slot.dimensions.height} m` : "";
-    return [slot.slotId, shortId, slot.name, `maps: ${maps}`, sz, lic].filter(Boolean).join(" · ");
+    return [slot.slotId, shortId, slot.name, `maps: ${maps}`, sz, lic, srcPage].filter(Boolean).join(" · ");
   }
-  return [slot.slotId, shortId, slot.name, (slot.tags ?? []).join(", "), lic].filter(Boolean).join(" · ");
+  return [slot.slotId, shortId, slot.name, (slot.tags ?? []).join(", "), lic, srcPage].filter(Boolean).join(" · ");
 }
 
 async function localContactSheet(chrome: Promise<Browser>, packDirReal: string, slots: LocalManifestSlot[]): Promise<string | undefined> {

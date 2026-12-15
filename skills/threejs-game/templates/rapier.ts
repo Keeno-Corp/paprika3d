@@ -1,7 +1,7 @@
 // Rapier template: the window.__game bridge for a game whose bodies live in a Rapier world, with
 // @react-three/rapier (`installGame(useRapier().world, ...)` in an effect) or plain @dimforge/rapier3d-compat.
 // observe() reads positions from the bodies, rounded so exact values are stable; setState teleports a body
-// and stops it unless the state gives its velocity, so a set state starts at rest by default. Keep the physics step fixed at 1/60 s (@react-three/rapier's default
+// without changing its velocity unless supplied. Pass a zero velocity to stop it. Keep the physics step fixed at 1/60 s (@react-three/rapier's default
 // timeStep) so stepped frames are exact. Replace the rules, keep the shape.
 // With world.createCharacterController(offset) instead of a dynamic player: the controller applies no
 // gravity and does not carry the player on a moving platform. Move a platform by position (setNextKinematicTranslation on
@@ -44,11 +44,11 @@ export function installGame(world: World, bodies: { player: RigidBody }) {
     describe: () => ({ name: 'platformer', stack: 'rapier', units: 'metres, y up', keys: { ArrowLeft: 'hold', ArrowRight: 'hold', Space: 'jump' } }),
     observe: () => ({ score, bodies: world.bodies.len(), player: round(bodies.player.translation()), velocity: round(bodies.player.linvel()) }),
     act,
-    setState: (s: { score?: number; player?: Vec; velocity?: Vec }) => {   // every schema key but bodies (a count), applied at once
+    setState: (s: { score?: number; player?: Partial<Vec>; velocity?: Partial<Vec> }) => {   // every schema key but bodies (a count), applied at once
       if (s.score !== undefined) score = s.score;
       if (s.player) bodies.player.setTranslation({ ...bodies.player.translation(), ...s.player }, true);   // fields left out keep their values
       if (s.player) world.propagateModifiedBodyPositionsToColliders();   // a character controller's next query sees the collider at its new place
-      if (s.player || s.velocity) bodies.player.setLinvel(s.velocity ?? { x: 0, y: 0, z: 0 }, true);
+      if (s.velocity) bodies.player.setLinvel({ ...bodies.player.linvel(), ...s.velocity }, true);
     },
   };
   return () => { removeEventListener('keydown', down); removeEventListener('keyup', up); delete (window as any).__game; };

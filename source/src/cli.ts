@@ -39,11 +39,12 @@ if (import.meta.filename.endsWith(".ts")) selfInstall();
 const { drewOn, openGame } = await import("./browser.ts");
 const { allKeypointsExecuted, check } = await import("./check.ts");
 const { guarded, runCheck, serve } = await import("./server.ts");
+const { rollout, usageCommand } = await import("./usage-consent.ts");
 
 const REPO = !process.env.PAPRIKA3D_CHANNEL;
 const USAGE = `usage: paprika3d <command>
   serve                      the MCP server on stdin/stdout
-  check [--cwd DIR] [--url URL | --command CMD] [--tests] [--contract ABS_PATH] [--strict] [--edit-ref ID --edit-file PATH --edit-time ISO --session ID] [--ci] [--json]
+${rollout ? "  usage status|preview|enable|basic|disable   manage daily usage summaries and opt-in diagnostics\n" : ""}  check [--cwd DIR] [--url URL | --command CMD] [--tests] [--contract ABS_PATH] [--strict] [--edit-ref ID --edit-file PATH --edit-time ISO --session ID] [--ci] [--json]
                              rerun the project's saved checks, game-tests.json (its game-contract.json instead, when it has
                              one, unless --tests asks for the saved checks), and exit 1 on failures; a saved visual check
                              replays in a Chrome opened at the size it was saved at; --contract <abs-path> (or PAPRIKA3D_CONTRACT_PATH) and --strict
@@ -84,6 +85,10 @@ const flag = (name: string) => args.includes(name);
 const value = (name: string) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 
 switch (REPO || !["contract-lint", "bench", "swarm"].includes(cmd!) ? cmd : undefined) {
+  case "usage":
+    try { await usageCommand(args); }
+    catch (e) { console.error((e as Error).message); process.exitCode = 1; }
+    break;
   case "serve":
     await serve();
     break;
@@ -160,8 +165,16 @@ switch (REPO || !["contract-lint", "bench", "swarm"].includes(cmd!) ? cmd : unde
       const hook = flag("--edit-ref") && flag("--session") && !!(url || command);
       const { mine, target } = checkTarget(s, url, command, hook);
       if (!hook) for (const g of mine) {
-        const r = g.server && await askServer(dir, { game: g.name, edit, ci, ...tests && { tests } }, g.server);
-        if (r) { print(r); process.exit(r.failed ? 1 : 0); }
+        if (!g.server) continue;
+        const r = await askServer(dir, { game: g.name, edit, ci, ...tests && { tests } }, g.server);
+        switch (r.kind) {
+          case "ok": print(r.reply); process.exit(r.reply.failed ? 1 : 0);
+          case "cancelled": process.exit(0);
+          case "gone":
+          case "refused": continue;
+          case "timeout":
+          case "error": throw new Error(r.message ?? (r.kind === "timeout" ? "control socket timed out" : `control socket error${r.status ? ` (${r.status})` : ""}`));
+        }
       }
       // the saved checks, when they are what runs. A file that cannot be read is runCheck's to say
       let saved: Contract | undefined;
