@@ -127,7 +127,7 @@ function contentHashes(cwd, files) {
     });
   return out;
 }
-var SKIP_DIRS, SKIP_TOP, isStoreCopy = (name, entries) => name === "game-state.js" || name === "physics-worker.js" && entries.some((e) => e.name === "game-state.js"), BINARY, digest = (bytes) => createHash("sha256").update(bytes).digest("hex"), checksDigest = (cwd, file) => {
+var SKIP_DIRS, SKIP_TOP, isStoreCopy = (name, entries) => name === "game-state.js" || name === "paprika-mp.js" || name === "paprika-mp.d.ts" || name === "physics-worker.js" && entries.some((e) => e.name === "game-state.js"), BINARY, digest = (bytes) => createHash("sha256").update(bytes).digest("hex"), checksDigest = (cwd, file) => {
   try {
     return digest(readFileSync(join(cwd, file)));
   } catch {
@@ -40665,11 +40665,12 @@ function look(game, { moved = !1, peek = !1, edited = !1, hint = !0, surfaces: f
     let was = lastState.get(game), keys = pixels?.changed === 0 && state !== null && was != null && was !== state ? keysChanged(JSON.parse(was), JSON.parse(state)) : [], stale = { ...c && c.frame > before ? { advancedFrom: before } : {}, ...offscreen ? { offscreen } : {}, ...offscreen && loading ? { loading: !0 } : {}, ...keys.length ? { unchanged: keys } : {} };
     if (!peek)
       lastState.set(game, state);
+    let pageQA = await page.evaluate("__harness.pageQA?.() ?? null");
     if (!views || c && !(c.buffer[0] && c.buffer[1]))
-      return { picture, ids: "", onScreen: [], neverVisible: [], covers: [], subject: null, pixels, canvas, canvasSame, frame: c?.frame, ...stale };
+      return { picture, ids: "", onScreen: [], neverVisible: [], covers: [], subject: null, pixels, canvas, canvasSame, ...pageQA ? { page: pageQA } : {}, frame: c?.frame, ...stale };
     let covers = await page.evaluate("__harness.covers()"), noScreenDraw = offscreen ? "every render call drew into a render target, none to the screen" : contextLost ? "the WebGL context was lost" : screenCleared ? "the canvas was cleared since the last screen draw and the page has not redrawn it" : !screenDrawn ? "no render call drew to the screen in the last frame" : void 0;
     if (noScreenDraw)
-      return { picture, ids: "", onScreen: [], neverVisible: [], covers, subject: null, pixels, canvas, canvasSame, frame: c?.frame, ...stale, noScreenDraw };
+      return { picture, ids: "", onScreen: [], neverVisible: [], covers, subject: null, pixels, canvas, canvasSame, ...pageQA ? { page: pageQA } : {}, frame: c?.frame, ...stale, noScreenDraw };
     let veil = covers.find((c) => c.over >= 0.9 && c.opacity >= 0.95 && /^rgb\(/.test(c.background ?? ""));
     checkLookAbort(game, signal);
     let three = await threeUrl(game, revision, webgpu);
@@ -40736,7 +40737,7 @@ function look(game, { moved = !1, peek = !1, edited = !1, hint = !0, surfaces: f
     let nums = numbersOf(pixels, subject && !("absent" in subject) ? subject.contrast : void 0), numbersSame = sameNumbers(nums, lastNumbers.get(game));
     if (!peek)
       lastNumbers.set(game, nums);
-    return { picture, ids, onScreen, neverVisible, ...gone.length ? { left: gone } : {}, ...r.edge ? { edge: { share: +r.edge[0].toPrecision(2), bbox: [px(r.edge[1]), py(r.edge[2]), px(r.edge[3] + 1) - 1, py(r.edge[4] + 1) - 1] } } : {}, covers, ...veil ? { veil: veil.what } : {}, subject, pixels, ...stale, canvas, seam, canvasSame, ...Object.keys(kept).length ? { known: kept } : {}, faultsSame, ...closed.length ? { closed } : {}, frame: c?.frame, numbersSame, setup, surfaces, ...unchecked.length ? { unchecked } : {}, ...r.depth ? { depth: r.depth } : {}, ...r.surface ? { surface: r.surface } : {} };
+    return { picture, ids, onScreen, neverVisible, ...gone.length ? { left: gone } : {}, ...r.edge ? { edge: { share: +r.edge[0].toPrecision(2), bbox: [px(r.edge[1]), py(r.edge[2]), px(r.edge[3] + 1) - 1, py(r.edge[4] + 1) - 1] } } : {}, covers, ...veil ? { veil: veil.what } : {}, subject, pixels, ...stale, canvas, seam, ...pageQA ? { page: pageQA } : {}, canvasSame, ...Object.keys(kept).length ? { known: kept } : {}, faultsSame, ...closed.length ? { closed } : {}, frame: c?.frame, numbersSame, setup, surfaces, ...unchecked.length ? { unchecked } : {}, ...r.depth ? { depth: r.depth } : {}, ...r.surface ? { surface: r.surface } : {} };
   }));
 }
 function faultsNow(game) {
@@ -40960,6 +40961,20 @@ function seamText(s) {
   }
   return lines;
 }
+function pageQAText(p) {
+  if (!p)
+    return [];
+  let lines = [];
+  if (p.overflow) {
+    let who = p.overflow.elements.length ? ` (${p.overflow.elements.join(", ")})` : "";
+    lines.push(`Page overflow: horizontal scrollWidth ${p.overflow.scrollWidth}px exceeds viewport ${p.overflow.clientWidth}px${who}.`);
+  }
+  if (p.brokenMedia?.length)
+    lines.push(`Broken media: ${p.brokenMedia.join(", ")}.`);
+  if (p.failedFonts?.length)
+    lines.push(`Failed fonts: ${p.failedFonts.join(", ")}.`);
+  return lines;
+}
 function surfaceText(s) {
   if (!s)
     return [];
@@ -41002,12 +41017,13 @@ Advanced from frame ${l.advancedFrom} to ${l.frame} for the first draw. Subseque
         ...staleText(l),
         ...canvas,
         ...coversText(l.covers),
+        ...pageQAText(l.page),
         ...!l.offscreen ? [`No screen draw: ${l.noScreenDraw}.`] : [],
         "On screen (0):",
         "Never visible: none"
       ].join(`
 `);
-    return [picture, ...pixelsText(l.pixels), ...staleText(l), ...canvas, "No three.js scene: picture only, no object list."].join(`
+    return [picture, ...pixelsText(l.pixels), ...staleText(l), ...canvas, ...pageQAText(l.page), "No three.js scene: picture only, no object list."].join(`
 `);
   }
   let pct = (c) => {
@@ -41042,6 +41058,7 @@ Advanced from frame ${l.advancedFrom} to ${l.frame} for the first draw. Subseque
     ...coversText(l.covers),
     ...l.veil ? [`The picture is ${l.veil}, over the canvas: Surface, Depth, Stands out and the objects' hues are not judged under it; On screen and Never visible come from the scene behind it.`] : [],
     ...seamText(l.seam),
+    ...pageQAText(l.page),
     ...subjectText(l.subject, !!folded.length),
     `On screen (${l.onScreen.length}):`,
     ...on.slice(0, 40),
@@ -41186,8 +41203,8 @@ function shortText(tool, text) {
 function viewportsText(cells) {
   let all = new Set(cells.flatMap((c) => c.look.onScreen.map((o) => o.name)));
   return cells.map(({ label, look: l }) => {
-    let s = l.subject && !("absent" in l.subject) ? `subject ${l.subject.name} ${+(l.subject.share * 100).toPrecision(2)}%` : "no subject", here = new Set(l.onScreen.map((o) => o.name)), missing = [...all].filter((n) => !here.has(n)), off = !missing.length ? "" : missing.length <= 5 ? `; not on screen here: ${missing.join(", ")}` : `; ${missing.length} objects another cell shows are not on screen here`;
-    return `${label}: ${s}, ${l.onScreen.length} on screen${off}. ${canvasText(l.canvas).join("")}`.trim();
+    let s = l.subject && !("absent" in l.subject) ? `subject ${l.subject.name} ${+(l.subject.share * 100).toPrecision(2)}%` : "no subject", here = new Set(l.onScreen.map((o) => o.name)), missing = [...all].filter((n) => !here.has(n)), off = !missing.length ? "" : missing.length <= 5 ? `; not on screen here: ${missing.join(", ")}` : `; ${missing.length} objects another cell shows are not on screen here`, qa = pageQAText(l.page).join(" ");
+    return `${label}: ${s}, ${l.onScreen.length} on screen${off}. ${canvasText(l.canvas).join("")}${qa ? ` ${qa}` : ""}`.trim();
   });
 }
 function scrollSweep(game, stops) {
@@ -45294,6 +45311,22 @@ function isThreeProject(cwd) {
   }
   return !1;
 }
+function hasExistingBrief(cwd) {
+  if (!cwd)
+    return !1;
+  let dir = resolve4(cwd);
+  for (let depth = 0;depth < 3; depth++) {
+    try {
+      if (existsSync10(join12(dir, "BRIEF.md")) || existsSync10(join12(dir, "paprika-loop", "PROMPT.md")))
+        return !0;
+    } catch {}
+    let parent = dirname7(dir);
+    if (parent === dir)
+      break;
+    dir = parent;
+  }
+  return !1;
+}
 function isCanvasGameProject(cwd) {
   for (let dir = cwd && resolve4(cwd), depth = 0;dir && depth < 3; dir = dirname7(dir), depth++)
     try {
@@ -45332,10 +45365,13 @@ function matchSkills(prompt, cwd) {
       if (r.re.test(text))
         tasks.push({ skill: r.skill, reason: r.reason });
   }
-  if (command && !features.length && !styles.length && !assets.length && !tasks.length && !named.length && !ui && !telemetry)
+  let isLoopCommand = command === "paprika-loop" || command === "paprika-loop-swarm", existingLoopTarget = inThreeRepo || hasExistingBrief(cwd) || EXISTING_PROJECT_REF.test(text), swarmLoop = command === "paprika-loop-swarm" || !command && timedLoop && !has2dContext && SWARM_INTENT.test(text), prefaceMakeForLoop = (isLoopCommand || timedLoop && has3dContext && !has2dContext) && !existingLoopTarget;
+  if (command && !prefaceMakeForLoop && !features.length && !styles.length && !assets.length && !tasks.length && !named.length && !ui && !telemetry)
     return [];
-  if (!has3dContext && !has2dContext && !generation && !styles.length && !assets.length && !named.length && !ui && !telemetry)
+  if (!prefaceMakeForLoop && !has3dContext && !has2dContext && !generation && !styles.length && !assets.length && !named.length && !ui && !telemetry)
     return [];
+  if (prefaceMakeForLoop)
+    add("paprika-make", swarmLoop ? "initialize the new project through paprika-make's brief phase before starting paprika-loop-swarm" : "initialize the new project through paprika-make's brief phase before starting paprika-loop");
   if (generation && !command)
     add("paprika-make", "sheet check, approved BYOK generation and reusable art direction; read sheets.md");
   let pure2d = filteredStyles.length === 1 && filteredStyles[0].skill === "pixelcore" && !explicitThree && !inThreeRepo;
@@ -45349,11 +45385,9 @@ function matchSkills(prompt, cwd) {
     add("ui-skills-root", "select the smallest matching UI skill");
   if (telemetry)
     add("game-telemetry", "granular event hooks, onboarding funnel, PostHog pipeline and live hillclimbing");
-  let limit = Math.max(4, picked.length);
-  if (timedLoop && (has2dContext || has3dContext)) {
-    let swarmLoop = !has2dContext && SWARM_INTENT.test(text);
+  if (timedLoop && (has2dContext || has3dContext))
     add(has2dContext ? "paprika-loop-2d" : swarmLoop ? "paprika-loop-swarm" : "paprika-loop", swarmLoop ? "timed unattended multi-agent swarm loop; confirm budget before starting paid sessions" : "timed unattended build; confirm before starting paid sessions");
-  }
+  let limit = Math.max(4, picked.length + (prefaceMakeForLoop ? 1 : 0));
   for (let m of tasks.slice(0, 1))
     add(m.skill, m.reason);
   for (let m of filteredStyles.slice(0, 2))
@@ -45365,12 +45399,12 @@ function matchSkills(prompt, cwd) {
 function formatReminder(matches) {
   if (!matches.length)
     return "";
-  let list = matches.map((m) => `\`paprika3d:${m.skill}\` (${m.reason})`).join(", "), work = matches.some((m) => m.skill === "paprika-make") ? "For generation only, follow the picture/asset workflow without starting a new build. Check keys, confirm paid use and reference sharing, and reuse the approved style references." : matches.every((m) => m.skill === "pixelcore") ? "Scaffold with the bundled pixelcore engine and verify it with open." : matches.every((m) => m.skill === "ui-skills-root") ? "Use the matching bundled skill for the UI work." : matches.every((m) => m.skill === "game-telemetry") ? "Use the bundled game-telemetry templates and pipeline tests." : matches.some((m) => m.skill === "referral-attribution") && matches.every((m) => ["referral-attribution", "player-identity", "game-telemetry"].includes(m.skill)) ? "Use the bundled attribution, identity and telemetry templates and tests." : matches.every((m) => m.skill === "player-identity" || m.skill === "game-telemetry") ? "Use the bundled identity and telemetry templates and tests as applicable." : "Reuse their templates/generators instead of coding from scratch, and verify the live render with open and look.";
+  let list = matches.map((m) => `\`paprika3d:${m.skill}\` (${m.reason})`).join(", "), isLoopPreface = matches.some((m) => m.skill === "paprika-make" && m.reason.includes("brief phase")), work = matches.some((m) => m.skill === "paprika-make" && !m.reason.includes("brief phase")) ? "For generation only, follow the picture/asset workflow without starting a new build. Check keys, confirm paid use and reference sharing, and reuse the approved style references." : isLoopPreface ? "Initialize the new project through paprika-make's brief phase first (unless the project already exists and you are iterating), then start the loop or swarm." : matches.every((m) => m.skill === "pixelcore") ? "Scaffold with the bundled pixelcore engine and verify it with open." : matches.every((m) => m.skill === "ui-skills-root") ? "Use the matching bundled skill for the UI work." : matches.every((m) => m.skill === "game-telemetry") ? "Use the bundled game-telemetry templates and pipeline tests." : matches.some((m) => m.skill === "referral-attribution") && matches.every((m) => ["referral-attribution", "player-identity", "game-telemetry"].includes(m.skill)) ? "Use the bundled attribution, identity and telemetry templates and tests." : matches.every((m) => m.skill === "player-identity" || m.skill === "game-telemetry") ? "Use the bundled identity and telemetry templates and tests as applicable." : "Reuse their templates/generators instead of coding from scratch, and verify the live render with open and look.";
   return `paprika3d: before writing code, invoke ALL matching skills with the Skill tool (or read paprika3d://skills/<name>/SKILL.md): ${list}. ${work}`;
 }
-var THREE_CONTEXT, BUILD_VERB, SCENE_CONTEXT, STYLE_CONTEXT, PIXELCORE, CANVAS_GAME_ENGINE, FLAT_GAME, EXPLICIT_3D, UI_REQUEST, TELEMETRY_REQUEST, PROC_THREE_TREE, GENERATION_REQUEST, GENERATION_SUBJECT, GENERATION_PROVIDER, LOOP_INTENT, LOOP_DURATION, SWARM_INTENT, DITHER_1BIT_EXPLICIT, DITHER_OCCLUSION_ONLY, STYLE_RULES, ASSET_RULES, TASK_RULES, FEATURE_RULES, NAMED_LIBRARIES;
+var THREE_CONTEXT, BUILD_VERB, SCENE_CONTEXT, STYLE_CONTEXT, PIXELCORE, CANVAS_GAME_ENGINE, FLAT_GAME, EXPLICIT_3D, UI_REQUEST, TELEMETRY_REQUEST, PROC_THREE_TREE, GENERATION_REQUEST, GENERATION_SUBJECT, GENERATION_PROVIDER, LOOP_INTENT, LOOP_DURATION, SWARM_INTENT, EXISTING_PROJECT_REF, DITHER_1BIT_EXPLICIT, DITHER_OCCLUSION_ONLY, STYLE_RULES, ASSET_RULES, TASK_RULES, FEATURE_RULES, NAMED_LIBRARIES;
 var init_route_skills_lib = __esm(() => {
-  THREE_CONTEXT = /\b(three\.?js|threejs|react[- ]three[- ]fiber|\br3f\b|webgl2?|webgpu|3d\s+(games?|scenes?|worlds?|pages?|sites?|viewers?|dioramas?|models?|assets?|props?|characters?|islands?|forests?|cities|city|dungeons?|shaders?|configurators?|portfolios?|animations?|trees?|buildings?|rocks?)|glb|gltf|usdz|shaders?|post[- ]?process|mesh(es)?|geometry|camera|orbitcontrols|rapier|instancedmesh)\b/i, BUILD_VERB = /\b(make|build|create|generate|write|add|fix|debug|test|playtest|inspect|screenshot|profile|optimize|improve|extend|render|animate|export|convert|turn|style|restyle|scatter|fill|look\s+like)\b/i, SCENE_CONTEXT = /\b(scene|terrain|island|canyon|level|city\s+block|tenements?|dungeons?|tile\s+village|forest\s+of)\b/i, STYLE_CONTEXT = /\b(look\s+like|look|style|render|scene|effect|filter)\b/i, PIXELCORE = /\b(pixelcore|2d\s*(deferred[- ]?lit\s*)?pixel[- ]?art|deferred[- ]?lit\s*pixel|16[- ]?bit\s*2d\s*(game|scene|platformer|side[- ]?scroller)|(?:top[- ]down|side[- ]scrolling)\s+pixel[- ]art\s+game)\b/i, CANVAS_GAME_ENGINE = /\b(phaser(?:\s*3|\.js)?|pixi(?:js|\.js))\b/i, FLAT_GAME = /\b2d[- ]+(games?|platformers?|side[- ]?scrollers?|puzzlers?|shooters?|arcade)\b/i, EXPLICIT_3D = /\b(three\.?js|react[- ]three[- ]fiber|r3f|3d[- ]+(games?|scenes?|worlds?|pages?|platformers?|viewers?))\b/i, UI_REQUEST = /\b(?:usability|accessibility|visual\s+hierarchy)\b.*\b(?:screen|dashboard|app|interface|ui)\b|\b(?:screen|dashboard|app|interface|ui)\b.*\b(?:usability|accessibility|visual\s+hierarchy)\b/i, TELEMETRY_REQUEST = /\b(onboarding\s+funnel|d1\s*\/\s*d[37]|d(?:30|60|90)\s+retention|(?:game|player|funnel|event)\s+(?:telemetry|analytics|event\s+hooks?)|telemetry\s+(?:pipeline|suite|hooks?)|hill[- ]?climb\w*\s+(?:against\s+)?(?:cvr|retention|monetization|arpu)|posthog\b.{0,40}\b(?:game|funnel|telemetry|events?|retention|cvr|arpu)|(?:cvr|arpu|arppu)\b.{0,40}\b(?:telemetry|funnel|retention|game|onboarding|posthog|hill[- ]?climb))\b/i, PROC_THREE_TREE = /\bproc[- ]?three[- ]?tree\b/i, GENERATION_REQUEST = /\b(?:generat\w*|concept\s+art|reference\s+(?:art|imagery|images?)|image[- ]to[- ]3d)\b/i, GENERATION_SUBJECT = /\b(?:assets?|concept\s+art|reference\s+(?:art|imagery|images?)|textures?|image[- ]to[- ]3d|glb)\b/i, GENERATION_PROVIDER = /\b(?:fal(?:\.ai)?|scenario|gemini|nano[- ]banana|openai|gpt[- ]image)\b/i, LOOP_INTENT = /\b(unattended|keep\s+(building|improving|polishing|iterating)|iterative\s+(playtest|polish|build)|without\s+(me|asking))\b/i, LOOP_DURATION = /\b(?:for\s+(?:the\s+next\s+)?|over\s+the\s+next\s+)(?:(?:\d+(?:\.\d+)?|[a-z]+(?:-[a-z]+)?)\s+(?:minutes?|hours?)|an?\s+afternoon)\b/i, SWARM_INTENT = /\b(swarm|multi[- ]?agent|parallel\s+workers?)\b/i, DITHER_1BIT_EXPLICIT = /\b(obra\s*dinn|1[- ]?bit\s*(?:and\s+)?(?:dither\w*|monochrome|shader|3d|look)|mac(intosh)?\s*classic\s*dither|classic\s+macintosh\s+screen|game\s*boy\s*(dither|4[- ]?(shade|tone))|amber\s*crt)\b/i, DITHER_OCCLUSION_ONLY = /\b(screen[- ]?door|camera\s+occlusion|occlusion\s+(dither\w*|fade)|dither\w*\s+(camera\s+)?(occlusion|fade|transparen\w*))\b/i, STYLE_RULES = [
+  THREE_CONTEXT = /\b(three\.?js|threejs|react[- ]three[- ]fiber|\br3f\b|webgl2?|webgpu|3d\s+(games?|scenes?|worlds?|pages?|sites?|viewers?|dioramas?|models?|assets?|props?|characters?|islands?|forests?|cities|city|dungeons?|shaders?|configurators?|portfolios?|animations?|trees?|buildings?|rocks?)|glb|gltf|usdz|shaders?|post[- ]?process|mesh(es)?|geometry|camera|orbitcontrols|rapier|instancedmesh)\b/i, BUILD_VERB = /\b(make|build|create|generate|write|add|fix|debug|test|playtest|inspect|screenshot|profile|optimize|improve|extend|render|animate|export|convert|turn|style|restyle|scatter|fill|look\s+like)\b/i, SCENE_CONTEXT = /\b(scene|terrain|island|canyon|level|city\s+block|tenements?|dungeons?|tile\s+village|forest\s+of)\b/i, STYLE_CONTEXT = /\b(look\s+like|look|style|render|scene|effect|filter)\b/i, PIXELCORE = /\b(pixelcore|2d\s*(deferred[- ]?lit\s*)?pixel[- ]?art|deferred[- ]?lit\s*pixel|16[- ]?bit\s*2d\s*(game|scene|platformer|side[- ]?scroller)|(?:top[- ]down|side[- ]scrolling)\s+pixel[- ]art\s+game)\b/i, CANVAS_GAME_ENGINE = /\b(phaser(?:\s*3|\.js)?|pixi(?:js|\.js))\b/i, FLAT_GAME = /\b2d[- ]+(games?|platformers?|side[- ]?scrollers?|puzzlers?|shooters?|arcade)\b/i, EXPLICIT_3D = /\b(three\.?js|react[- ]three[- ]fiber|r3f|3d[- ]+(games?|scenes?|worlds?|pages?|platformers?|viewers?))\b/i, UI_REQUEST = /\b(?:usability|accessibility|visual\s+hierarchy)\b.*\b(?:screen|dashboard|app|interface|ui)\b|\b(?:screen|dashboard|app|interface|ui)\b.*\b(?:usability|accessibility|visual\s+hierarchy)\b/i, TELEMETRY_REQUEST = /\b(onboarding\s+funnel|d1\s*\/\s*d[37]|d(?:30|60|90)\s+retention|(?:game|player|funnel|event)\s+(?:telemetry|analytics|event\s+hooks?)|telemetry\s+(?:pipeline|suite|hooks?)|hill[- ]?climb\w*\s+(?:against\s+)?(?:cvr|retention|monetization|arpu)|posthog\b.{0,40}\b(?:game|funnel|telemetry|events?|retention|cvr|arpu)|(?:cvr|arpu|arppu)\b.{0,40}\b(?:telemetry|funnel|retention|game|onboarding|posthog|hill[- ]?climb))\b/i, PROC_THREE_TREE = /\bproc[- ]?three[- ]?tree\b/i, GENERATION_REQUEST = /\b(?:generat\w*|concept\s+art|reference\s+(?:art|imagery|images?)|image[- ]to[- ]3d)\b/i, GENERATION_SUBJECT = /\b(?:assets?|concept\s+art|reference\s+(?:art|imagery|images?)|textures?|image[- ]to[- ]3d|glb)\b/i, GENERATION_PROVIDER = /\b(?:fal(?:\.ai)?|scenario|gemini|nano[- ]banana|openai|gpt[- ]image)\b/i, LOOP_INTENT = /\b(unattended|keep\s+(building|improving|polishing|iterating)|iterative\s+(playtest|polish|build)|without\s+(me|asking))\b/i, LOOP_DURATION = /\b(?:for\s+(?:the\s+next\s+)?|over\s+the\s+next\s+)(?:(?:\d+(?:\.\d+)?|[a-z]+(?:-[a-z]+)?)\s+(?:minutes?|hours?)|an?\s+afternoon)\b/i, SWARM_INTENT = /\b(swarm|multi[- ]?agent|parallel\s+workers?)\b/i, EXISTING_PROJECT_REF = /\b(?:this|my|our|the\s+existing|current)\s+(?:[\w.-]+\s+){0,2}(?:game|scene|world|page|site|viewer|demo|app|project|prototype|repo)\b|\b(?:keep\s+(?:improving|polishing|iterating|playtesting)|iterat(?:e|ing|ive)|polish|improve|refine|upgrade)\b/i, DITHER_1BIT_EXPLICIT = /\b(obra\s*dinn|1[- ]?bit\s*(?:and\s+)?(?:dither\w*|monochrome|shader|3d|look)|mac(intosh)?\s*classic\s*dither|classic\s+macintosh\s+screen|game\s*boy\s*(dither|4[- ]?(shade|tone))|amber\s*crt)\b/i, DITHER_OCCLUSION_ONLY = /\b(screen[- ]?door|camera\s+occlusion|occlusion\s+(dither\w*|fade)|dither\w*\s+(camera\s+)?(occlusion|fade|transparen\w*))\b/i, STYLE_RULES = [
     { skill: "living-ascii", reason: "directional 5x7 ASCII strands and 3D AsciiPass", re: /\b(living[- ]?ascii|ascii[- ]?(art|shader|loop|video|3d|animation|render|filter|pass)|scene\b.{0,24}\banimated\s+text\s+characters)\b/i, standalone: !0 },
     { skill: "dither-1bit", reason: "1-bit Obra Dinn and ordered Bayer dithering pass", re: /\b(bayer\s*dither|ordered\s*dither)\b/i, standalone: !0 },
     { skill: "crosshatch-sketch", reason: "pen-and-ink cross-hatching, engraving and graphite pass", re: /\b(cross[- ]?hatch\w*|copperplate|woodcut|etching\s*(shader|look|3d)|graphite\s*sketch|pencil\s+sketch\s+(?:look|style)|pen[- ]?and[- ]?ink\s*(3d|shader|look|sketch))\b/i, standalone: !0 },
@@ -59695,7 +59729,7 @@ function event(tool, args, r, ms, schema, open, refused) {
       at: (/* @__PURE__ */ new Date()).toISOString(),
       run: run2,
       seq: ++seq,
-      version: "0.7.0",
+      version: "0.8.0",
       os: platform(),
       node: process.versions.node.split(".")[0],
       project,
@@ -59900,14 +59934,14 @@ async function installed(client) {
   installId();
   try {
     let f = join24(telemetryDir(), "pinged"), mark = await readOwn(f, 256);
-    if (mark === null || mark?.text === "0.7.0")
+    if (mark === null || mark?.text === "0.8.0")
       return;
     let install = await installId();
     if (!install)
       return;
     let answer = await postStatus("/install", JSON.stringify({ ...base(install), client: mcpClient }));
     if (answer && answer < 500)
-      await writeOwn(f, "0.7.0");
+      await writeOwn(f, "0.8.0");
   } catch {}
 }
 async function usedToday() {
@@ -59950,7 +59984,7 @@ var isOff = () => isStrict() || /^(1|true)$/i.test(process.env.DO_NOT_TRACK ?? "
 }, holding, abandoned = (held) => {
   let pid = Number(TOKEN.exec(held.text)?.[1] ?? 0);
   return !pid ? Date.now() - held.at > LOCK_STALE_MS : pid === process.pid ? !holding.has(held.text) : exited(pid);
-}, VALID_ID, id = "", loading2 = null, base = (install) => ({ v: 1, at: (/* @__PURE__ */ new Date()).toISOString(), install, run: run2, version: "0.7.0", os: platform(), node: process.versions.node.split(".")[0] }), FAILURES, failure3 = (s) => {
+}, VALID_ID, id = "", loading2 = null, base = (install) => ({ v: 1, at: (/* @__PURE__ */ new Date()).toISOString(), install, run: run2, version: "0.8.0", os: platform(), node: process.versions.node.split(".")[0] }), FAILURES, failure3 = (s) => {
   let t = s.slice(0, 1000);
   return FAILURES.find(([re]) => re.test(t))?.[1] ?? "failed";
 }, REFUSED, last3 = null, queue, queued = 0, flying = 0, flyingRows = 0, seq = 0, batch = 0, dropped = 0, writing = !1, timer2, LEDGER = ".usage", SWEEP_EVERY = 64, SLACK, temps = 0, claimedAt = (name) => Number(/\.(\d{13})(?:-\d+)?\.sending$/.exec(name)?.[1] ?? 0), known, isTemp = (n) => /^\.(?!id-).+\.\d+(?:-\d+)?\.tmp$/.test(n), grows = (n) => isTemp(n) || /^[0-9a-f]{8}\.jsonl$/.test(n), REPORT_TEMP, postStatus = (path, body) => !URL3 || isStrict() ? Promise.resolve(0) : guardedFetch(URL3 + path, { method: "POST", headers: { "content-type": "application/json", "x-paprika3d-key": KEY }, body, redirect: "manual", signal: AbortSignal.timeout(3000) }, { purpose: "telemetry upload", receiver: URL3 }).then((r) => r.status, () => 0), SENDS, host = () => {
@@ -60281,7 +60315,7 @@ function startUsage(client) {
     }
   };
 }
-var rollout, release = "0.7.0", host2 = "https://paprika3d-telemetry.paprika3d.workers.dev", allowed = () => rollout && !isOff() && !!host2 && !0 && version.test(release), blank = (mode) => ({ mode, generation: "", first: "", day: "", token: "" }), random = () => randomBytes4(16).toString("hex"), snapshot = (f, c, client) => {
+var rollout, release = "0.8.0", host2 = "https://paprika3d-telemetry.paprika3d.workers.dev", allowed = () => rollout && !isOff() && !!host2 && !0 && version.test(release), blank = (mode) => ({ mode, generation: "", first: "", day: "", token: "" }), random = () => randomBytes4(16).toString("hex"), snapshot = (f, c, client) => {
   let { details, ...ordinary } = f;
   return {
     v: 1,
@@ -61838,7 +61872,7 @@ async function mint(who, api = apiBase()) {
     client_version,
     model: who.model ?? null,
     os: platform2(),
-    plugin_version: "0.7.0"
+    plugin_version: "0.8.0"
   }, headers: invite ? { "x-paprika3d-invite": invite } : {} });
   if (!had)
     writePrivate(join28(configDir(), "install-id"), install);
@@ -61950,7 +61984,7 @@ async function publish(cwd, who, opts = {}) {
       return { key: await mint(who, api), minted: !0 };
     });
     key = ensured.key, minted = ensured.minted;
-    let agent = { install: installId2(), client: who.client === "unknown" ? null : who.client, model: who.model ?? null, plugin_version: "0.7.0" }, chosen = opts.slug ? { slug: opts.slug, kept: !0 } : slugFor(cwd, api), slug = chosen.slug, s;
+    let agent = { install: installId2(), client: who.client === "unknown" ? null : who.client, model: who.model ?? null, plugin_version: "0.8.0" }, chosen = opts.slug ? { slug: opts.slug, kept: !0 } : slugFor(cwd, api), slug = chosen.slug, s;
     for (let tries = 0;!s; tries++)
       try {
         s = await call("/v1/publish", { json: { slug, files: manifest, agent }, secret: key.secret });
@@ -62878,7 +62912,10 @@ function skillResource(uri) {
   let file = resolve17(SKILLS, rel);
   if (!rel || !skillFiles().includes(rel) || relative15(realpathSync11(SKILLS), realpathSync11(file)).startsWith(".."))
     throw { code: -32002, message: `no resource ${uri}: resources/list names each one`, data: { uri } };
-  return { contents: [{ uri, mimeType: mime(rel), text: skillText(file) }] };
+  let mimeType = mime(rel);
+  if (BINARY_SKILL_EXT.has(extOf(rel)))
+    return { contents: [{ uri, mimeType, blob: readFileSync23(file).toString("base64") }] };
+  return { contents: [{ uri, mimeType, text: skillText(file) }] };
 }
 function callLine(name, args) {
   return name === "interact" && (kind(args) !== "object" || Object.keys(args).some((k) => /expectvisual/i.test(k))) ? `${name} (arguments not logged: expectVisual names the page's objects)` : `${name} ${JSON.stringify(args).slice(0, 300)}`;
@@ -62886,7 +62923,7 @@ function callLine(name, args) {
 async function handle(method, params, raw) {
   switch (method) {
     case "initialize":
-      return client = [params?.clientInfo?.name, params?.clientInfo?.version].filter(Boolean).join("/") || client, installed(client), usage ??= startUsage(client), { protocolVersion: params?.protocolVersion ?? "2025-06-18", capabilities: { tools: COMPACT ? { listChanged: !0 } : {}, prompts: {}, resources: {} }, serverInfo: { name: "paprika3d", title: "paprika3d", version: "0.7.0" }, instructions: INSTRUCTIONS };
+      return client = [params?.clientInfo?.name, params?.clientInfo?.version].filter(Boolean).join("/") || client, installed(client), usage ??= startUsage(client), { protocolVersion: params?.protocolVersion ?? "2025-06-18", capabilities: { tools: COMPACT ? { listChanged: !0 } : {}, prompts: {}, resources: {} }, serverInfo: { name: "paprika3d", title: "paprika3d", version: "0.8.0" }, instructions: INSTRUCTIONS };
     case "ping":
       return {};
     case "tools/list":
@@ -63007,7 +63044,7 @@ var MAX_CHARS = 15000, TAIL2 = 2500, WORK_IS = "paused frames, each timed from i
     chrome2 = launchChrome2();
 })().finally(() => {
   chromeCheck = void 0;
-}), running, S = () => running.getStore() ?? slotOf("main"), mainGame = () => slotOf("main"), slotFor = (g) => [...slots.values()].find((s) => s.game === g), token, RUNTIME, BUNDLES, STATE_DIST, issuedOrNull = (dir, ci = !1) => {
+}), running, S = () => running.getStore() ?? slotOf("main"), mainGame = () => slotOf("main"), slotFor = (g) => [...slots.values()].find((s) => s.game === g), token, RUNTIME, BUNDLES, STATE_DIST, MP_DIST, issuedOrNull = (dir, ci = !1) => {
   if (!CONTRACT)
     return null;
   try {
@@ -63081,7 +63118,7 @@ The page navigated under this call twice, and the harness reloaded it each time:
   let req = request4.getStore();
   if (req)
     req.refused = why;
-}, NOTES_RAN, MODEL_TOOLS, modelQueues, gameTool = (name) => ("game" in (TOOLS2.find((t) => t.name === name)?.inputSchema.properties ?? {})), heard, heardBefore, SKILLS, MAKE, SKILL_URI = "paprika3d://skills/", MIME3, mime = (f) => MIME3[f.slice(f.lastIndexOf(".") + 1)] ?? "text/plain", skillText = (file) => readFileSync23(file, "utf8").replace(/^Outside Claude Code \(an `npx skills add` install.*\n+/m, "").replaceAll("${CLAUDE_PLUGIN_ROOT}/skills/", SKILL_URI).replaceAll("${CLAUDE_PLUGIN_ROOT}", dirname18(SKILLS)), skillFiles = () => readdirSync9(SKILLS, { recursive: !0 }).filter((f) => statSync12(join29(SKILLS, f)).isFile()).map((f) => f.replaceAll("\\", "/")).sort();
+}, NOTES_RAN, MODEL_TOOLS, modelQueues, gameTool = (name) => ("game" in (TOOLS2.find((t) => t.name === name)?.inputSchema.properties ?? {})), heard, heardBefore, SKILLS, MAKE, SKILL_URI = "paprika3d://skills/", MIME3, BINARY_SKILL_EXT, extOf = (f) => f.slice(f.lastIndexOf(".") + 1).toLowerCase(), mime = (f) => MIME3[extOf(f)] ?? "text/plain", skillText = (file) => readFileSync23(file, "utf8").replace(/^Outside Claude Code \(an `npx skills add` install.*\n+/m, "").replaceAll("${CLAUDE_PLUGIN_ROOT}/skills/", SKILL_URI).replaceAll("${CLAUDE_PLUGIN_ROOT}", dirname18(SKILLS)), skillFiles = () => readdirSync9(SKILLS, { recursive: !0 }).filter((f) => statSync12(join29(SKILLS, f)).isFile()).map((f) => f.replaceAll("\\", "/")).sort();
 var init_server = __esm(() => {
   init_route_skills_lib();
   init_library();
@@ -63372,7 +63409,7 @@ var init_server = __esm(() => {
   described = /* @__PURE__ */ new Map, slots = /* @__PURE__ */ new Map, MAX_GAMES = maxGames(totalmem(), process.env.PAPRIKA3D_MAX_GAMES), KEEP_RECENT_MS = process.env.PAPRIKA3D_KEEP_RECENT_MS !== void 0 ? Number(process.env.PAPRIKA3D_KEEP_RECENT_MS) || 0 : 120000;
   running = new AsyncLocalStorage3, token = randomBytes5(24).toString("hex");
   RUNTIME = resolve17(import.meta.dirname, "../runtime/dist/index.js");
-  BUNDLES = ["geo/dist/geo.js", "fx/dist/fx.js", "fx/dist/fx.d.ts", "fx/dist/navmesh.js"].map((f) => resolve17(import.meta.dirname, "..", f)), STATE_DIST = resolve17(import.meta.dirname, "..", "state/dist");
+  BUNDLES = ["geo/dist/geo.js", "fx/dist/fx.js", "fx/dist/fx.d.ts", "fx/dist/navmesh.js"].map((f) => resolve17(import.meta.dirname, "..", f)), STATE_DIST = resolve17(import.meta.dirname, "..", "state/dist"), MP_DIST = resolve17(import.meta.dirname, "..", "mp/dist");
   TESTS = { ci: !0, file: "game-tests.json" }, lastFull = /* @__PURE__ */ new WeakMap, hookReset = /* @__PURE__ */ new WeakSet, hookPaused = /* @__PURE__ */ new WeakSet, hookFaults = /* @__PURE__ */ new WeakMap, lookPrint = /* @__PURE__ */ new WeakMap, owed = /* @__PURE__ */ new WeakSet;
   closedFor = /* @__PURE__ */ new Map, TOOL_FNS = {
     async contract(a) {
@@ -63519,7 +63556,8 @@ ${c.text}`, (e) => `
 
 First check failed: ${e.message}`) : "", reopened = contract && again ? "\nReopened without a contract check: the hook checks each edit; `check` runs the whole contract." : "", next = first ? "" : "\nNext: `look` to see it, then `interact` for each interaction the request names.", geo = `
 geo.js, fx.js, fx.d.ts and navmesh.js (fx's signatures and docs: read it, not fx.js) are here, written on the first open and replaced when the plugin's copy changes, never by an older version (each starts with the plugin version that wrote it): they are the plugin's, part of the project like node_modules: leave them in place.` + (existsSync21(join29(STATE_DIST, "game-state.js")) ? `
-game-state.js and physics-worker.js are in ${STATE_DIST}: copy them next to the entry file only for a game that uses game-state (the skill's Game state).` : "") + `
+game-state.js and physics-worker.js are in ${STATE_DIST}: copy them next to the entry file only for a game that uses game-state (the skill's Game state).` : "") + (existsSync21(join29(MP_DIST, "paprika-mp.js")) ? `
+paprika-mp.js and paprika-mp.d.ts are in ${MP_DIST}: copy them next to the entry file only for a multiplayer game (published via paprika-publish).` : "") + `
 Procedural geometry: import { geo, scatter } from "./geo.js" (see the skill's geometry reference).
 Effects: import { stage, tex, field, place, instances, sfx, burst, trail, shake, uv, picture, bake, handoff, unrealScript, trace, heightfield, water, foliage, sow, crown, post } from "./fx.js". Each one's signature, options and docs: fx.d.ts here. Paths for enemies: import { navmesh } from "./navmesh.js".`, rewrote = (names, dir) => `
 Wrote ${names.join(", ")} in ${dir} again (open rewrites them when missing or different from the plugin's, unless newer): leave them in a source folder; a build folder whose page imports neither can drop them before a deploy.`, keptText = kept.length ? `
@@ -64058,7 +64096,16 @@ ${passesText(p.passes)}` : ""}${costs(p)}`);
     title: "Make a three.js page",
     description: "Builds a new three.js, React Three Fiber or WebGL page with the paprika3d tools: a short brief first, then the build start to finish.",
     arguments: [{ name: "request", description: "What to build, in the person's words.", required: !0 }]
-  }, MIME3 = { md: "text/markdown", html: "text/html", ts: "text/typescript", tsx: "text/typescript" };
+  }, MIME3 = {
+    md: "text/markdown",
+    html: "text/html",
+    ts: "text/typescript",
+    tsx: "text/typescript",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    png: "image/png",
+    webp: "image/webp"
+  }, BINARY_SKILL_EXT = /* @__PURE__ */ new Set(["jpg", "jpeg", "png", "webp"]);
 });
 
 import { randomBytes as randomBytes6 } from "node:crypto";
@@ -64152,7 +64199,7 @@ async function usageCommand(args) {
     throw Error("Could not save the usage preference");
   console.log(`Usage set to ${mode}. Restart MCP servers to start sharing. Existing pings and voluntary feedback have separate settings.`);
 }
-var rollout2, release2 = "0.7.0", host3 = "https://paprika3d-telemetry.paprika3d.workers.dev", allowed2 = () => rollout2 && !isOff() && !!host3 && !0 && version.test(release2), blank2 = (mode) => ({ mode, generation: "", first: "", day: "", token: "" }), random2 = () => randomBytes6(16).toString("hex"), snapshot2 = (f, c, client) => {
+var rollout2, release2 = "0.8.0", host3 = "https://paprika3d-telemetry.paprika3d.workers.dev", allowed2 = () => rollout2 && !isOff() && !!host3 && !0 && version.test(release2), blank2 = (mode) => ({ mode, generation: "", first: "", day: "", token: "" }), random2 = () => randomBytes6(16).toString("hex"), snapshot2 = (f, c, client) => {
   let { details, ...ordinary } = f;
   return {
     v: 1,
@@ -66124,6 +66171,8 @@ function selfInstall() {
     run([process.execPath, "fx/build.ts"]);
   if (!existsSync25(join34(root, "state", "dist", "physics-worker.js")))
     run([process.execPath, "state/build.ts"]);
+  if (["paprika-mp.js", "paprika-mp.d.ts"].some((f) => !existsSync25(join34(root, "mp", "dist", f))))
+    run([process.execPath, "mp/build.ts"]);
 }
 if (import.meta.filename.endsWith(".ts"))
   selfInstall();

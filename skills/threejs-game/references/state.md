@@ -48,6 +48,27 @@ function tick(inputs) {                           // walk with held keys, fall w
 - A river's `water({ flow })` moves what `float()` holds, so float logs, boats and the player's raft in `tick` (once a tick, after `water.update(seconds)` with the game's seconds kept in the store, ticks / 60), copy their x, z into the store, and keep that drift out of `render`; `water.current(x, z)` gives a raft's steering or a paddle the current to work against. A floating thing with its own physics body takes `drift: 0` and the current as a force instead.
 - `loop` sets `window.__game`, listens for keys, and keeps a short rewind in memory: `back(n)` on what it returns. `stop()` on it ends that loop (its frames, its key listeners, and `window.__game` if a newer loop has not taken it; safe to call twice, and from inside `tick`, which is then the last thing it runs), so a game mounted again never ticks or takes a key twice; `world.close()` after it ends the physics, which `stop()` leaves open and ready for a `loop` mounted on it next. `setState` on a body's `x/y/z` teleports it and stops it, unless the same state gives `vx/vy/vz`. Nothing is written to disk.
 
+## Headless simulation in Bun
+
+`headless({ state, physics, tick, describe, capBytes })` runs the same `createState`, `physics`, and `tick` code in Bun or Node without `requestAnimationFrame`, DOM listeners, `reportError`, or `globalThis.__game`:
+
+```js
+import { headless } from './game-state.js';
+import { createSim } from './sim.js';
+
+const { state, world, tick, describe } = await createSim({ worker: false, onError: 'throw' });
+const sim = headless({ state, physics: world, tick, describe, capBytes: 0 });
+sim.act({ key: 'ArrowRight' });
+await sim.step(60); // 60 fixed 1/60 s ticks
+console.log(sim.observe());
+sim.stop();
+world?.close();
+```
+
+- Pass `{ worker: false, onError: 'throw' }` to `physics()` in Bun so Rapier runs in-process (safe inside parallel Bun `Worker`s without clobbering `self.onmessage`) and surfaces step failures from `step()`.
+- Omit `capBytes` (or pass `capBytes > 0`) when you need `await sim.back(n)` rewind; pass `capBytes: 0` to skip snapshotting and input logging for fast rollouts or sweeps.
+- Typed-array arithmetic, `state.random()`, and Rapier WASM match byte-for-byte between Bun and Chrome; standard JS transcendental math (`Math.sin`, `Math.cos`, `Math.atan2`, `Math.exp`, `Math.pow`) can differ by 1 ULP between V8 and JavaScriptCore.
+
 ## Its Rapier and the project's
 
 Its `physics()` runs its own Rapier (`@dimforge/rapier3d-deterministic-compat` 0.21.0) in a worker file of 4.4 MB the game ships; `templates/rapier.ts` instead uses the project's own `@dimforge/rapier3d-compat` on the main thread, for a game that needs neither rewind nor a worker. The two are separate copies, so the project's version need not match the worker's. In a plain page, map it with `"@dimforge/rapier3d-compat": "./node_modules/@dimforge/rapier3d-compat/dist/rapier.mjs"` (the file in 0.20 and 0.21; 0.19 has `rapier.mjs` at its root, and any version's package.json names it in `module`), then `import RAPIER from "@dimforge/rapier3d-compat"; await RAPIER.init();`. Before using Rapier's character controller (moving platforms, a capsule that will not move), read the note at the top of `templates/rapier.ts`.

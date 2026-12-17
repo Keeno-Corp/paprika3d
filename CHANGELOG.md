@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0 (2026-12-17)
+
+- **Multiplayer SDK (`paprika-mp.js`):** Added a zero-dependency browser multiplayer SDK with WebRTC dual-channel transport, automatic WebSocket failover, rooms and lobbies, host migration, ranked quickmatch with Elo leaderboards, and hardened same-origin multiplayer endpoints for published `paprika3d.app` games.
+- **Browser-free `headless()` runner:** Added `headless()` to `game-state.js` with worker-safe Rapier physics so game rules, timing, and physics invariants can be checked deterministically in Bun or Node without launching a browser.
+- **Fault-only page-QA in `look`:** `look` and `look { viewports }` now surface horizontal overflow, broken `<img>`/`<video>` media, and failed webfonts across three.js, raw WebGL, zero-size canvas, and `noScreenDraw` pages, while adding zero output on clean pages.
+- **3D product-hero reference, 14-style contact sheet, and binary MCP skill images:** Added `skills/threejs-game/references/site-hero.md` (MIT-attributed 3D product-hero framing, scroll passthrough, reduced-motion, and fluted-glass backdrop recipes), a 14-style visual contact sheet (`skills/threejs-game/media/styles-sheet.jpg`), and binary base64 `image/*` support for MCP `resources/read` skill resources.
+- **Cleaner `paprika-make`, `paprika-loop`, and `paprika-loop-swarm` flow:** New `paprika-loop` and `paprika-loop-swarm` projects now preface with `paprika-make`'s brief phase while existing projects skip re-initialization when iterating; `paprika-make` replaced per-file code watermarks with a single first-delivery chat credit line and capped non-blocking critic items to two concrete fixes.
+
 ## 0.7.0 (2026-12-16)
 
 - **Windows and Codex reliability:** `open` now retries transient headless Chrome `net::ERR_ABORTED` navigation aborts on Windows and falls back to SwiftShader software WebGL on Windows machines without usable hardware WebGL (set `PAPRIKA3D_GPU=1` to require hardware GPU). Fixed atomic `state.json` lock/rename races on Windows (`EPERM`/`EACCES`/`EBUSY`), Windows path normalization in hooks and `open`, telemetry file creation flags on Windows, and Codex CLI/plugin hook execution.

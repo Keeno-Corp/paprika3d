@@ -1,6 +1,6 @@
 ---
 name: paprika-loop-swarm
-description: Run a timed, unattended multi-agent paprika3d swarm loop (parallel workers in git worktrees with Chrome merge gating and polish waves) from BRIEF.md, keeping paprika-swarm/best. Uses tokens much faster than paprika-loop; confirm before starting.
+description: Run a timed, unattended multi-agent paprika3d swarm loop (parallel git worktrees, Chrome merge gate, polish waves). Initializes new projects via paprika-make's brief phase (or iterates on an existing repo). Burns tokens faster than paprika-loop; confirm first.
 ---
 
 # Build a three.js game in a multi-agent swarm loop
@@ -18,7 +18,9 @@ The swarm driver runs locally on macOS and Linux using Python 3's standard libra
 
 Outside Claude Code (an `npx skills add` install or Antigravity, where `${CLAUDE_PLUGIN_ROOT}` is not set), `${CLAUDE_PLUGIN_ROOT}/skills/` is `../`, the folder this skill's folder is in (and Antigravity plugins set `PLUGIN_ROOT`).
 
-1. **Write the brief** with the brief phase of `paprika-make` (`${CLAUDE_PLUGIN_ROOT}/skills/paprika-make/SKILL.md`, "The brief", read whole) in a fresh empty folder (or an existing git repository with a clean working tree; commit existing project files first so the initial scaffold never overwrites them): write `BRIEF.md` alongside `LOOK.md`, `CHARACTERS.md`, `DESIGN.md`, and `refs/sheets/LOOK.png`. For unattended runs without interactive brief answers, omit manual sheets and pass `--preprod` so the swarm runs headless pre-production first.
+1. **Initialize with `paprika-make` first (unless iterating on an existing project):**
+   - **New game or 3D page (no existing project in the folder):** Always preface `paprika-loop-swarm` with the brief phase of `paprika-make` (`${CLAUDE_PLUGIN_ROOT}/skills/paprika-make/SKILL.md`, "The brief", read whole) in a fresh empty folder before starting the swarm: run its questions, references, study/asset subagents, sheets (`LOOK.md`, `CHARACTERS.md`, `DESIGN.md`, `refs/sheets/LOOK.png`), picking round, and write `BRIEF.md`. Do not hand-write a monolithic `index.html` first: the swarm preserves your `paprika-make` sheets while generating its modular multi-lane scaffold so parallel workers do not collide. Only for fully headless runs with no person present may you skip interactive `paprika-make` answers and pass `--preprod` so the swarm runs headless pre-production first.
+   - **Existing game or 3D page (making iterations):** Do not re-initialize from scratch with `paprika-make`. Ensure the existing git repository has a clean working tree (commit existing project files first so the swarm iterates on `HEAD` and never scaffolds over them), keep existing sheets intact, and update `BRIEF.md` only with the requested iteration changes.
 2. **Start the driver in the background**, from the project's folder:
    - an installed plugin: `node ${CLAUDE_PLUGIN_ROOT:-$PLUGIN_ROOT}/src/cli.js swarm --project-dir . --minutes 45 --max-waves 6 --target-score 8.5 --workers 8 --max-swarm-usd 25`
    - an `npx skills add` / npm install: `npx -y paprika3d swarm --project-dir . --minutes 45 --max-waves 6 --target-score 8.5 --workers 8 --max-swarm-usd 25`

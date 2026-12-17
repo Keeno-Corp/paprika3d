@@ -16,7 +16,7 @@ const SKIP_DIRS = new Set(["node_modules", "dist", "build", "paprika3d", "paprik
 const SKIP_TOP = new Set(["paprika3d", "paprika-loop", "paprika-swarm", "geo.js", "fx.js", "fx.d.ts", "navmesh.js", "three-runtime.js", "game-contract.json", "game-tests.json", "game-runtime.json", "public/game-runtime.json"]);
 // the store's two files, which the skill has the agent copy next to the entry file, in any folder (physics-worker.js is 4.4 MB);
 // a physics-worker.js counts as the store's only beside a game-state.js, so a game's own worker of that name is still hashed
-const isStoreCopy = (name: string, entries: { name: string }[]) => name === "game-state.js" || name === "physics-worker.js" && entries.some(e => e.name === "game-state.js");
+const isStoreCopy = (name: string, entries: { name: string }[]) => name === "game-state.js" || name === "paprika-mp.js" || name === "paprika-mp.d.ts" || name === "physics-worker.js" && entries.some(e => e.name === "game-state.js");
 const BINARY = new Set([
   ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".bmp", ".ico", ".ktx2", ".basis", ".dds", ".hdr", ".exr",
   ".glb", ".gltf", ".bin", ".fbx", ".obj", ".blend", ".mp3", ".ogg", ".wav", ".m4a", ".mp4", ".webm", ".woff", ".woff2", ".ttf", ".otf", ".wasm", ".zip",

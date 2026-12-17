@@ -78,3 +78,7 @@ skills/extract-taste, skills/filming-software, skills/fixing-accessibility, skil
 skills/fixing-motion-performance, skills/improve-ui, skills/photographing-software, skills/session-reels and
 skills/ui-skills-root are from skills by Julien Thibeaut (https://github.com/ibelick/skills), MIT licence, adapted for
 paprika3d; each folder carries its LICENSE file.
+
+skills/threejs-game/references/site-hero.md adapts reference techniques and craft guidelines from MotionSites Web Builder
+(https://github.com/Motionsites-AI/claude-skill, commit a57e6d2), MIT licence; its licence is
+skills/threejs-game/LICENSE-MotionSites.

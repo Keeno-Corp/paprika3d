@@ -1,0 +1,31 @@
+{
+  "name": "@paprika3d/mp",
+  "version": "0.1.0",
+  "description": "Zero-dependency browser multiplayer client for published paprika3d games: friend rooms, public lobbies, Elo quickmatch, and hybrid WebRTC + WebSocket transport.",
+  "homepage": "https://paprika3d.com/docs?ref=npm",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Keeno-Corp/paprika3d.git"
+  },
+  "author": {
+    "name": "Keeno"
+  },
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "bun build.ts"
+  },
+  "main": "./dist/paprika-mp.js",
+  "types": "./dist/paprika-mp.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/paprika-mp.d.ts",
+      "default": "./dist/paprika-mp.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ]
+}

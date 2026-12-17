@@ -42,6 +42,8 @@ style: low-poly · maxTris 5000 · asked · sources: library, web, generate (mes
 
 **The Checks** are three to five lines, each verifiable with one `look` (`sample` at pixels, its `Subject`, `Lighting:` and `Surfaces:` lines) or one `interact`. They are what the critic and a loop's judge hold the page to, so each names the look and the number that shows it.
 
+**Picking a bundled art style by eye:** Read `${CLAUDE_PLUGIN_ROOT}/skills/threejs-game/media/styles-sheet.jpg` to compare all 14 bundled art styles side by side before writing `LOOK.md` when the request asks for a stylized look.
+
 **A paper look.** When the request or its pictures ask for papercraft, a pop-up book, a paper diorama or cut paper, LOOK.md is written from `${CLAUDE_PLUGIN_ROOT}/skills/papercraft/SKILL.md` (outside Claude Code, `../papercraft/SKILL.md`): its section 3 spec fills these headings, its laws give the Checks, the build starts from its `popup-3d` template, and the Assets line is `code`, since every piece is a printed card.
 
 **A pixel-art or toon diorama look.** When the request or its pictures ask for pixel art, a 16-bit or retro 3D look, cel-shaded, toon or outlined illustrated 3D, or a miniature, diorama or tiny staged scene with little people, LOOK.md is written from `${CLAUDE_PLUGIN_ROOT}/skills/pixel-diorama/SKILL.md`: ask its look question (pixel, stroked-toon or pixel-stroke) and sourcing question once, copy the renderer for that look from its `templates/`, and check frozen moments with `look` `sheet` through its `window.__game` bridge (`example/` shows all three looks).

@@ -409,6 +409,7 @@ export async function offerRuntime(g: Game, cwd: string, tests: Contract | null)
 const BUNDLES = ["geo/dist/geo.js", "fx/dist/fx.js", "fx/dist/fx.d.ts", "fx/dist/navmesh.js"].map(f => resolve(import.meta.dirname, "..", f));
 /** game-state's built files, which the skill has the agent copy: `${CLAUDE_PLUGIN_ROOT}` exists only in Claude Code, so `open` names them. */
 const STATE_DIST = resolve(import.meta.dirname, "..", "state/dist");
+const MP_DIST = resolve(import.meta.dirname, "..", "mp/dist");
 /** Puts the built @paprika3d/game-geo and @paprika3d/game-fx in the project as geo.js, fx.js, fx.d.ts and navmesh.js on every `open`, so games import them from the project,
     never over a newer copy (one from a dev build); returns the names it wrote and those it kept, with their versions. */
 function ensureBundles(dir: string): { wrote: string[]; kept: { name: string; have: string; ours?: string }[] } {
@@ -914,6 +915,7 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     // deleted them with paprika3d/ as clutter, which silenced the Stop hook (#65), so the line says to leave them
     const geo = `\ngeo.js, fx.js, fx.d.ts and navmesh.js (fx's signatures and docs: read it, not fx.js) are here, written on the first open and replaced when the plugin's copy changes, never by an older version (each starts with the plugin version that wrote it): they are the plugin's, part of the project like node_modules: leave them in place.`
       + (existsSync(join(STATE_DIST, "game-state.js")) ? `\ngame-state.js and physics-worker.js are in ${STATE_DIST}: copy them next to the entry file only for a game that uses game-state (the skill's Game state).` : "")
+      + (existsSync(join(MP_DIST, "paprika-mp.js")) ? `\npaprika-mp.js and paprika-mp.d.ts are in ${MP_DIST}: copy them next to the entry file only for a multiplayer game (published via paprika-publish).` : "")
       + `\nProcedural geometry: import { geo, scatter } from "./geo.js" (see the skill's geometry reference).`
       // names only: the signatures printed here grew to 1,500 characters that references/fx.md repeats and a grep of the
       // unminified fx.js finds (5 of 6 testers' agents called the reply a manual)
@@ -2083,8 +2085,13 @@ const MAKE = { name: "paprika-make", title: "Make a three.js page", description:
   arguments: [{ name: "request", description: "What to build, in the person's words.", required: true }] };
 
 const SKILL_URI = "paprika3d://skills/";
-const MIME: Record<string, string> = { md: "text/markdown", html: "text/html", ts: "text/typescript", tsx: "text/typescript" };
-const mime = (f: string) => MIME[f.slice(f.lastIndexOf(".") + 1)] ?? "text/plain";
+const MIME: Record<string, string> = {
+  md: "text/markdown", html: "text/html", ts: "text/typescript", tsx: "text/typescript",
+  jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp",
+};
+const BINARY_SKILL_EXT = new Set(["jpg", "jpeg", "png", "webp"]);
+const extOf = (f: string) => f.slice(f.lastIndexOf(".") + 1).toLowerCase();
+const mime = (f: string) => MIME[extOf(f)] ?? "text/plain";
 /** A skill file's text with plugin paths as resource URIs, which any client of this server can read; the line on where
  *  the plugin root is in an `npx skills add` install is about files on disk, so it goes. */
 const skillText = (file: string) => readFileSync(file, "utf8").replace(/^Outside Claude Code \(an `npx skills add` install.*\n+/m, "").replaceAll("${CLAUDE_PLUGIN_ROOT}/skills/", SKILL_URI)
@@ -2097,7 +2104,9 @@ function skillResource(uri: unknown) {
   const file = resolve(SKILLS, rel);
   // only a file listed under skills/: no `..`, and no link that leads out of it
   if (!rel || !skillFiles().includes(rel) || relative(realpathSync(SKILLS), realpathSync(file)).startsWith("..")) throw { code: -32002, message: `no resource ${uri}: resources/list names each one`, data: { uri } };
-  return { contents: [{ uri, mimeType: mime(rel), text: skillText(file) }] };
+  const mimeType = mime(rel);
+  if (BINARY_SKILL_EXT.has(extOf(rel))) return { contents: [{ uri, mimeType, blob: readFileSync(file).toString("base64") }] };
+  return { contents: [{ uri, mimeType, text: skillText(file) }] };
 }
 
 /** A tool call's line in the server's log (stderr): its name and the start of its arguments. An `interact` whose

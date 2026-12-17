@@ -26,6 +26,7 @@ const GENERATION_PROVIDER = /\b(?:fal(?:\.ai)?|scenario|gemini|nano[- ]banana|op
 const LOOP_INTENT = /\b(unattended|keep\s+(building|improving|polishing|iterating)|iterative\s+(playtest|polish|build)|without\s+(me|asking))\b/i;
 const LOOP_DURATION = /\b(?:for\s+(?:the\s+next\s+)?|over\s+the\s+next\s+)(?:(?:\d+(?:\.\d+)?|[a-z]+(?:-[a-z]+)?)\s+(?:minutes?|hours?)|an?\s+afternoon)\b/i;
 const SWARM_INTENT = /\b(swarm|multi[- ]?agent|parallel\s+workers?)\b/i;
+const EXISTING_PROJECT_REF = /\b(?:this|my|our|the\s+existing|current)\s+(?:[\w.-]+\s+){0,2}(?:game|scene|world|page|site|viewer|demo|app|project|prototype|repo)\b|\b(?:keep\s+(?:improving|polishing|iterating|playtesting)|iterat(?:e|ing|ive)|polish|improve|refine|upgrade)\b/i;
 
 const DITHER_1BIT_EXPLICIT = /\b(obra\s*dinn|1[- ]?bit\s*(?:and\s+)?(?:dither\w*|monochrome|shader|3d|look)|mac(intosh)?\s*classic\s*dither|classic\s+macintosh\s+screen|game\s*boy\s*(dither|4[- ]?(shade|tone))|amber\s*crt)\b/i;
 const DITHER_OCCLUSION_ONLY = /\b(screen[- ]?door|camera\s+occlusion|occlusion\s+(dither\w*|fade)|dither\w*\s+(camera\s+)?(occlusion|fade|transparen\w*))\b/i;
@@ -125,6 +126,20 @@ export function isThreeProject(cwd?: string): boolean {
   return false;
 }
 
+function hasExistingBrief(cwd?: string): boolean {
+  if (!cwd) return false;
+  let dir = resolve(cwd);
+  for (let depth = 0; depth < 3; depth++) {
+    try {
+      if (existsSync(join(dir, "BRIEF.md")) || existsSync(join(dir, "paprika-loop", "PROMPT.md"))) return true;
+    } catch {}
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return false;
+}
+
 function isCanvasGameProject(cwd?: string): boolean {
   for (let dir = cwd && resolve(cwd), depth = 0; dir && depth < 3; dir = dirname(dir), depth++) {
     try {
@@ -194,9 +209,22 @@ export function matchSkills(prompt: string, cwd?: string): SkillMatch[] {
     }
   }
 
-  if (command && !features.length && !styles.length && !assets.length && !tasks.length && !named.length && !ui && !telemetry) return [];
-  if (!has3dContext && !has2dContext && !generation && !styles.length && !assets.length && !named.length && !ui && !telemetry) return [];
+  const isLoopCommand = command === "paprika-loop" || command === "paprika-loop-swarm";
+  const existingLoopTarget = inThreeRepo || hasExistingBrief(cwd) || EXISTING_PROJECT_REF.test(text);
+  const swarmLoop = command === "paprika-loop-swarm" || (!command && timedLoop && !has2dContext && SWARM_INTENT.test(text));
+  const prefaceMakeForLoop = (isLoopCommand || (timedLoop && has3dContext && !has2dContext)) && !existingLoopTarget;
 
+  if (command && !prefaceMakeForLoop && !features.length && !styles.length && !assets.length && !tasks.length && !named.length && !ui && !telemetry) return [];
+  if (!prefaceMakeForLoop && !has3dContext && !has2dContext && !generation && !styles.length && !assets.length && !named.length && !ui && !telemetry) return [];
+
+  if (prefaceMakeForLoop) {
+    add(
+      "paprika-make",
+      swarmLoop
+        ? "initialize the new project through paprika-make's brief phase before starting paprika-loop-swarm"
+        : "initialize the new project through paprika-make's brief phase before starting paprika-loop",
+    );
+  }
   if (generation && !command) add("paprika-make", "sheet check, approved BYOK generation and reusable art direction; read sheets.md");
 
   const pure2d = filteredStyles.length === 1 && filteredStyles[0]!.skill === "pixelcore" && !explicitThree && !inThreeRepo;
@@ -206,15 +234,14 @@ export function matchSkills(prompt: string, cwd?: string): SkillMatch[] {
   for (const m of named) add(m.skill, m.reason);
   if (ui) add("ui-skills-root", "select the smallest matching UI skill");
   if (telemetry) add("game-telemetry", "granular event hooks, onboarding funnel, PostHog pipeline and live hillclimbing");
-  const limit = Math.max(4, picked.length);
 
   if (timedLoop && (has2dContext || has3dContext)) {
-    const swarmLoop = !has2dContext && SWARM_INTENT.test(text);
     add(
       has2dContext ? "paprika-loop-2d" : swarmLoop ? "paprika-loop-swarm" : "paprika-loop",
       swarmLoop ? "timed unattended multi-agent swarm loop; confirm budget before starting paid sessions" : "timed unattended build; confirm before starting paid sessions",
     );
   }
+  const limit = Math.max(4, picked.length + (prefaceMakeForLoop ? 1 : 0));
   for (const m of tasks.slice(0, 1)) add(m.skill, m.reason);
   for (const m of filteredStyles.slice(0, 2)) add(m.skill, m.reason);
   for (const m of assets.slice(0, 2)) add(m.skill, m.reason);
@@ -225,8 +252,12 @@ export function matchSkills(prompt: string, cwd?: string): SkillMatch[] {
 export function formatReminder(matches: SkillMatch[]): string {
   if (!matches.length) return "";
   const list = matches.map(m => `\`paprika3d:${m.skill}\` (${m.reason})`).join(", ");
-  const work = matches.some(m => m.skill === "paprika-make")
+  const isLoopPreface = matches.some(m => m.skill === "paprika-make" && m.reason.includes("brief phase"));
+  const isGenerationMake = matches.some(m => m.skill === "paprika-make" && !m.reason.includes("brief phase"));
+  const work = isGenerationMake
     ? "For generation only, follow the picture/asset workflow without starting a new build. Check keys, confirm paid use and reference sharing, and reuse the approved style references."
+    : isLoopPreface
+    ? "Initialize the new project through paprika-make's brief phase first (unless the project already exists and you are iterating), then start the loop or swarm."
     : matches.every(m => m.skill === "pixelcore") ? "Scaffold with the bundled pixelcore engine and verify it with open."
     : matches.every(m => m.skill === "ui-skills-root") ? "Use the matching bundled skill for the UI work."
     : matches.every(m => m.skill === "game-telemetry") ? "Use the bundled game-telemetry templates and pipeline tests."

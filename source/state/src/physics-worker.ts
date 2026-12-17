@@ -301,8 +301,11 @@ export function createHandler() {
 
 declare const WorkerGlobalScope: undefined | (new () => unknown);
 // Bun's workers have no WorkerGlobalScope, so they are told apart by Bun.isMainThread.
+// Skip auto-installing self.onmessage when imported in-page (`__paprikaInPage`) or from another browser worker.
 const inWorker = typeof WorkerGlobalScope !== "undefined" ? self instanceof WorkerGlobalScope : (globalThis as { Bun?: { isMainThread: boolean } }).Bun?.isMainThread === false;
-if (inWorker) {
+const inPageLoad = !!(globalThis as { __paprikaInPage?: number }).__paprikaInPage;
+const isWorkerEntry = typeof WorkerGlobalScope === "undefined" || !globalThis.location?.href || globalThis.location.href === import.meta.url;
+if (inWorker && !inPageLoad && isWorkerEntry) {
   const handle = createHandler();
   let chain = Promise.resolve();
   self.onmessage = (e: MessageEvent<Msg>) => {

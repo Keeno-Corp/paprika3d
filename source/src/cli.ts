@@ -33,6 +33,7 @@ function selfInstall() {
   if (!existsSync(join(root, "geo", "dist", "studio.js"))) run([process.execPath, "geo/build.ts"]); // writes geo.js too
   if (["fx.js", "fx.d.ts", "navmesh.js"].some(f => !existsSync(join(root, "fx", "dist", f)))) run([process.execPath, "fx/build.ts"]);
   if (!existsSync(join(root, "state", "dist", "physics-worker.js"))) run([process.execPath, "state/build.ts"]);
+  if (["paprika-mp.js", "paprika-mp.d.ts"].some(f => !existsSync(join(root, "mp", "dist", f)))) run([process.execPath, "mp/build.ts"]);
 }
 // the Node build (src/cli.js) is bundled with its dependencies and ships the built runtime, geo, fx and store
 if (import.meta.filename.endsWith(".ts")) selfInstall();

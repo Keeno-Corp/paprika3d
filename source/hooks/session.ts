@@ -136,7 +136,7 @@ function runsIn(files: string[], batch: { tool_name: string; tool_response?: unk
 
 // what an agent edits: not packages, build output, the harness's own folders or the copies the `open` tool makes
 const SOURCE = /\.(html?|m?js|jsx|tsx?|css|glsl|vert|frag|wgsl)$/, SKIP = new Set(["node_modules", "dist", "build", "paprika3d", "paprika-loop", "Library"]); // Library: a session started in a home folder must not walk macOS's protected folders
-const COPIES = new Set(["three-runtime.js", "geo.js", "fx.js", "game-state.js", "physics-worker.js"]);
+const COPIES = new Set(["three-runtime.js", "geo.js", "fx.js", "game-state.js", "physics-worker.js", "paprika-mp.js"]);
 /** Source files under `root`, 6 folders deep at most, changed after `since` (ms) and passing `keep`: `max` at most. */
 export function sourcesSince(root: string, since: number, keep: (path: string) => boolean = () => true, max = 21): string[] {
   const found: string[] = [];

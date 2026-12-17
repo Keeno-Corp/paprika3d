@@ -50,8 +50,8 @@ export type Move = { item: BodyView; x: number; y: number; z: number; grounded: 
 export type JointOpts = Omit<JointSpec, "a" | "b">;
 /** A step's reply with the body numbers its buffer holds, in order. */
 type Taken = StepReply & { rows: number[] };
-/** Physics state paired with the state's: the world and its body list, plus the reply the state has not taken yet. */
-export type PhysicsSnapshot = { world: Uint8Array; meta: Entry[]; reply: Taken | null };
+/** Physics state paired with the state's: the world and its body list, plus the reply and un-flushed inputs the state has not taken yet. */
+export type PhysicsSnapshot = { world: Uint8Array; meta: Entry[]; reply: Taken | null; inputs?: Input[]; added?: number[]; gone?: number[]; keep?: [number, number][] };
 
 export type Physics = {
   /** Takes the last step's results into the state and sends the next step at the end of this frame. False when the
@@ -110,7 +110,7 @@ type Tab = {
 };
 
 /** Starts the worker (or the in-page handler) with a body per bound item and resolves once the engine is ready. */
-export async function physics<S extends Shape>(state: State<S>, bodies: Bodies<S>, { worker = true, gravity }: { worker?: boolean; gravity?: Vec } = {}): Promise<Physics> {
+export async function physics<S extends Shape>(state: State<S>, bodies: Bodies<S>, { worker = true, gravity, onError = "report" }: { worker?: boolean; gravity?: Vec; onError?: "report" | "throw" } = {}): Promise<Physics> {
   let total = 0;
   const byCols = new Map<Cols, Tab>(), owner: number[] = [];
   const tabs = Object.entries(bodies as Record<string, BodyOpts<any>>).map(([key, o], i) => {
@@ -158,7 +158,12 @@ export async function physics<S extends Shape>(state: State<S>, bodies: Bodies<S
   const receive = (r: Reply) => { const w = waiting.shift(); if (r.type === "error") w?.reject(new Error(r.message)); else w?.resolve(r); };
   let send: (m: Msg, transfer: Transferable[]) => void, stop = () => {}, closed = false;
   if (inPage) {
-    const handle = (await import(url.href)).createHandler() as (m: Msg) => Promise<[Reply, Transferable[]]>;
+    // Signal to physics-worker.ts that this dynamic import is in-page, so a parallel Bun rollout worker never loses its own self.onmessage.
+    const g = globalThis as { __paprikaInPage?: number };
+    g.__paprikaInPage = (g.__paprikaInPage ?? 0) + 1;
+    let handle: (m: Msg) => Promise<[Reply, Transferable[]]>;
+    try { handle = (await import(url.href)).createHandler() as (m: Msg) => Promise<[Reply, Transferable[]]>; }
+    finally { g.__paprikaInPage = Math.max(0, (g.__paprikaInPage ?? 1) - 1); }
     let chain = Promise.resolve();
     send = m => { chain = chain.then(() => handle(m)).then(([r]) => receive(r), (e: Error) => receive({ type: "error", message: String(e?.message ?? e) })); };
   } else {
@@ -184,7 +189,7 @@ export async function physics<S extends Shape>(state: State<S>, bodies: Bodies<S
   let list = specs.map(b => b.row), buf: Float32Array = new Float32Array(list.length * STRIDE);
   let inputs: Input[] = [], rays: RowRay[] = [], handles: RayHandle[] = [], sent: RayHandle[] = [];
   let walks: MoveHandle[] = [], walked: MoveHandle[] = [], moves: (Move | null)[] = [];
-  let inflight: Promise<Taken | null> | null = null, pending: Taken | null = null, scheduled = false;
+  let inflight: Promise<Taken | null> | null = null, pending: Taken | null = null, scheduled = false, stepError: Error | null = null;
   let events: Contact[] = [], hits: (BodyView | null)[] = [];
 
   // Adds and removes since the last step, applied to `list` once per step (copying it per hook call made clearing
@@ -202,10 +207,11 @@ export async function physics<S extends Shape>(state: State<S>, bodies: Bodies<S
     if (buf.length < list.length * STRIDE) buf = new Float32Array(list.length * STRIDE);
     const msg: Msg = { type: "step", buf, inputs, rays }, rows = list;
     sent = handles; walked = walks; inputs = []; rays = []; handles = []; walks = [];
-    // a step the worker could not run is dropped and reported; left pending, it kept ready() false and froze the game
+    // a step the worker could not run is dropped and reported (or held for settle() when onError is "throw"); left pending, it kept ready() false and froze the game
     return inflight = post<StepReply>(msg, [buf.buffer]).then(r => pending = r && { ...r, rows }, (e: Error) => {
       inflight = null; buf = new Float32Array(list.length * STRIDE); // the sent buffer went with the message
-      reportError(e);
+      if (onError === "throw") stepError = e;
+      else (globalThis as { reportError?: (err: unknown) => void }).reportError?.(e);
       return null;
     });
   };
@@ -291,15 +297,23 @@ export async function physics<S extends Shape>(state: State<S>, bodies: Bodies<S
       inputs.push({ op: "joint", joint: { ...opts, a: idOf(a), b: idOf(b) } });
     },
     unjoint(a, b) { inputs.push({ op: "unjoint", a: idOf(a), b: idOf(b) }); },
-    async settle() { await flush(); },
+    async settle() {
+      await flush();
+      if (stepError) { const e = stepError; stepError = null; throw e; }
+    },
     // the step this frame scheduled is dropped with the rest: sent to a stopped worker, its reply never came and the frame waited on it for good
-    close() { closed = true; scheduled = false; stop(); for (const w of waiting.splice(0)) w.resolve(null); },
+    close() { closed = true; scheduled = false; stepError = null; stop(); for (const w of waiting.splice(0)) w.resolve(null); },
     async snapshot() {
       // Copied as it arrives: the state takes it at the next step() and hands its buffer back to the worker.
+      // Preserve any changes queued after the last flush (e.g., setState teleports before frame 0 or a snapshot boundary).
       const reply = flush()?.then(r => r && copy(r)) ?? null;
+      const queuedInputs = inputs.length ? inputs.map(i => structuredClone(i)) : undefined;
+      const queuedAdded = added.length ? added.slice() : undefined;
+      const queuedGone = gone.size ? [...gone] : undefined;
+      const queuedKeep = keep.size ? [...keep.entries()] : undefined;
       const s = await post<{ world: Uint8Array; meta: Entry[] } | null>({ type: "snapshot" });
       if (!s) throw new Error("physics: closed before its snapshot came back");
-      return { world: s.world, meta: s.meta, reply: await reply };
+      return { world: s.world, meta: s.meta, reply: await reply, ...queuedInputs && { inputs: queuedInputs }, ...queuedAdded && { added: queuedAdded }, ...queuedGone && { gone: queuedGone }, ...queuedKeep && { keep: queuedKeep } };
     },
     // The body list comes from the snapshot and views are looked up from the state when needed, so this pairs with
     // state.restore() (which runs no hooks) in either order.
@@ -308,9 +322,10 @@ export async function physics<S extends Shape>(state: State<S>, bodies: Bodies<S
       if (pending) buf = pending.buf;
       const world = s.world.slice(); // the snapshot stays reusable; the copy goes to the worker by transfer, not cloned again
       await post({ type: "restore", world, meta: s.meta }, [world.buffer]);
-      list = s.meta.map(e => e.row); added = []; gone = new Set();
-      pending = s.reply && copy(s.reply); inflight = pending && Promise.resolve(pending);
-      inputs = []; rays = []; handles = []; sent = []; walks = []; walked = []; keep.clear();
+      list = s.meta.map(e => e.row); added = s.added ? s.added.slice() : []; gone = new Set(s.gone ?? []);
+      pending = s.reply && copy(s.reply); inflight = pending && Promise.resolve(pending); stepError = null;
+      inputs = s.inputs ? s.inputs.map(i => structuredClone(i)) : []; rays = []; handles = []; sent = []; walks = []; walked = [];
+      keep.clear(); if (s.keep) for (const [k, v] of s.keep) keep.set(k, v);
     },
   };
 }

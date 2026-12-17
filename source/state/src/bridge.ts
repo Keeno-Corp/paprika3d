@@ -25,10 +25,10 @@ const changed = (cur: any, p: any): any => {
   return o;
 };
 
-/** Builds `__game` from the state, sets it on `window` (globalThis) and returns it. */
+/** Builds `__game` from the state; sets it on `window` (globalThis) unless `attach` is false, and returns it. */
 export function bridge<S extends Shape>(
   state: State<S>,
-  { describe, act, physics }: { describe: () => unknown; act: (input: any) => unknown; physics?: BridgePhysics },
+  { describe, act, physics, attach = true }: { describe: () => unknown; act: (input: any) => unknown; physics?: BridgePhysics; attach?: boolean },
 ): Game {
   const game: Game = {
     describe,
@@ -48,7 +48,7 @@ export function bridge<S extends Shape>(
       }
     },
   };
-  (globalThis as any).__game = game;
+  if (attach) (globalThis as any).__game = game;
   return game;
 }
 

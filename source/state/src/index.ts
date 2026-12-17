@@ -3,4 +3,5 @@
 export { createState, list, matrices, type Shape, type State, type View, type List } from "./state.ts";
 export { physics, trimesh, heightfield, type Physics, type Bodies, type BodyView, type Contact, type RayHandle, type MoveHandle, type Move, type JointOpts } from "./physics.ts";
 export { loop, type Loop } from "./loop.ts";
+export { headless, type HeadlessLoop } from "./headless.ts";
 export { save, load } from "./save.ts";

@@ -1,6 +1,6 @@
 {
   "name": "paprika3d",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Build, inspect and playtest three.js and WebGL projects in headless Chrome.",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",

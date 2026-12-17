@@ -59,10 +59,16 @@ export interface Seam {
   behind: { clear: number; open: number; background: string; texts: { what: string; shows: number }[]; more: number } | null;
   labels: { count: number; kinds: string[]; overlap: number; off: number; cut: number; list: { what: string; box: OnScreen["bbox"] | null; overlaps: boolean; cut: boolean }[] } | null;
 }
+/** Fault-only page-level HTML/CSS QA (`__harness.pageQA()`): omitted on clean pages so replies carry zero extra tokens. */
+export interface PageQA {
+  overflow?: { scrollWidth: number; clientWidth: number; elements: string[] };
+  brokenMedia?: string[];
+  failedFonts?: string[];
+}
 export interface Look { picture: string; ids: string; onScreen: OnScreen[]; neverVisible: NeverVisible[];
   advancedFrom?: number;
   /** background below the horizon (past the world's edge): its share of the picture and its box */ edge?: { share: number; bbox: OnScreen["bbox"] };
-  /** named objects an earlier look of this run saw that are now behind the camera or outside the view */ left?: { name: string; where: string; group?: string }[]; covers: Cover[]; subject: Subject | { name: string; absent: true } | null; pixels?: Pixels; canvas?: Canvas; seam?: Seam;
+  /** named objects an earlier look of this run saw that are now behind the camera or outside the view */ left?: { name: string; where: string; group?: string }[]; covers: Cover[]; subject: Subject | { name: string; absent: true } | null; pixels?: Pixels; canvas?: Canvas; seam?: Seam; page?: PageQA;
   /** an opaque page element over 90% or more of the canvas (its `what`): the picture's pixels are its, so Surface, Depth, Stands out and the objects' hues are left out */ veil?: string;
   /** the Canvas line is the last look's and flags nothing, or the page named it in __game.intentional, so the reply leaves it out */ canvasSame?: boolean;
   /** the fault lines, Canvas line and never-visible names left out because the page named them in __game.intentional: how many per piece */ known?: Record<string, number>;
@@ -1142,9 +1148,10 @@ export function look(game: Game, { moved = false, peek = false, edited = false, 
     const was = lastState.get(game), keys = pixels?.changed === 0 && state !== null && was != null && was !== state ? keysChanged(JSON.parse(was), JSON.parse(state)) : [];
     const stale = { ...c && c.frame > before ? { advancedFrom: before } : {}, ...offscreen ? { offscreen } : {}, ...offscreen && loading ? { loading: true as const } : {}, ...keys.length ? { unchanged: keys } : {} };
     if (!peek) lastState.set(game, state);
+    const pageQA = await page.evaluate("__harness.pageQA?.() ?? null") as PageQA | null;
     // Non-three canvases have no scene graph to name objects from.
     // a canvas 0 px tall or wide has no pixels for the ID pass to read (#96): the Canvas line says why
-    if (!views || (c && !(c.buffer[0] && c.buffer[1]))) return { picture, ids: "", onScreen: [], neverVisible: [], covers: [], subject: null, pixels, canvas, canvasSame, frame: c?.frame, ...stale };
+    if (!views || (c && !(c.buffer[0] && c.buffer[1]))) return { picture, ids: "", onScreen: [], neverVisible: [], covers: [], subject: null, pixels, canvas, canvasSame, ...(pageQA ? { page: pageQA } : {}), frame: c?.frame, ...stale };
     const covers = await page.evaluate("__harness.covers()") as Cover[];
     // Gate PASS_FN on verified screen-draw evidence: skip the synthetic ID pass when every call stayed offscreen,
     // the canvas was cleared without a subsequent redraw, no screen draw succeeded, or the WebGL context was lost.
@@ -1154,7 +1161,7 @@ export function look(game: Game, { moved = false, peek = false, edited = false, 
       : !screenDrawn ? "no render call drew to the screen in the last frame"
       : undefined;
     if (noScreenDraw) {
-      return { picture, ids: "", onScreen: [], neverVisible: [], covers, subject: null, pixels, canvas, canvasSame, frame: c?.frame, ...stale, noScreenDraw };
+      return { picture, ids: "", onScreen: [], neverVisible: [], covers, subject: null, pixels, canvas, canvasSame, ...(pageQA ? { page: pageQA } : {}), frame: c?.frame, ...stale, noScreenDraw };
     }
     // an opaque element over the whole canvas (a loader, a click-to-start screen): the picture's pixels are its, while the ID pass draws
     // the scene behind it, so every line read from the pixels at the scene's objects would judge the overlay (#129, #130).
@@ -1213,7 +1220,7 @@ export function look(game: Game, { moved = false, peek = false, edited = false, 
     for (const k of [...hidden, surfaceKnown, canvasKnown, ...knownNames]) if (k) kept[k] = (kept[k] ?? 0) + 1;
     const nums = numbersOf(pixels, subject && !("absent" in subject) ? subject.contrast : undefined), numbersSame = sameNumbers(nums, lastNumbers.get(game));
     if (!peek) lastNumbers.set(game, nums);
-    return { picture, ids, onScreen, neverVisible, ...gone.length ? { left: gone } : {}, ...r.edge ? { edge: { share: +r.edge[0]!.toPrecision(2), bbox: [px(r.edge[1]!), py(r.edge[2]!), px(r.edge[3]! + 1) - 1, py(r.edge[4]! + 1) - 1] as OnScreen["bbox"] } } : {}, covers, ...veil ? { veil: veil.what } : {}, subject, pixels, ...stale, canvas, seam, canvasSame, ...Object.keys(kept).length ? { known: kept } : {}, faultsSame, ...closed.length ? { closed } : {}, frame: c?.frame, numbersSame, setup, surfaces, ...unchecked.length ? { unchecked } : {}, ...r.depth ? { depth: r.depth } : {}, ...r.surface ? { surface: r.surface } : {} };
+    return { picture, ids, onScreen, neverVisible, ...gone.length ? { left: gone } : {}, ...r.edge ? { edge: { share: +r.edge[0]!.toPrecision(2), bbox: [px(r.edge[1]!), py(r.edge[2]!), px(r.edge[3]! + 1) - 1, py(r.edge[4]! + 1) - 1] as OnScreen["bbox"] } } : {}, covers, ...veil ? { veil: veil.what } : {}, subject, pixels, ...stale, canvas, seam, ...(pageQA ? { page: pageQA } : {}), canvasSame, ...Object.keys(kept).length ? { known: kept } : {}, faultsSame, ...closed.length ? { closed } : {}, frame: c?.frame, numbersSame, setup, surfaces, ...unchecked.length ? { unchecked } : {}, ...r.depth ? { depth: r.depth } : {}, ...r.surface ? { surface: r.surface } : {} };
   }));
 }
 
@@ -1722,6 +1729,19 @@ export function seamText(s: Seam | undefined): string[] {
   return lines;
 }
 
+/** Fault-only page-level HTML/CSS QA lines (horizontal overflow, broken <img>/<video>, errored webfonts). */
+export function pageQAText(p: PageQA | undefined): string[] {
+  if (!p) return [];
+  const lines: string[] = [];
+  if (p.overflow) {
+    const who = p.overflow.elements.length ? ` (${p.overflow.elements.join(", ")})` : "";
+    lines.push(`Page overflow: horizontal scrollWidth ${p.overflow.scrollWidth}px exceeds viewport ${p.overflow.clientWidth}px${who}.`);
+  }
+  if (p.brokenMedia?.length) lines.push(`Broken media: ${p.brokenMedia.join(", ")}.`);
+  if (p.failedFonts?.length) lines.push(`Failed fonts: ${p.failedFonts.join(", ")}.`);
+  return lines;
+}
+
 /** The Surface line, at most one: the largest object's surface as a repeating pattern (only where its material draws one), as noise, or with no detail. */
 export function surfaceText(s: Look["surface"]): string[] {
   const REPEAT = 0.5, FLAT = 1, BUSY = 35; // first guesses, set against AA-3D's 65 largest surfaces (sailboat's seas read 45 and 39; the next, 28)
@@ -1793,10 +1813,10 @@ export function lookText(l: Look): string {
   const picture = `Picture: ${l.picture}` + (l.advancedFrom === undefined ? "" : `\nAdvanced from frame ${l.advancedFrom} to ${l.frame} for the first draw. Subsequent inputs start here.`);
   if (!l.ids) {
     if (l.noScreenDraw) {
-      return [picture, ...pixelsText(l.pixels), ...staleText(l), ...canvas, ...coversText(l.covers),
+      return [picture, ...pixelsText(l.pixels), ...staleText(l), ...canvas, ...coversText(l.covers), ...pageQAText(l.page),
         ...(!l.offscreen ? [`No screen draw: ${l.noScreenDraw}.`] : []), "On screen (0):", "Never visible: none"].join("\n");
     }
-    return [picture, ...pixelsText(l.pixels), ...staleText(l), ...canvas, "No three.js scene: picture only, no object list."].join("\n");
+    return [picture, ...pixelsText(l.pixels), ...staleText(l), ...canvas, ...pageQAText(l.page), "No three.js scene: picture only, no object list."].join("\n");
   }
   const pct = (c: number) => { const p = c * 100; return `${p === 0 ? "0" : p >= 10 ? p.toFixed(0) : +p.toPrecision(2)}%`; };
   const on = group(l.onScreen).map(({ name, all }) => {
@@ -1830,7 +1850,7 @@ export function lookText(l: Look): string {
   const folded = foldedText(l), leftBy = byObject(l.left ?? []);
   const left = [...leftBy.rest.map(o => `${o.name} (${o.where})`), ...leftBy.objects.map(({ name, all }) => `${name}: ${all.length} parts (${[...new Set(all.map(o => o.where))].join(" or ")})`)];
   return [picture, ...folded.length ? folded : pixelsText(l.pixels), ...staleText(l), ...depth, ...canvas, ...fault, ...l.unchecked ?? [], ...(l.closed ?? []).map(f => `Closed since the last look: ${f}`), ...edgeText(l.edge), ...coversText(l.covers),
-    ...(l.veil ? [`The picture is ${l.veil}, over the canvas: Surface, Depth, Stands out and the objects' hues are not judged under it; On screen and Never visible come from the scene behind it.`] : []), ...seamText(l.seam), ...subjectText(l.subject, !!folded.length), `On screen (${l.onScreen.length}):`, ...on.slice(0, 40),
+    ...(l.veil ? [`The picture is ${l.veil}, over the canvas: Surface, Depth, Stands out and the objects' hues are not judged under it; On screen and Never visible come from the scene behind it.`] : []), ...seamText(l.seam), ...pageQAText(l.page), ...subjectText(l.subject, !!folded.length), `On screen (${l.onScreen.length}):`, ...on.slice(0, 40),
     ...(on.length > 40 ? [`… ${on.length - 40} more`] : []),
     `Never visible: ${never.slice(0, 50).join(", ") || "none"}${never.length > 50 ? `, … ${never.length - 50} more` : ""}`,
     ...(l.left?.length ? [`Left the view (an earlier look saw them): ${left.slice(0, 10).join(", ")}${left.length > 10 ? ", …" : ""}`] : []),
@@ -2006,7 +2026,8 @@ export function viewportsText(cells: { label: string; look: Look }[]): string[] 
     const here = new Set(l.onScreen.map(o => o.name)), missing = [...all].filter(n => !here.has(n));
     // past 5 names they are a crowd's edge (a cube field at another aspect), not one object a phone cut off
     const off = !missing.length ? "" : missing.length <= 5 ? `; not on screen here: ${missing.join(", ")}` : `; ${missing.length} objects another cell shows are not on screen here`;
-    return `${label}: ${s}, ${l.onScreen.length} on screen${off}. ${canvasText(l.canvas).join("")}`.trim();
+    const qa = pageQAText(l.page).join(" ");
+    return `${label}: ${s}, ${l.onScreen.length} on screen${off}. ${canvasText(l.canvas).join("")}${qa ? ` ${qa}` : ""}`.trim();
   });
 }
 

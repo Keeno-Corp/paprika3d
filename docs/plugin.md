@@ -112,11 +112,12 @@ The slash-command syntax shown here is for Claude Code. Codex also ships the ski
 | File | Written by | What it is |
 |---|---|---|
 | `geo.js` | `open` | Procedural geometry with Manifold built in: booleans, hull, extrude, revolve, seeded scatter |
-| `fx.js`, `navmesh.js` | `open` | Sound effects made in code, canvas textures, particle bursts with colour/size/opacity curves, sprite looks, streams, presets and `trail()` (sized on WebGPU), a first-load stage (tone mapping, environment, shadowed light, resize), metre-scale texture coordinates, placement rules, a reference picture's camera, Gerstner water with opt-in ripples and `disturb()` that things float on, wind-swayed grass, leaf and conifer-needle cards (WebGPU or WebGL), `post` (bloom, depth of field, ambient occlusion, motion blur, grading, vignette, outline, SMAA/FXAA, pixelate, toon and LUT on WebGL or WebGPU), `navmesh.js` walkable mesh baking and pathfinding with navcat, and `handoff` / `unrealScript` for Unreal Engine 5 |
+| `fx.js`, `fx.d.ts`, `navmesh.js` | `open` | Sound effects made in code, canvas textures, particle bursts with colour/size/opacity curves, sprite looks, streams, presets and `trail()` (sized on WebGPU), a first-load stage (tone mapping, environment, shadowed light, resize), metre-scale texture coordinates, placement rules, a reference picture's camera, Gerstner water with opt-in ripples and `disturb()` that things float on, wind-swayed grass, leaf and conifer-needle cards (WebGPU or WebGL), `post` (bloom, depth of field, ambient occlusion, motion blur, grading, vignette, outline, SMAA/FXAA, pixelate, toon and LUT on WebGL or WebGPU), `fx.d.ts` TypeScript definitions, `navmesh.js` walkable mesh baking and pathfinding with navcat, and `handoff` / `unrealScript` for Unreal Engine 5 |
 | `game-state.js`, `physics-worker.js` | the agent, as the skill says | Game state in typed arrays with a generated `window.__game`, rewind, and Rapier physics in a worker (trimesh, heightfield and convex hull colliders, character controller, and hinge, weld and ball joints) |
+| `paprika-mp.js`, `paprika-mp.d.ts` | the agent, as the skill says | Multiplayer client SDK and TypeScript definitions for games published on `paprika3d.app` (copied from the folder `open` names): private friend rooms, public lobbies, quickmatch, ranked Elo, dual WebRTC DataChannels with WebSocket relay failover and host migration |
 | `three-runtime.js` | `perf` with `optimize: true` | The switches it keeps, read from `game-runtime.json` |
 
-`geo.js` and `fx.js` are written on the first open and replaced only when the plugin's copy changes; leave them in place.
+`geo.js`, `fx.js`, `fx.d.ts` and `navmesh.js` are written on the first open and replaced only when the plugin's copy changes (never by an older version); leave them in place.
 
 ## Where runs go
 

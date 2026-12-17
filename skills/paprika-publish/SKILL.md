@@ -16,6 +16,16 @@ description: Publish to <name>.paprika3d.app (invite-only preview) when the pers
 
 When the person wants friends to try a build, call `publish` with `playtest: true`. The reply's `playtest_url` stays on that build for 7 days whatever is published after it, is never listed or indexed, and has a Feedback button: a friend writes a note, with no account, and it arrives with a picture of the game, `__game.observe()`, recent errors, the device and its frame times. Give the person the link to send. Later, `publish` with `feedback: true` (it publishes nothing) lists the notes newest first, each with the `version` the friend played, and saves each picture under `paprika3d/feedback/`; open the pictures, reproduce each note with `open`, `interact` and `look`, and fix it like any bug.
 
+## Multiplayer
+
+Published games on `*.paprika3d.app` include a built-in same-origin multiplayer API at `/__paprika3d/mp/*` (no external backend or account required). Copy `paprika-mp.js` (and `paprika-mp.d.ts` for TypeScript) from the path `open` prints into the game's project folder and import `connectMP`:
+
+- **Friend rooms:** `mp.createRoom({ visibility: "private", protocol, maxPlayers })` returns a 6-character `room.code` to share; friends join with `mp.joinRoom(code, { protocol })`.
+- **Public lobbies:** `mp.createRoom({ visibility: "public", protocol, name, maxPlayers })` lists the open room until full; browsers fetch open rooms with `mp.listLobbies({ protocol })`.
+- **Quickmatch & ranked Elo:** `mp.quickmatch({ mode: "unranked" | "ranked", protocol, size, onProgress })` pairs players (widening Elo bands for 1v1 ranked). For ranked matches, both clients call `room.startRound(round)` before each round, report the finish with `room.reportResult({ round, winner, scores })`, listen for `settled` / `unsettled`, and handle `reportPending` by calling `room.rejectReport(ev.round)` if the match is still running. Read top players with `mp.leaderboard(limit)`.
+- **Transport & limits:** 1v1 rooms use dual WebRTC DataChannels (`reliable` ordered + `fast` unordered UDP for `{ reliable: false }` state/input frames) over STUN/TURN with automatic failover to the room WebSocket relay; 3–16 player rooms route over the WebSocket relay with automatic host migration. Caps: up to 16 players per room, 200 active rooms per game, 64 KB max message, 60 msg/s relay, 5-minute empty-room expiry, and 2-hour max room lifetime.
+- **Testing before going live:** Use `publish` with `playtest: true` to test multiplayer on a live URL; playtest links have their own isolated room namespace and leaderboard separate from the live game.
+
 ## When it is refused
 
 The reply says what happened in words to pass on: a rate limit with when to try again, the 5-game limit (republishing one of those games still works; the waitlist link is for more), or a key that was refused. Say it to the person and stop; do not retry in a loop.

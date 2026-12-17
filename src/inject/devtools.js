@@ -611,6 +611,48 @@
     return { behind, labels: { count: all.length, kinds: kinds.slice(0, 3), overlap: on.filter(l => l.overlaps).length, off: all.length - on.length, cut: on.filter(l => l.cut).length,
       list: all.slice(0, 12).map(l => ({ what: label(l.e), box: l.off ? null : box(h.pictureRect(l.q)), overlaps: l.overlaps, cut: l.cut })) } };
   };
+  // Fault-only page-level DOM/CSS QA checks independent of three.js scenes: horizontal overflow, broken <img>/<video>
+  // (ignoring source-less <img> controls), and errored document.fonts entries. Returns null when clean.
+  h.pageQA = () => {
+    const vw = document.documentElement?.clientWidth ?? 0, sw = document.documentElement?.scrollWidth ?? 0;
+    let overflow = null;
+    if (vw > 0 && sw > vw + 1) {
+      const elements = [];
+      for (const e of document.body?.querySelectorAll("*") ?? []) {
+        if (elements.length >= 5) break;
+        const s = getComputedStyle(e);
+        if (s.position === "fixed" || s.display === "none" || s.visibility === "hidden") continue;
+        const r = e.getBoundingClientRect();
+        if (r.width > 0 && r.right > vw + 1) elements.push(tag(e));
+      }
+      overflow = { scrollWidth: Math.round(sw), clientWidth: Math.round(vw), elements };
+    }
+    const brokenMedia = [];
+    for (const img of document.images ?? []) {
+      if (brokenMedia.length >= 5) break;
+      const src = img.currentSrc || img.getAttribute("src") || "";
+      if (src && img.complete && img.naturalWidth === 0) brokenMedia.push(`img "${src.slice(0, 80)}"`);
+    }
+    for (const vid of document.querySelectorAll("video")) {
+      if (brokenMedia.length >= 5) break;
+      if (vid.error) {
+        const src = vid.currentSrc || vid.getAttribute("src") || vid.querySelector("source")?.getAttribute("src") || "inline";
+        brokenMedia.push(`video "${src.slice(0, 80)}" (error ${vid.error.code})`);
+      }
+    }
+    const failedFonts = [];
+    if (document.fonts) {
+      const seen = new Set();
+      for (const f of document.fonts) {
+        if (f.status !== "error") continue;
+        const fam = String(f.family || "").replace(/^["']|["']$/g, "");
+        if (fam && !seen.has(fam)) { seen.add(fam); failedFonts.push(fam); }
+        if (failedFonts.length >= 5) break;
+      }
+    }
+    if (!overflow && !brokenMedia.length && !failedFonts.length) return null;
+    return { ...(overflow ? { overflow } : {}), ...(brokenMedia.length ? { brokenMedia } : {}), ...(failedFonts.length ? { failedFonts } : {}) };
+  };
   const hook = new EventTarget();
   hook.addEventListener("register", (e) => { h.revision = e.detail.revision; });
   hook.addEventListener("observe", (e) => {
