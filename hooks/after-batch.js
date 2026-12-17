@@ -13,13 +13,15 @@ var __toESMCache_node, __toESMCache_esm, __toESM = (mod, isNodeMode, target) => 
       return cached;
   }
   target = mod != null ? __create(__getProtoOf(mod)) : {};
-  let to = isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: !0 }) : target;
-  for (let key of __getOwnPropNames(mod))
-    if (!__hasOwnProp.call(to, key))
-      __defProp(to, key, {
-        get: __accessProp.bind(mod, key),
-        enumerable: !0
-      });
+  let to = isNodeMode || !mod || !mod.__esModule || !__hasOwnProp.call(mod, "default") ? __defProp(target, "default", { value: mod, enumerable: !0 }) : target;
+  if (mod && typeof mod === "object" || typeof mod === "function") {
+    for (let key of __getOwnPropNames(mod))
+      if (!__hasOwnProp.call(to, key))
+        __defProp(to, key, {
+          get: __accessProp.bind(mod, key),
+          enumerable: !0
+        });
+  }
   if (canCache)
     cache.set(mod, to);
   return to;
@@ -38,7 +40,17 @@ var __export = (target, all) => {
       set: __exportSetter.bind(all, name)
     });
 };
-var __esm = (fn, res) => () => (fn && (res = fn(fn = 0)), res);
+var __esm = (fn, res, err) => () => {
+  if (fn)
+    try {
+      res = fn(fn = 0);
+    } catch (e) {
+      err = [e];
+    }
+  if (err)
+    throw err[0];
+  return res;
+};
 var __require = /* @__PURE__ */ createRequire(import.meta.url);
 
 import { closeSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
@@ -128,7 +140,7 @@ var SKIP_DIRS, SKIP_TOP, isStoreCopy = (name, entries) => name === "game-state.j
   }
 };
 var init_fingerprint = __esm(() => {
-  SKIP_DIRS = /* @__PURE__ */ new Set(["node_modules", "dist", "build", "paprika3d", "paprika-loop"]), SKIP_TOP = /* @__PURE__ */ new Set(["paprika3d", "paprika-loop", "geo.js", "fx.js", "fx.d.ts", "navmesh.js", "three-runtime.js", "game-contract.json", "game-tests.json", "game-runtime.json", "public/game-runtime.json"]), BINARY = /* @__PURE__ */ new Set([
+  SKIP_DIRS = /* @__PURE__ */ new Set(["node_modules", "dist", "build", "paprika3d", "paprika-loop", "paprika-swarm"]), SKIP_TOP = /* @__PURE__ */ new Set(["paprika3d", "paprika-loop", "paprika-swarm", "geo.js", "fx.js", "fx.d.ts", "navmesh.js", "three-runtime.js", "game-contract.json", "game-tests.json", "game-runtime.json", "public/game-runtime.json"]), BINARY = /* @__PURE__ */ new Set([
     ".png",
     ".jpg",
     ".jpeg",
@@ -222,6 +234,21 @@ function holder(lock) {
 function locked(target, fn) {
   return pendingWrite(hold(target, fn));
 }
+function renameAtomic(tmp, path, checkOwner, platform = process.platform, rename = renameSync) {
+  let deadline = platform === "win32" ? Date.now() + 250 : 0;
+  for (;; ) {
+    checkOwner();
+    try {
+      rename(tmp, path);
+      return;
+    } catch (e) {
+      let errCode = e.code ?? "";
+      if (platform !== "win32" || !WIN_BUSY.has(errCode) || Date.now() >= deadline)
+        throw e;
+      Atomics.wait(syncSleepBuf, 0, 0, 5);
+    }
+  }
+}
 async function hold(target, fn) {
   let lock = `${target}.lock`, token = `${process.pid}-${randomBytes(8).toString("hex")}`, staged = `${lock}.${token}`, own = join2(lock, token), drop = (dir) => {
     try {
@@ -232,7 +259,7 @@ async function hold(target, fn) {
   let waited = !1;
   try {
     writeFileSync(join2(staged, token), JSON.stringify({ pid: process.pid, host: hostname() }));
-    let taken = ["ENOTEMPTY", "EEXIST", "ENOTDIR", ...process.platform === "win32" ? ["EPERM", "EACCES"] : []];
+    let taken = ["ENOTEMPTY", "EEXIST", "ENOTDIR", ...process.platform === "win32" ? ["EPERM", "EACCES", "EBUSY"] : []];
     for (let deadline = 0;; ) {
       try {
         renameSync(staged, lock);
@@ -256,12 +283,15 @@ async function hold(target, fn) {
       if (temps.has(tmp))
         rmSync(tmp, { force: !0 });
       return writeFileSync(tmp, data, { flag: "wx", mode: 384 }), temps.add(tmp), () => {
-        if (!existsSync(own))
-          throw Error(`${basename(path)} was not written: ${lock} is no longer this writer's`);
+        let checkOwner = () => {
+          if (!existsSync(own))
+            throw Error(`${basename(path)} was not written: ${lock} is no longer this writer's`);
+        };
+        checkOwner();
         let had = statSync2(path, { throwIfNoEntry: !1 });
         if (had)
           chmodSync(tmp, had.mode & 511);
-        renameSync(tmp, path);
+        renameAtomic(tmp, path, checkOwner);
       };
     } });
   } finally {
@@ -298,31 +328,31 @@ async function updateState(cwd, change) {
     return change(s, held.waited), held.stage(path, JSON.stringify(s, null, 2))(), s;
   });
 }
-function noteRun(cwd, fingerprint2, run, checks) {
+function noteRun(cwd, fingerprint, run, checks) {
   return updateState(cwd, (s, waited) => {
     let now = !checks || checks.current(waited);
     if (now) {
-      if (s.lastFingerprint !== fingerprint2)
+      if (s.lastFingerprint !== fingerprint)
         s.iterations++;
-      s.lastFingerprint = fingerprint2;
+      s.lastFingerprint = fingerprint;
     }
     let failing = now ? run.failing : void 0;
     if (failing)
-      setLastCheck(s, fingerprint2, failing, checks?.file === void 0 || checks.digest === void 0 ? void 0 : checks);
+      setLastCheck(s, fingerprint, failing, checks?.file === void 0 || checks.digest === void 0 ? void 0 : checks);
     s.runs = [...s.runs, failing === run.failing ? run : { ...run, failing }].slice(-MAX_RUNS);
   });
 }
-function forgetCheck(cwd, file2, seen) {
+function forgetCheck(cwd, file, seen) {
   return updateState(cwd, (s) => {
     let c = s.lastCheck?.checks;
-    if (c?.file === file2 && (checkedAt(s) === checkedAt(seen) || checksDigest(cwd, file2) !== c.digest))
+    if (c?.file === file && (checkedAt(s) === checkedAt(seen) || checksDigest(cwd, file) !== c.digest))
       s.lastCheck = null;
   });
 }
-function setLastCheck(s, fingerprint2, failing, checks) {
+function setLastCheck(s, fingerprint, failing, checks) {
   let before = s.lastCheck?.failing ?? [];
   s.lastCheck = {
-    fingerprint: fingerprint2,
+    fingerprint,
     failing,
     changed: before.length !== failing.length || !failing.every((id) => before.includes(id)),
     ...checks && { checks: { file: checks.file, digest: checks.digest, ...checks.page !== void 0 && { page: checks.page } } }
@@ -342,10 +372,11 @@ function recordRun(r) {
 var MAX_RUNS = 200, LOCK_WAIT_MS = 1e4, pending, drainWrites = async () => {
   while (pending.size)
     await Promise.allSettled([...pending]);
-}, empty = () => ({ contractHash: null, issued: null, lastFingerprint: null, lastCheck: null, iterations: 0, url: null, command: null, server: null, runs: [] }), file = (cwd) => join2(cwd, "paprika3d", "state.json"), checkedAt = (s) => [...s.runs].reverse().find((r) => r.failing)?.ts;
+}, WIN_BUSY, syncSleepBuf, empty = () => ({ contractHash: null, issued: null, lastFingerprint: null, lastCheck: null, iterations: 0, url: null, command: null, server: null, runs: [] }), file = (cwd) => join2(cwd, "paprika3d", "state.json"), checkedAt = (s) => [...s.runs].reverse().find((r) => r.failing)?.ts;
 var init_state = __esm(() => {
   init_fingerprint();
   pending = /* @__PURE__ */ new Set;
+  WIN_BUSY = /* @__PURE__ */ new Set(["EPERM", "EACCES", "EBUSY"]), syncSleepBuf = new Int32Array(new SharedArrayBuffer(4));
 });
 
 import { existsSync as existsSync2, lstatSync as lstatSync2, mkdirSync as mkdirSync2, readFileSync as readFileSync3, realpathSync as realpathSync2 } from "node:fs";
@@ -570,29 +601,29 @@ ${errs.join(`
   });
 }
 function loadChecks(cwd, opts = {}) {
-  let project = realpathSync2(cwd), file2 = opts.file ?? FILE, path = join3(project, file2);
+  let project = realpathSync2(cwd), file = opts.file ?? FILE, path = join3(project, file);
   if (!existsSync2(path))
-    throw new MissingChecks(file2 === FILE ? `no ${FILE} in ${project}; run \`contract\` with the user's prompt` : `no ${file2} in ${project}`);
+    throw new MissingChecks(file === FILE ? `no ${FILE} in ${project}; run \`contract\` with the user's prompt` : `no ${file} in ${project}`);
   let bytes = readFileSync3(path), text = bytes.toString("utf8"), c;
   try {
     c = parseJson(text);
   } catch (e) {
-    throw Error(`${file2} is not JSON: ${e.message}`);
+    throw Error(`${file} is not JSON: ${e.message}`);
   }
-  if (file2 !== FILE && repeatedVisualKey(text))
-    throw Error(`${file2} ${REPEATED}`);
-  let rec = opts.ci || file2 !== FILE ? void 0 : readIssued().find((r) => r.project === project);
+  if (file !== FILE && repeatedVisualKey(text))
+    throw Error(`${file} ${REPEATED}`);
+  let rec = opts.ci || file !== FILE ? void 0 : readIssued().find((r) => r.project === project);
   if (rec) {
     let hash = hashOf(c);
     if (hash !== rec.hash && hash !== rec.pending?.hash)
       throw Error(HAND_EDITED);
   }
-  let errs = validateContract(c, { tests: file2 !== FILE });
+  let errs = validateContract(c, { tests: file !== FILE });
   if (errs.length)
-    throw Error(`${file2} is not valid:
+    throw Error(`${file} is not valid:
 ${errs.join(`
 `)}`);
-  return { contract: c, checks: { file: file2, digest: digest(bytes) } };
+  return { contract: c, checks: { file, digest: digest(bytes) } };
 }
 function checksIfPresent(cwd, opts = {}) {
   return existsSync2(join3(realpathSync2(cwd), opts.file ?? FILE)) ? loadChecks(cwd, opts) : null;
@@ -612,7 +643,7 @@ function visualVerdict(want, seen, saved) {
   return { ok: !wrong.length, detail: wrong.join("; ") };
 }
 function replayRefusal(saved, now, software) {
-  let at = (w2, h2, d2, phone2) => `${w2} × ${h2} at pixel ratio ${d2}${phone2 ? " on a phone" : ""}`, [w, h, d] = saved.viewport, phone = saved.device === "phone";
+  let at = (w, h, d, phone) => `${w} × ${h} at pixel ratio ${d}${phone ? " on a phone" : ""}`, [w, h, d] = saved.viewport, phone = saved.device === "phone";
   if (!now || now.width !== w || now.height !== h || (now.deviceScaleFactor ?? 1) !== d || !!now.isMobile !== phone)
     return `saved at ${at(w, h, d, phone)} and the page is ${now ? at(now.width, now.height, now.deviceScaleFactor ?? 1, !!now.isMobile) : "of no known size"}: \`open\` it with that size, dpr and device, or save the check again`;
   if (software === null)
@@ -1154,21 +1185,21 @@ function segments(text) {
   return push(), out;
 }
 var SCRIPT = /(?:^|\s)(?:node|bun|deno|tsx|ts-node|python3?)\s+(?:run\s+)?(?:-\S+\s+)*(['"]?)([^\s'"]+\.(?:m?[jt]s|cjs|py))\1/;
-function namesOf(file2, from, commands) {
+function namesOf(file, from, commands) {
   let dirs = [from, ...commands.flatMap((c) => {
     let m = /^\s*cd\s+(['"]?)([^'"\s]+)\1\s*$/.exec(c);
     return m ? [resolve(from, m[2])] : [];
-  })];
-  return [file2, ...dirs.map((d) => relative(d, file2)).filter((r) => r && !r.startsWith("..") && !isAbsolute3(r))];
+  })], raw = [file, ...dirs.map((d) => relative(d, file)).filter((r) => r && !r.startsWith("..") && !isAbsolute3(r))];
+  return [...new Set(raw.flatMap((n) => n.includes("\\") ? [n, n.replace(/\\/g, "/")] : [n]))];
 }
-function writes(commands, file2, cwd) {
-  let list = segments(commands), names = namesOf(file2, cwd, list), named = (name) => new RegExp(`(?:^|[\\s'"=(<>])(?:\\./)?${esc(name)}(?:$|[\\s'")<>;|&,])`);
+function writes(commands, file, cwd) {
+  let list = segments(commands), names = namesOf(file, cwd, list), named = (name) => new RegExp(`(?:^|[\\s'"=(<>])(?:\\./)?${esc(name)}(?:$|[\\s'")<>;|&,])`);
   return list.some((c) => {
     let hit = names.find((n) => named(n).test(c));
     if (hit)
       return !READS.test(c) || new RegExp(`>\\s*['"]?(?:\\./)?${esc(hit)}`).test(c);
-    let script = READS.test(c) ? void 0 : SCRIPT.exec(c)?.[2], source = script && readOr(resolve(cwd, script));
-    return !!source && namesOf(file2, dirname4(resolve(cwd, script)), []).concat(relative(cwd, file2)).some((n) => new RegExp(`(?:^|[^\\w.-])(?:\\./)?${esc(n)}(?:$|[^\\w.-])`).test(source));
+    let script = READS.test(c) ? void 0 : SCRIPT.exec(c)?.[2], source = script && readOr(resolve(cwd, script)), rel = relative(cwd, file);
+    return !!source && namesOf(file, dirname4(resolve(cwd, script)), []).concat(rel.includes("\\") ? [rel, rel.replace(/\\/g, "/")] : [rel]).some((n) => new RegExp(`(?:^|[^\\w.-])(?:\\./)?${esc(n)}(?:$|[^\\w.-])`).test(source));
   });
 }
 var real = (p) => {
@@ -1199,7 +1230,7 @@ function remind() {
     return mine.some((o) => p === o || p.startsWith(o + sep3));
   }))
     quiet();
-  let rel = relative(cwd, pages[0]);
+  let rel = relative(cwd, pages[0]).replace(/\\/g, "/");
   deliver(REMIND(rel && !rel.startsWith("..") && !isAbsolute3(rel) ? rel : pages[0]));
 }
 if (!dir)

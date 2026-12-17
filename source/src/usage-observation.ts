@@ -1,4 +1,4 @@
-import { basic, bit, dateUTC, detailBit, empty, toolBit, type Detail, type Flags } from "./public-usage.ts";
+import { basic, basicBit, bit, dateUTC, detailBit, empty, toolBit, type Basic, type Detail, type Flags } from "./public-usage.ts";
 
 type Retry = { day: string; pending: number; page?: WeakRef<object> | null; observed?: boolean; overlap?: boolean };
 const retries = { open: new WeakMap<object, Retry>(), look: new WeakMap<object, Retry>() };
@@ -10,7 +10,7 @@ export class UsageCall {
   private flags = empty();
   private retry?: Retry;
   private slot?: { game: object | null };
-  private failure: Detail = "otherError";
+  private failure: Basic & Detail = "otherError";
   private pageTypes = 0;
   private openedPage?: object;
 
@@ -40,7 +40,6 @@ export class UsageCall {
   track(slot: { game: object | null }) {
     if (this.tool !== "look" && this.tool !== "open") return;
     this.slot = slot;
-    if (!this.diagnostic) return;
     const map = retries[this.tool];
     let r = map.get(slot);
     if (r?.day !== this.day) { r = { day: this.day, pending: 0 }; map.set(slot, r); }
@@ -64,6 +63,10 @@ export class UsageCall {
   }
 
   note(flag: Detail) { if (this.diagnostic) this.flags.details |= detailBit(flag); }
+  private noteOutcome(flag: Basic & Detail) {
+    this.flags.basic |= basicBit(flag);
+    this.note(flag);
+  }
   fail(flag: "noPage" | "browser" | "timeout") { this.failure = flag; }
 
   finish(reply: { isError?: boolean; content: { type: string; data?: string }[] } | undefined,
@@ -83,7 +86,7 @@ export class UsageCall {
       }
     } else {
       f.errors = f.tried;
-      this.note(cancelled ? "cancelled" : refused ? "refused" : this.failure);
+      this.noteOutcome(cancelled ? "cancelled" : refused ? "refused" : this.failure);
       if (this.tool === "test" && !(f.details & detailBit("testEmpty"))) {
         f.details &= ~(detailBit("testPassed") | detailBit("testFailed"));
         this.note("testIncomplete");
@@ -92,11 +95,11 @@ export class UsageCall {
     const r = this.retry;
     if (r && (this.tool === "open" || this.tool === "look")) {
       r.pending--;
-      if (!ok) this.note(`${this.tool}Error`);
+      if (!ok) this.noteOutcome(`${this.tool}Error`);
       // Ambiguous overlaps and replaced pages cannot establish a follow-up.
       if (r.overlap) { if (!r.pending) { r.overlap = false; r.page = undefined; } }
       else if (!r.observed && r.page !== undefined) {
-        if (this.tool === "open" || (r.page === null ? this.slot?.game === null : r.page.deref() === this.slot?.game)) this.note(ok ? `${this.tool}Recovered` : `${this.tool}Repeated`);
+        if (this.tool === "open" || (r.page === null ? this.slot?.game === null : r.page.deref() === this.slot?.game)) this.noteOutcome(ok ? `${this.tool}Recovered` : `${this.tool}Repeated`);
         r.observed = true;
       } else if (!ok && !r.observed) r.page = this.slot?.game ? new WeakRef(this.slot.game) : null;
     }

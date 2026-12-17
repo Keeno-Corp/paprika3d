@@ -1,8 +1,8 @@
 ---
-title: How to make a plane game in three.js: flying through hoops
+title: How to make a plane game in three.js: free one-file code
 phrase: how to make a plane game
 description: How to make a plane or flying game as a first game: pitch, roll and yaw in plain words, flying along the nose, climbing that costs speed and diving that gains it, lift that falls off below a stall speed, tilted wings that turn the plane, a camera behind and above, and hoops counted when the plane crosses them, on a small three.js paper plane game; the prompt to give an AI agent, what a real flight simulator adds, and how the agent flies, stalls and checks a hoop's reaction with paprika3d's interact, feel and look.
-meta: How to make a plane game: a three.js paper plane with pitch, roll and lift that fails when slow, flying through hoops over islands, in one file.
+meta: How to make a plane game: paste one three.js file and fly a paper plane through hoops, with pitch, roll, banked turns and a stall speed.
 intent: make-a-plane-game
 queries:
   - "how to make a plane game"
@@ -14,7 +14,7 @@ date: 2026-11-01
 review: weekly
 reviewed: 2026-11-09
 ---
-# How to make a plane game in three.js: flying through hoops
+# How to make a plane game in three.js: free one-file code
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
 
 

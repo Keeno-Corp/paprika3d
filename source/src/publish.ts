@@ -18,7 +18,7 @@ import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { accessSync, chmodSync, constants as fsConstants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
-import { join, posix, relative, resolve, sep } from "node:path";
+import { join, posix, relative, sep } from "node:path";
 import { MAX_FILE, MAX_FILES, MAX_TOTAL, badPath, brandOf, slugify, typeOf, unreserved, zeroBits } from "../worker/publish/src/rules.ts";
 import { harnessDir, harnessHome } from "./state.ts";
 import { EnterprisePolicyError, guardedFetch } from "./enterprise.ts";

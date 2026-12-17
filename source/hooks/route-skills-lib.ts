@@ -14,13 +14,18 @@ const BUILD_VERB = /\b(make|build|create|generate|write|add|fix|debug|test|playt
 const SCENE_CONTEXT = /\b(scene|terrain|island|canyon|level|city\s+block|tenements?|dungeons?|tile\s+village|forest\s+of)\b/i;
 const STYLE_CONTEXT = /\b(look\s+like|look|style|render|scene|effect|filter)\b/i;
 const PIXELCORE = /\b(pixelcore|2d\s*(deferred[- ]?lit\s*)?pixel[- ]?art|deferred[- ]?lit\s*pixel|16[- ]?bit\s*2d\s*(game|scene|platformer|side[- ]?scroller)|(?:top[- ]down|side[- ]scrolling)\s+pixel[- ]art\s+game)\b/i;
+const CANVAS_GAME_ENGINE = /\b(phaser(?:\s*3|\.js)?|pixi(?:js|\.js))\b/i;
+const FLAT_GAME = /\b2d[- ]+(games?|platformers?|side[- ]?scrollers?|puzzlers?|shooters?|arcade)\b/i;
+const EXPLICIT_3D = /\b(three\.?js|react[- ]three[- ]fiber|r3f|3d[- ]+(games?|scenes?|worlds?|pages?|platformers?|viewers?))\b/i;
 const UI_REQUEST = /\b(?:usability|accessibility|visual\s+hierarchy)\b.*\b(?:screen|dashboard|app|interface|ui)\b|\b(?:screen|dashboard|app|interface|ui)\b.*\b(?:usability|accessibility|visual\s+hierarchy)\b/i;
+const TELEMETRY_REQUEST = /\b(onboarding\s+funnel|d1\s*\/\s*d[37]|d(?:30|60|90)\s+retention|(?:game|player|funnel|event)\s+(?:telemetry|analytics|event\s+hooks?)|telemetry\s+(?:pipeline|suite|hooks?)|hill[- ]?climb\w*\s+(?:against\s+)?(?:cvr|retention|monetization|arpu)|posthog\b.{0,40}\b(?:game|funnel|telemetry|events?|retention|cvr|arpu)|(?:cvr|arpu|arppu)\b.{0,40}\b(?:telemetry|funnel|retention|game|onboarding|posthog|hill[- ]?climb))\b/i;
 const PROC_THREE_TREE = /\bproc[- ]?three[- ]?tree\b/i;
 const GENERATION_REQUEST = /\b(?:generat\w*|concept\s+art|reference\s+(?:art|imagery|images?)|image[- ]to[- ]3d)\b/i;
 const GENERATION_SUBJECT = /\b(?:assets?|concept\s+art|reference\s+(?:art|imagery|images?)|textures?|image[- ]to[- ]3d|glb)\b/i;
 const GENERATION_PROVIDER = /\b(?:fal(?:\.ai)?|scenario|gemini|nano[- ]banana|openai|gpt[- ]image)\b/i;
 const LOOP_INTENT = /\b(unattended|keep\s+(building|improving|polishing|iterating)|iterative\s+(playtest|polish|build)|without\s+(me|asking))\b/i;
 const LOOP_DURATION = /\b(?:for\s+(?:the\s+next\s+)?|over\s+the\s+next\s+)(?:(?:\d+(?:\.\d+)?|[a-z]+(?:-[a-z]+)?)\s+(?:minutes?|hours?)|an?\s+afternoon)\b/i;
+const SWARM_INTENT = /\b(swarm|multi[- ]?agent|parallel\s+workers?)\b/i;
 
 const DITHER_1BIT_EXPLICIT = /\b(obra\s*dinn|1[- ]?bit\s*(?:and\s+)?(?:dither\w*|monochrome|shader|3d|look)|mac(intosh)?\s*classic\s*dither|classic\s+macintosh\s+screen|game\s*boy\s*(dither|4[- ]?(shade|tone))|amber\s*crt)\b/i;
 const DITHER_OCCLUSION_ONLY = /\b(screen[- ]?door|camera\s+occlusion|occlusion\s+(dither\w*|fade)|dither\w*\s+(camera\s+)?(occlusion|fade|transparen\w*))\b/i;
@@ -90,6 +95,9 @@ const NAMED_LIBRARIES: { skill: string; reason: string; re: RegExp; non3d?: bool
   { skill: "living-ascii", reason: "bundled 5x7 ASCII strands and 3D AsciiPass", re: /\bliving[- ]ascii\b/i },
   { skill: "pixelcore", reason: "bundled 2D deferred-lit pixel-art engine", re: /\bpixelcore\b/i, non3d: true },
   { skill: "ui-skills-root", reason: "select the smallest matching UI skill", re: /\b(ui-skills(?:-root)?|ibelick\/skills)\b/i, non3d: true },
+  { skill: "game-telemetry", reason: "granular event hooks, onboarding funnel, PostHog pipeline and live hillclimbing", re: /\bgame[- ]telemetry\b/i, non3d: true },
+  { skill: "player-identity", reason: "persistent guest identity and optional verified game accounts", re: /\b(?:player[- ](?:identity|auth(?:entication)?|sign[- ]?in|login|accounts?)|game authentication)\b/i, non3d: true },
+  { skill: "referral-attribution", reason: "game referral links and campaign measurement through shared telemetry", re: /\b(?:referral[- ]attribution|organic (?:link )?referrals?|install[- ]referrer|meta (?:ads|conversions api)|SKAdNetwork|AdAttributionKit)\b/i, non3d: true },
 ];
 
 /** Quick local check: does `cwd` already look like a three.js / WebGL project? */
@@ -117,21 +125,37 @@ export function isThreeProject(cwd?: string): boolean {
   return false;
 }
 
+function isCanvasGameProject(cwd?: string): boolean {
+  for (let dir = cwd && resolve(cwd), depth = 0; dir && depth < 3; dir = dirname(dir), depth++) {
+    try {
+      const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+      const deps = { ...pkg?.dependencies, ...pkg?.devDependencies };
+      if (["phaser", "pixi.js", "@pixi/react"].some(name => Object.hasOwn(deps, name))) return true;
+    } catch {}
+  }
+  return false;
+}
+
 export function matchSkills(prompt: string, cwd?: string): SkillMatch[] {
   const text = prompt.trim();
   if (!text) return [];
   const command = text.match(/^\/(?:paprika3d:)?([a-z0-9-]+)\b/)?.[1];
-  if (command && command !== "paprika-make" && command !== "paprika-loop") return [];
+  if (command && command !== "paprika-make" && command !== "paprika-loop" && command !== "paprika-loop-swarm") return [];
   const named = NAMED_LIBRARIES.filter(r => r.re.test(text));
 
   const inThreeRepo = isThreeProject(cwd);
   const explicitThree = THREE_CONTEXT.test(text);
   const build = BUILD_VERB.test(text);
-  const features = (build || /\buse\b/i.test(text)) && (explicitThree || !(/\b2d\b/i.test(text) || PIXELCORE.test(text)))
+  const timedLoop = !command && LOOP_INTENT.test(text) && LOOP_DURATION.test(text);
+  const has2dContext = !command && (CANVAS_GAME_ENGINE.test(text) || (FLAT_GAME.test(text) && !PIXELCORE.test(text))
+    || ((build || timedLoop) && isCanvasGameProject(cwd)));
+  const allow3d = !has2dContext || EXPLICIT_3D.test(text);
+  const features = allow3d && (build || /\buse\b/i.test(text)) && (explicitThree || !(/\b2d\b/i.test(text) || PIXELCORE.test(text)))
     ? FEATURE_RULES.filter(r => r.re.test(text) && (explicitThree || inThreeRepo || !r.context || r.context.test(text))) : [];
-  const has3dContext = explicitThree || named.some(r => !r.non3d) || features.length > 0 || (inThreeRepo && build);
+  const has3dContext = allow3d && (explicitThree || named.some(r => !r.non3d) || features.length > 0 || (inThreeRepo && build));
   const assetContext = has3dContext || (build && (SCENE_CONTEXT.test(text) || /\b(?:(?:add|generate)\s+(?:some\s+)?trees|procedural\s+(?:trees?|rocks?|buildings?))\b/i.test(text)));
   const ui = build && UI_REQUEST.test(text);
+  const telemetry = TELEMETRY_REQUEST.test(text);
   const styleContext = has3dContext || ((build || /\bgive\b/i.test(text)) && STYLE_CONTEXT.test(text));
   const generation = GENERATION_REQUEST.test(text) && GENERATION_SUBJECT.test(text) && (has3dContext || inThreeRepo || GENERATION_PROVIDER.test(text));
 
@@ -170,20 +194,27 @@ export function matchSkills(prompt: string, cwd?: string): SkillMatch[] {
     }
   }
 
-  if (command && !features.length && !styles.length && !assets.length && !tasks.length && !named.length && !ui) return [];
-  if (!has3dContext && !generation && !styles.length && !assets.length && !named.length && !ui) return [];
+  if (command && !features.length && !styles.length && !assets.length && !tasks.length && !named.length && !ui && !telemetry) return [];
+  if (!has3dContext && !has2dContext && !generation && !styles.length && !assets.length && !named.length && !ui && !telemetry) return [];
 
   if (generation && !command) add("paprika-make", "sheet check, approved BYOK generation and reusable art direction; read sheets.md");
 
   const pure2d = filteredStyles.length === 1 && filteredStyles[0]!.skill === "pixelcore" && !explicitThree && !inThreeRepo;
-  if (has3dContext || (!pure2d && (styles.length || assets.length) && !generation))
+  if (has3dContext || (!has2dContext && !pure2d && (styles.length || assets.length) && !generation))
     add("threejs-game", features.map(m => m.reason).join("; ") || named.find(m => m.skill === "threejs-game")?.reason || "open/look/interact workflow, window.__game and verification");
+  if (has2dContext) add("2d-game", "React/TypeScript canvas game workflow, deterministic play and Capacitor packaging");
   for (const m of named) add(m.skill, m.reason);
   if (ui) add("ui-skills-root", "select the smallest matching UI skill");
+  if (telemetry) add("game-telemetry", "granular event hooks, onboarding funnel, PostHog pipeline and live hillclimbing");
   const limit = Math.max(4, picked.length);
 
-  if (!command && has3dContext && LOOP_INTENT.test(text) && LOOP_DURATION.test(text))
-    add("paprika-loop", "timed unattended build; confirm before starting paid sessions");
+  if (timedLoop && (has2dContext || has3dContext)) {
+    const swarmLoop = !has2dContext && SWARM_INTENT.test(text);
+    add(
+      has2dContext ? "paprika-loop-2d" : swarmLoop ? "paprika-loop-swarm" : "paprika-loop",
+      swarmLoop ? "timed unattended multi-agent swarm loop; confirm budget before starting paid sessions" : "timed unattended build; confirm before starting paid sessions",
+    );
+  }
   for (const m of tasks.slice(0, 1)) add(m.skill, m.reason);
   for (const m of filteredStyles.slice(0, 2)) add(m.skill, m.reason);
   for (const m of assets.slice(0, 2)) add(m.skill, m.reason);
@@ -198,6 +229,9 @@ export function formatReminder(matches: SkillMatch[]): string {
     ? "For generation only, follow the picture/asset workflow without starting a new build. Check keys, confirm paid use and reference sharing, and reuse the approved style references."
     : matches.every(m => m.skill === "pixelcore") ? "Scaffold with the bundled pixelcore engine and verify it with open."
     : matches.every(m => m.skill === "ui-skills-root") ? "Use the matching bundled skill for the UI work."
+    : matches.every(m => m.skill === "game-telemetry") ? "Use the bundled game-telemetry templates and pipeline tests."
+    : matches.some(m => m.skill === "referral-attribution") && matches.every(m => ["referral-attribution", "player-identity", "game-telemetry"].includes(m.skill)) ? "Use the bundled attribution, identity and telemetry templates and tests."
+    : matches.every(m => m.skill === "player-identity" || m.skill === "game-telemetry") ? "Use the bundled identity and telemetry templates and tests as applicable."
     : "Reuse their templates/generators instead of coding from scratch, and verify the live render with open and look.";
   return `paprika3d: before writing code, invoke ALL matching skills with the Skill tool (or read paprika3d://skills/<name>/SKILL.md): ${list}. ${work}`;
 }

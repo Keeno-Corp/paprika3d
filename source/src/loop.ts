@@ -43,6 +43,7 @@ const EXIT_MS = 10_000; // a session still running this long after its result li
 
 export interface LoopOptions {
   cwd: string; prompt: string; minutes: number; model?: string;
+  twoD?: boolean;
   /** Which CLI runs each session; by default inferred from the command or model, falling back to Claude Code. */
   agent?: AgentKind;
   billing?: "api";
@@ -166,7 +167,7 @@ export function fillPrompt(text: string, turns: number): string {
 /** Whether the person let the loop's builders search the web: a yes to the brief's web question (`Web study: yes` in its
  *  Sheets log) or `web` among the sources of LOOK.md's Assets line. Nothing else turns it on: the loop has no person to ask. */
 export function webGranted(brief: string, look = ""): boolean {
-  if (process.env.PAPRIKA3D_ENTERPRISE === "1") return false;
+  if (isEnterprise()) return false;
   if (/\bWeb study:\s*yes\b/i.test(brief)) return true;
   const assets = look.match(/^## Assets[ \t]*\n([^\n]*)/m)?.[1] ?? "";
   return /\bsources:[^\n]*\bweb\b/i.test(assets);
@@ -420,7 +421,8 @@ export async function loop(opts: LoopOptions): Promise<LoopResult> {
     opts = { ...opts, model: claudeCloudModel(claudeInference()?.provider, opts.model) };
   const billing = loopBilling(agent, opts.billing === "api");
   console.log(`paprika-loop: ${billing.text}`);
-  const o = { builderTurns: 150, judgeTurns: 20, claude: agent === "agy" ? "agy" : "claude", idleStop: false, builderPrompt: join(ROOT, "skills", "paprika-loop", "builder.md"), judgePrompt: join(ROOT, "skills", "paprika-loop", "judge.md"),
+  const prompts = join(ROOT, "skills", opts.twoD ? "paprika-loop-2d" : "paprika-loop");
+  const o = { builderTurns: 150, judgeTurns: 20, claude: agent === "agy" ? "agy" : "claude", idleStop: false, builderPrompt: join(prompts, "builder.md"), judgePrompt: join(prompts, "judge.md"),
     pluginDir: ROOT.includes(`${sep}plugins${sep}cache${sep}`) ? undefined : ROOT, ...opts, agent, codexApiAlias: billing.codexAlias };
   const minIteration = o.minIterationMinutes ?? (agent === "codex" ? 1 : o.builderTurns > 40 ? 15 : 5);
   const dir = join(o.cwd, "paprika-loop"), progress = join(dir, "PROGRESS.md"), status = join(dir, "loop.json"), promptFile = join(dir, "PROMPT.md");

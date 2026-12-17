@@ -145,7 +145,7 @@ export function found(env: Env = process.env): Found[] {
   return out;
 }
 /** The provider to use for `kind`: the plugin option's when it has that kind, else the first found in the fixed order. */
-export function recommend(all: Found[], kind: Kind, env: Env = process.env): Found | undefined {
+export function recommend(all: Found[], kind: Kind): Found | undefined {
   const opt = all.find(f => f.where === "plugin option" && endpoint(f.provider, kind));
   if (opt) return opt;
   const enterprise = all.find(f => !PROVIDERS.includes(f.provider) && endpoint(f.provider, kind));
@@ -192,7 +192,7 @@ export function checkText(env: Env = process.env, jobs: Job[] = []): string {
   const all = found(env), names = (k: Kind) => [...new Set([...PROVIDERS, ...all.map(f => f.provider)].filter(p => endpoint(p, k)).map(p => p.name))];
   const list = (k: Kind) => { const have = all.filter(f => endpoint(f.provider, k)), miss = names(k).filter(n => !have.some(f => f.provider.name === n));
     return `${have.length ? have.map(f => `${f.provider.name} (${f.where})`).join(", ") : "none"}. Not found: ${miss.join(", ") || "none"}.`; };
-  const img = recommend(all, "board", env), m3 = recommend(all, "model", env), lines = [`Image keys found: ${list("board")}`], problem = optionProblem(env);
+  const img = recommend(all, "board"), m3 = recommend(all, "model"), lines = [`Image keys found: ${list("board")}`], problem = optionProblem(env);
   if (problem) lines.push(problem);
   if (prefs(env).picture_sheets === "yes") lines.push(`Remembered: this person said yes to picture sheets before (${prefsFile(env)}); skip the question and make them.`);
   if (img) {
@@ -449,7 +449,7 @@ export async function sheet(chrome: () => Promise<Browser>, a: SheetArgs, env: E
   if (a.rig && kind !== "model") throw new Error("sheet: rig is for a model job (kind: \"model\"): it binds a skeleton to the generated character");
   if (a.height !== undefined && !(a.rig && a.height > 0 && a.height < 100)) throw new Error("sheet: height is the rigged character's height in metres (1.7 by default), with rig: true");
   const all = found(env), eligible = kind === "model" ? all : all.filter(x => pics.length ? !endpoint(x.provider, kind)?.textOnly : x.provider.textImage || endpoint(x.provider, kind)?.optionalRefs);
-  const f = a.provider === "auto" ? (a.rig ? all.find(x => x.provider.rig && x.provider.model) : recommend(eligible, kind, env)) : all.find(x => x.provider.name === a.provider);
+  const f = a.provider === "auto" ? (a.rig ? all.find(x => x.provider.rig && x.provider.model) : recommend(eligible, kind)) : all.find(x => x.provider.name === a.provider);
   if (!f) {
     const p = byName(a.provider ?? "");
     if (a.provider === "auto") throw new Error(`sheet: no key for a provider that supports ${kind}; \`sheet\` { check: true } names the keys and how to connect one`);

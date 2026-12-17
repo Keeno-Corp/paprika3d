@@ -70,7 +70,7 @@ export function passesText(passes: Pass[]): string {
   const total = passes.reduce((s, p) => s + p.ms, 0), keep = new Set([...passes].sort((a, b) => b.ms - a.ms).slice(0, 12));
   const rest = passes.filter(p => !keep.has(p));
   return [`Passes in one frame, each timed to the end of its GPU work (${round(total)} ms in all: synced passes do not overlap):`,
-    ...passes.filter(p => keep.has(p)).map((p, i) => `  ${p.pass}: ${p.ms} ms, ${p.calls} draw calls, ${p.triangles} triangles`),
+    ...passes.filter(p => keep.has(p)).map(p => `  ${p.pass}: ${p.ms} ms, ${p.calls} draw calls, ${p.triangles} triangles`),
     ...rest.length ? [`  … ${rest.length} more: ${round(rest.reduce((s, p) => s + p.ms, 0))} ms`] : []].join("\n");
 }
 

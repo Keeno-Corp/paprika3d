@@ -981,9 +981,14 @@ const VIEWS = `((name) => { ${VIEW}
 // renderer passed the 180 s protocol timeout (AA-3D P2/#25).
 // Drawn means a scene or quad rendered to the screen: a clear of the canvas and an environment bake (which fills `views`)
 // are a game still awaiting its models or shaders, and a look then pictured the cleared canvas.
-export const FIRST = `(async () => { __clock.pause(); const drawn = () => __harness.views.size && __harness.shown; if (drawn()) return;
+/** Page code for the frame number every tool reports: frames of the virtual clock since the page loaded (frame 0 at
+    60 s). three's info.render.frame counts render calls, an environment bake's too, so a fresh reload read frame 34. */
+export const FRAME = "Math.max(0, Math.round((__clock.now() - 60000) * 0.06))";
+
+export const FIRST = `(async () => { __clock.pause(); const drawn = () => __harness.views.size && __harness.shown;
+  const raw = () => __harness.rawCanvas(); // non-three canvases never fill views
+  if (drawn() || (raw() && ${FRAME} > 0)) return;
   await __clock.step(1);
-  const raw = () => __harness.gl.size && !__harness.renderers.length; // raw WebGL never fills views: don't wait for it
   for (const end = __clock.realNow() + 5000; !drawn() && !raw() && __clock.realNow() < end;) { await __clock.realSleep(50); await __clock.step(1); } })()`;
 const NOT_DRAWN = "look: the game has not drawn a three.js scene after 5 s of stepping frames; if it is still loading or building, step it with `interact` { steps: [{ wait: frames }] } and look again";
 /** NOT_DRAWN, or the errors the page threw since `from` (game.errors' length before FIRST stepped it): a render loop that
@@ -1110,7 +1115,7 @@ export function look(game: Game, { moved = false, peek = false, edited = false, 
         const screenDrawn = !f.length || sidePass || f.some(e => e.target === null && !e.clear && e.ok && (!mr || e.r === mr));
         const screenCleared = !!(mr && h.cleared?.has(mr));
         const contextLost = !!(mr?.isWebGLRenderer && mr.getContext?.()?.isContextLost?.());
-        return { views: h.views.size, raw: h.gl.size > 0 && !h.renderers.length, revision: String(h.revision),
+        return { views: h.views.size, raw: h.rawCanvas(), revision: String(h.revision),
           webgpu: !!mr?.isWebGPURenderer, offscreen, loading: !h.shown, screenDrawn, screenCleared, contextLost,
           state: (() => { try { return JSON.stringify(window.__game?.observe?.() ?? null); } catch { return null; } })() };
       })()`) as
@@ -1137,7 +1142,7 @@ export function look(game: Game, { moved = false, peek = false, edited = false, 
     const was = lastState.get(game), keys = pixels?.changed === 0 && state !== null && was != null && was !== state ? keysChanged(JSON.parse(was), JSON.parse(state)) : [];
     const stale = { ...c && c.frame > before ? { advancedFrom: before } : {}, ...offscreen ? { offscreen } : {}, ...offscreen && loading ? { loading: true as const } : {}, ...keys.length ? { unchanged: keys } : {} };
     if (!peek) lastState.set(game, state);
-    // raw WebGL has no scene graph to name objects from, so the picture and its pixels are all there is
+    // Non-three canvases have no scene graph to name objects from.
     // a canvas 0 px tall or wide has no pixels for the ID pass to read (#96): the Canvas line says why
     if (!views || (c && !(c.buffer[0] && c.buffer[1]))) return { picture, ids: "", onScreen: [], neverVisible: [], covers: [], subject: null, pixels, canvas, canvasSame, frame: c?.frame, ...stale };
     const covers = await page.evaluate("__harness.covers()") as Cover[];
@@ -1220,10 +1225,10 @@ export function faultsNow(game: Game): Promise<{ lines: string[]; frame: number;
     const { page } = game, from = game.errors.length;
     await page.evaluate(FIRST);
     const { views, raw } = await page.evaluate(`${REDRAW(false)}
-      ({ views: __harness.views.size, raw: __harness.gl.size > 0 && !__harness.renderers.length })`) as { views: number; raw: boolean };
+      ({ views: __harness.views.size, raw: __harness.rawCanvas() })`) as { views: number; raw: boolean };
     if (!views && !raw) throw notDrawn(game, from);
     const c = await page.evaluate(CANVAS) as { buffer: [number, number]; frame: number } | null, frame = c?.frame ?? 0;
-    if (!views || (c && !(c.buffer[0] && c.buffer[1]))) return { lines: [], frame, partial: false }; // as look: raw WebGL or a 0 px canvas has no fault lines
+    if (!views || (c && !(c.buffer[0] && c.buffer[1]))) return { lines: [], frame, partial: false }; // as look: no scene graph or a 0 px canvas
     // COPLANAR reads matrixWorld as the last render left it, and look's id pass renders the scene, so the scene's matrices are
     // brought up to date as a render does (as __harness.skip's frames do): a frame drawn in passes gets no redraw
     await page.evaluate(`(() => { const [s, { camera: c }] = __harness.main();
@@ -1372,10 +1377,6 @@ const lastNumbers = new WeakMap<Game, ReturnType<typeof numbersOf>>();
 /** The last look's fault lines' faultKeys joined, the lines the next look's closed ones are read against (faultDiff's
     kept), its frame and whether its camera was moved for the picture. */
 const lastFaults = new WeakMap<Game, { key: string; lines: string[]; frame?: number; moved: boolean }>();
-
-/** Page code for the frame number every tool reports: frames of the virtual clock since the page loaded (frame 0 at
-    60 s). three's info.render.frame counts render calls, an environment bake's too, so a fresh reload read frame 34. */
-export const FRAME = "Math.max(0, Math.round((__clock.now() - 60000) * 0.06))";
 
 // The canvas's sizes, plus the frame and whether the page asks for reduced motion, for the Canvas and Pixels lines.
 const CANVAS = `(() => { const h = window.__harness, c = h.canvas(), r = h.main()?.[1].renderer ?? h.renderers[0]; if (!c) return null;
@@ -1604,7 +1605,8 @@ type Probed = Map<string, Canvas["resized"]>;
 async function resizeProbe(game: Game, probed?: Probed): Promise<Canvas["resized"]> {
   const { page } = game, v = page.viewport();
   const at = await page.evaluate(`(() => { const h = __harness, c = h.canvas();
-    return !c ? null : h.resized ?? (h.shown && h.frame.some(e => e.target) ? null : [c.width, c.height, scrollX, scrollY]); })()`) as Canvas["resized"] | number[];
+    if (!c) return null; const b = c.getBoundingClientRect();
+    return h.resized ?? (h.shown && h.frame.some(e => e.target) ? null : [c.width, c.height, scrollX, scrollY, b.width, b.height]); })()`) as Canvas["resized"] | number[];
   if (!Array.isArray(at) || !v) return at as Canvas["resized"];
   const key = JSON.stringify(v), was = probed?.get(key);
   if (was !== undefined) { await page.evaluate(`__harness.resized = ${JSON.stringify(was)}`); return was; }
@@ -1623,6 +1625,7 @@ async function resizeProbe(game: Game, probed?: Probed): Promise<Canvas["resized
       && (["contain", "scale-down"].includes(getComputedStyle(c).objectFit) || Math.abs(b.width / b.height - c.width / c.height) < 0.01); })()`) as boolean;
   await page.setViewport(v);
   if (ran) await until(`c.width === ${at[0]} && c.height === ${at[1]}`);
+  else if (fixed) await until(`c.getBoundingClientRect().width === ${at[4]} && c.getBoundingClientRect().height === ${at[5]}`);
   await page.evaluate(`scrollTo({ left: ${at[2]}, top: ${at[3]}, behavior: "instant" })`); // the smaller page clamped or anchored a scrolled one
   const resized = fixed ? "fixed" : ran;
   await page.evaluate(`__harness.resized = ${JSON.stringify(resized)}`);
@@ -1793,7 +1796,7 @@ export function lookText(l: Look): string {
       return [picture, ...pixelsText(l.pixels), ...staleText(l), ...canvas, ...coversText(l.covers),
         ...(!l.offscreen ? [`No screen draw: ${l.noScreenDraw}.`] : []), "On screen (0):", "Never visible: none"].join("\n");
     }
-    return [picture, ...pixelsText(l.pixels), ...staleText(l), ...canvas, "No three.js scene: a raw WebGL page gets the picture only, no object list."].join("\n");
+    return [picture, ...pixelsText(l.pixels), ...staleText(l), ...canvas, "No three.js scene: picture only, no object list."].join("\n");
   }
   const pct = (c: number) => { const p = c * 100; return `${p === 0 ? "0" : p >= 10 ? p.toFixed(0) : +p.toPrecision(2)}%`; };
   const on = group(l.onScreen).map(({ name, all }) => {

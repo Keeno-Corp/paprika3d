@@ -246,16 +246,15 @@ interact {"steps": [{"key": "KeyD", "frames": 480}], "trace": ["player.y", "gap"
 {"changed":{"player":{"x":16,"y":0},"gap":0}}
 player.y: 0.75 → 0 at frame 1; first changed at frame 1
 gap: 0.75 → 0 at frame 1; first changed at frame 1
-Subject: player takes 0.53% of the picture [612, 348, 667, 461]; 1 of its 1 named parts show.
-On screen (2):
+Subject: player drew no pixel; 0 of its 1 named parts show; in view but covered: player (behind terrain).
+On screen (1):
 terrain 57% [0, 156, 1074, 799] 40 × 40 units
-player 0.53% [612, 348, 667, 461]
-Never visible: none
+Never visible: player (1.5 units, in view, behind terrain)
 
 look {"at": [[640, 420], [640, 360]]}
 
-At (640, 420): terrain 14 m at [16.01, 0, -1.13]; behind it player, distance unknown (no ray hits it: its shader places its vertices); background beyond.
-At (640, 360): terrain 16 m at [16.01, 0, -3.37]; behind it player, distance unknown (no ray hits it: its shader places its vertices); background beyond.
+At (640, 420): terrain 14 m at [16.01, 0, -1.13] (undisplaced geometry: material uses displacementMap); background beyond.
+At (640, 360): terrain 16 m at [16.01, 0, -3.37] (undisplaced geometry: material uses displacementMap); background beyond.
 
 test {}
 
@@ -265,7 +264,7 @@ test {}
 
 The trace is the clear reading: a walk across two hills at a height of 0 throughout, after dropping from 0.75 on the first frame. The gap is 0 because the ray and the player agree with each other; both read the flat plane, which is why the saved check also tests the height.
 
-Two of `look`'s lines here are wrong, and the reason is the same: `look` works out which object covers which pixel by drawing the scene again with its own materials, and that drawing does not apply the `displacementMap`. In its terrain the hills are flat, so `On screen` lists the player at 0.53% and `Never visible` says none. In the page's own picture, the player is buried under the hill and does not show. `at` gets the order right, terrain in front of the player at the player's place, but gives the terrain's height as 0 and blames the player's shader for moving vertices; the terrain's shader moved them.
+`look`'s id pass applies the `displacementMap`, so `Never visible` shows the player buried behind the hill, matching the page's picture. `at` still raycasts the undisplaced CPU geometry, so it reports the terrain's `y` as `0` and flags `(undisplaced geometry: material uses displacementMap)`.
 
 The fix is to raise the mesh's vertices on the CPU (`heightfield`'s `geometry`, or a loop that sets each vertex's `y` from the picture) so the ray, the lookup and the picture agree. Keep the `displacementMap` for small detail that the feet do not need to follow.
 

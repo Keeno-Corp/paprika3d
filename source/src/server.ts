@@ -27,6 +27,7 @@ import type { Browser } from "puppeteer-core";
 import { MissingChecks, checksIfPresent, contractInstructions, drawnOn, elsewhereLine, expectVisualErrors, loadChecks, onPage, pageOf, predicates, repeatedVisualKey, saveContract, savedCheck, savedPlay, saveTest, validateContract, visualVerdict, VIEWPORT, VIEWPORTS, type Contract, type ExpectVisual } from "./contract.ts";
 import { check, drawsSoftware, pageView, prepareKeypoint, type CheckResult, type Paused } from "./check.ts";
 import { invariants } from "./invariants.ts";
+import { NATIVE, isNative, nativeTool, openNative, nativeOpenText, runNative, type NativeGame, type NativeResult } from "./native.ts";
 import { capAct, observe } from "./scene.ts";
 import { AFTER_STOP, evaluate, sceneEdit } from "./eval.ts";
 import { act, hover, type Step } from "./input.ts";
@@ -139,6 +140,7 @@ const TOOLS = [
   { name: "open", description: "Opens a three.js, React Three Fiber or WebGL page in headless Chrome (or `browser`) on a paused, seeded clock, closing any prior page under the same `game` name. Lists fetched/failed assets, dev-server errors/warnings, zero-height canvas, and text outside the canvas. Open once: after edits, later tools reload automatically. Give a relative file/folder (`url`), http URL, or dev-server `command` in cwd. Copies geo.js, fx.js, fx.d.ts and navmesh.js into a served folder (never over a newer copy). The default limit is 4–12 open games by system memory (`PAPRIKA3D_MAX_GAMES` overrides it). Subagents pass their own `game` name.",
     inputSchema: { type: "object", properties: { url: { type: "string", description: "A file or folder to serve (relative to cwd), an http URL, or, with `command`, the path and query to open on the server it starts (its origin is the one the command prints)." },
       command: { type: "string", description: "A dev-server command run in cwd, as `npx vite --port 0`; the first localhost URL it prints is the page. Closing or reopening this game stops it; an `open` with a url on its origin restarts it on that url." }, cwd: CWD, window: { type: "boolean", description: "Show the browser's window." },
+      engine: { type: "string", enum: [...NATIVE], description: "Open the Godot, Unity or Unreal project in cwd through paprika3d's engine bridge instead of a page; observe, interact, look, eval, perf and test then work on it." },
       browser: { type: "string", enum: Object.keys(BROWSERS), description: "Page browser: chrome (default) or firefox. Device emulation, network settings, perf throttle and main-thread time, and interact recording require Chrome." },
       size: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2, description: "The page's width and height in CSS pixels until the next open, 1280 × 800 by default, as [1920, 1080]." },
       dpr: { type: "number", description: "Device pixel ratio, 1 by default. `look` boxes stay in CSS pixels." },
@@ -165,7 +167,7 @@ const TOOLS = [
       expectVisual: { type: "object", description: "With `save`, in Chrome: objects that must show on the last frame, { name: { visible: true, minCoverage?: share of the canvas, 0 to 1 } }. Plain opaque meshes drawn straight to the canvas only; anything else is not saved." },
       hover: { type: "array", items: { type: "string" }, description: "After the steps, the mouse moves to each named object's centre; one diff per name after `frames`." },
       frames: { type: "number", description: "Frames to wait at each hovered object (default 1)." } } } },
-  { name: "look", description: "Screenshot of the open page in the reply, an ID image beside it (one colour per object, the path with -ids before .png), and a list of what is on screen and the named objects no look has seen, with size and place. It steps to the first draw if needed. Sheet, scroll, viewports and opening reload for their pictures. Compare reloads when replaying saved steps or returning to the saved frame. One mode a call: cameras, viewports, scroll, sheet, opening, zoom, at, target, save or compare. It ends with the lines the threejs-game skill's references/lighting.md (paprika3d://skills/threejs-game/references/lighting.md) explains, the `Lighting:` and `Surfaces:` setup faults among them. A post-processed page is pictured as of its last drawn frame, so state set since shows after a step. Use `observe` for the state as numbers, `reference` to read or match a picture the page should look like, and `interact` with `look: true` for the picture after input. Modes in full: the threejs-game skill's references/tools.md (paprika3d://skills/threejs-game/references/tools.md).",
+  { name: "look", description: "Screenshot of the open canvas page. For three.js, also an ID image (one colour per object, -ids.png) and named objects on screen or never seen, with size and place. It steps to the first draw if needed. Sheet, scroll, viewports and opening reload for their pictures. Compare reloads when replaying saved steps or returning to the saved frame. One mode a call: cameras, viewports, scroll, sheet, opening, zoom, at, target, save or compare. It ends with the lines the threejs-game skill's references/lighting.md (paprika3d://skills/threejs-game/references/lighting.md) explains, the `Lighting:` and `Surfaces:` setup faults among them. A post-processed page is pictured as of its last drawn frame, so state set since shows after a step. Use `observe` for the state as numbers, `reference` to read or match a picture the page should look like, and `interact` with `look: true` for the picture after input. Modes in full: the threejs-game skill's references/tools.md (paprika3d://skills/threejs-game/references/tools.md).",
     inputSchema: { type: "object", properties: { camera: { anyOf: [{ type: "string" }, { type: "object", properties: { position: { type: "array", items: { type: "number" } }, lookAt: { type: "array", items: { type: "number" } } }, required: ["position"] }], description: "This look's camera, { position, lookAt }, or a name: a refs/cameras.json picture's file name or a `cameras` label; for the plain look, zoom, at, save and compare." },
       cameras: { type: "array", maxItems: 9, description: "Up to 9 cameras ({ position, lookAt, label } or a name) in one grid, no reload; a label is kept as a `camera` name.", items: { anyOf: [{ type: "string" }, { type: "object", properties: { position: { type: "array", items: { type: "number" } }, lookAt: { type: "array", items: { type: "number" } }, label: { type: "string" } }, required: ["position"] }] } },
       target: { type: "string", description: "An object in the main scene, alone from front, right, top and three-quarter views." },
@@ -186,7 +188,7 @@ const TOOLS = [
   { name: "perf", description: "Measures the open page's frame time (fps), draw calls, triangles and asset size against a budget (desktop by default): it is for a frame a reply reports over budget, or a user who asks about performance (stutter, low fps). To find what costs the frame, give `variants`: each is measured on a fresh page against the baseline, in this one call, with named objects hidden, a pixel ratio, code run with `renderer` and `scene` (shadows or antialias off, a material swapped), or a `query` the page loads with (\"noshadow&pr=0.5\", for switches the game reads at load); no reopening or reload code needed. Sampling waits until no element covers the canvas (a loading screen), up to 15 s of the page running, and the load line says what it waited for or sampled under. With `optimize: true` it instead tries the @paprika3d/three-runtime switches one at a time: `resolution` (lowers the pixel ratio while frames run over budget), `defaults` (pixel ratio capped at 2, shaders compiled up front, shadow maps redrawn only when a caster moves), `instancing` (still meshes that share a geometry and material drawn as one), `lod` (simpler versions of meshes over 10,000 triangles at a distance) and `dispose` (frees the GPU memory of removed objects). `instancing` and `lod` stay only when frames get faster or draw calls drop by 20%, the others unless they slow frames. A switch is reverted if a saved test that passed without it fails with it, and `defaults`, `instancing` and `dispose` also if they change the picture; a kept `resolution` or `lod` that changes it comes with before and after pictures. What it keeps goes in the project's game-runtime.json, which the runtime reads at every load, so it lasts until that file changes; it ends with the final `test` of game-tests.json when the project has one. On a game without the runtime it changes nothing and says how to import it.",
     inputSchema: { type: "object", properties: { budget: { type: ["string", "object"], description: "desktop, mobile, quest, site (a 3D website: first scene frame within 3 s on fast-4g unless `network` says otherwise, 1 MB of script, 4 MB of assets), or limits to override: { frameMs, assetMB, triangles, drawCalls, textureMax, pixelRatioMax, firstSceneFrameMs, scriptMB }." },
       variants: { type: "array", maxItems: 8, items: { type: "object", properties: { label: { type: "string" }, hide: { type: "array", items: { type: "string" }, description: "Object names to hide: any object's name, nested or not; a group's hides its children." }, pixelRatio: { type: "number" }, code: { type: "string" }, query: { type: "string" } } } },
-      costs: { type: "boolean", description: "Also list the main scene's visible content by named group (an object goes by its nearest named ancestor, as `look` names it): triangles, those casting shadows, draw calls and texture MB, the 12 groups with the most triangles and the rest in one line. Counted, not timed, with no frustum culling; `variants` with `hide` times a group." },
+      costs: { type: "boolean", description: "Also list the main scene's visible content by named group (an object goes by its nearest meaningful named ancestor, skipping generic GLB names like Mesh_0 or RootNode): triangles, those casting shadows, draw calls and texture MB, the 12 groups with the most triangles and the rest in one line. Counted, not timed, with no frustum culling; `variants` with `hide` times a group." },
       throttle: { type: "number", minimum: 1, maximum: 20, description: "Slow the page's JavaScript this many times, as on a weak laptop (4 is a typical one); GPU work is not slowed." },
       network: { ...NETWORK, description: NETWORK.description + " CPU `throttle` is separate." },
       ready: { type: "string", description: 'Chrome only. A synchronous page expression, e.g. "window.gameReady === true". Times the first cold-visit sample returning true after the first scene frame, at most 10 s after it. Defaults to broadband when no network or first-frame budget supplies one; with variants, measures the baseline only.' },
@@ -322,6 +324,8 @@ type HookCheck = {
 };
 type Slot = {
   name: string; game: Game | null; cwd: string;
+  /** a Godot, Unity or Unreal game opened through its bridge (src/native.ts), in place of a page */
+  native?: NativeGame | null;
   /** `open`'s arguments for the open game, to open it again when its Chrome is gone. */
   opened: Record<string, any>;
   /** the source fingerprint the open page was loaded from */
@@ -747,6 +751,8 @@ const hostLoad = () => { const l = loadavg()[0]!, n = cpus().length; return `Hos
 const need = () => {
   const g = S().game;
   if (g) return g;
+  const n = S().native;
+  if (n) throw new Error(`${request.getStore()?.tool ?? "this tool"} needs a browser page; the open game is ${n.engine}: observe, interact, look, eval, perf and test work on it`);
   request.getStore()?.usage?.fail("noPage");
   const open = [...slots].filter(([, v]) => v.game).map(([k]) => k);
   const by = closedFor.get(S().name);
@@ -1496,6 +1502,30 @@ async function reopen() { await TOOL_FNS.open(S().opened); }
   const open = TOOL_FNS.open!;
   TOOL_FNS.open = async a => { const s = S(); s.opening = true; try { return await open(a); } finally { s.opening = false; } };
 }
+// an engine game (open's `engine`) answers the tools that work on it through its bridge, and closes when a page opens
+const nativeReply = (r: NativeResult): Result => ({ content: [{ type: "text", text: fit(r.text) }, ...r.image ? [{ type: "image" as const, ...r.image }] : []], ...r.failed && { isError: true } });
+async function closeNative(s: Slot) { const n = s.native; s.native = null; await n?.close().catch(() => {}); }
+for (const name of Object.keys(TOOL_FNS).filter(nativeTool)) {
+  const page = TOOL_FNS[name]!;
+  TOOL_FNS[name] = async a => { const n = S().native; return n ? nativeReply(await runNative(name, n, a)) : page(a); };
+}
+{
+  const page = TOOL_FNS.open!;
+  TOOL_FNS.open = async a => {
+    const s = S();
+    await closeNative(s);
+    if (a.engine === undefined) return page(a);
+    if (!isNative(a.engine)) throw new Error(`engine: one of ${NATIVE.join(", ")}`);
+    for (const k of ["url", "command", "browser", "device", "network", "reducedMotion", "dpr"]) if (a[k] !== undefined) throw new Error(`${k} is for a browser page; an engine game opens from its project folder (cwd) alone`);
+    const size = a.size as [number, number] | undefined;
+    if (size && !(size.length === 2 && size.every(n => Number.isInteger(n) && n >= 200 && n <= 4096))) throw new Error("size: width and height from 200 to 4096, as [width, height]");
+    if (!existsSync(resolve(a.cwd))) throw new Error(`cwd ${resolve(a.cwd)} does not exist; pass the game project's folder`);
+    await closeGame();
+    const { game, wrote, reused } = await openNative(a.engine, resolve(a.cwd), { size });
+    s.native = game; s.cwd = game.cwd; s.opened = { ...a };
+    return text(await nativeOpenText(game, wrote, reused));
+  };
+}
 if (PUBLISHED) TOOL_FNS[REPORT_TOOL.name] = async a => text(await reportTool(a, S().game?.runDir));
 // `publish` (src/publish.ts): the key and the build stay in the server; the reply holds the URL, never the secret
 TOOL_FNS.publish = async a => {
@@ -1804,7 +1834,7 @@ export function checkArgs(name: string, args: Record<string, any>, openCwd: stri
   if (visual && raw !== undefined && repeatedVisualKey(raw)) return REPEATED_VISUAL;
   for (const [k, to] of Object.entries(TAKEN[name] ?? {})) if (args[k] != null && args[to] == null) { args[to] = args[k]; delete args[k]; }
   // a page tool works on its game's page, so a `cwd` naming that project is what was meant; another project's is not
-  const here = (k: string) => k === "cwd" && (!openCwd || resolve(String(args.cwd)) === openCwd);
+  const here = (k: string) => k === "cwd" && (!openCwd || resolve(String(args.cwd)) === resolve(openCwd));
   const unknown = Object.keys(args).filter(k => args[k] != null && !has(k) && k !== "game" && !here(k));
   if (unknown.length) return unknown.map(k => {
     const to = TAKEN[name]?.[k] ?? ALIASES[k], alias = to && has(to) ? to : undefined;
@@ -2100,7 +2130,7 @@ async function handle(method: string, params: any, raw?: string): Promise<unknow
       if (params?.name !== MAKE.name) throw { code: -32602, message: `no prompt named ${params?.name}: the one prompt is ${MAKE.name}` };
       if (typeof request !== "string" || !request.trim()) throw { code: -32602, message: `${MAKE.name} takes request, what to build in the person's words` };
       const skill = skillText(join(SKILLS, "paprika-make/SKILL.md")).replace(/^---\n[\s\S]*?\n---\n+/, "");
-      const matches = matchSkills(request).filter(m => m.skill !== MAKE.name && m.skill !== "paprika-loop");
+      const matches = matchSkills(request).filter(m => m.skill !== MAKE.name && !m.skill.startsWith("paprika-loop"));
       const guidance = matches.length ? `Read the matching skills before writing code:\n${matches.map(m => `- ${SKILL_URI}${m.skill}/SKILL.md (${m.reason})`).join("\n")}\n\n` : "";
       return { description: MAKE.description, messages: [{ role: "user", content: { type: "text", text: `Follow these instructions for this request: ${request.trim()}\n\nEach paprika3d:// path below is an MCP resource of the paprika3d server: read it with resources/read (resources/list names them all, the files of a folder included), not from disk.\n\n${guidance}${skill}` } }] };
     }
@@ -2160,6 +2190,7 @@ export async function serve(): Promise<void> {
     stopped = true; // first: an `open` that finishes from here on registers no server (open's halt)
     for (const v of slots.values()) abortBg(v);
     await closeGame().catch(() => {});
+    for (const v of slots.values()) await closeNative(v);
     // every other slot's game too: a named game's entry kept this server's port and token after it was gone
     for (const v of slots.values()) { const g = v.game; if (!g) continue; v.game = null; await forget(v, g, v.cwd); await g.close().catch(() => {}); }
     await chrome?.then(c => c.close()).catch(() => {}); control?.close();

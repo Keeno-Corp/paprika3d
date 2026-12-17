@@ -242,7 +242,7 @@ test {}
 ## Pitfalls
 
 - **Begin a play with a step that runs a frame.** Each play here starts with a `{ state }` step. On a page fresh from `open`, still at frame 0, a mouse step sent first reached the game after the call's frames had run.
-- **Name the group, and its parts if you want them listed.** The stone is a named group with unnamed parts, which `look` lists as `stone ×2`; when this page's first camera left the stone out of view, it was missing from `On screen` and also from `Never visible`, so name the parts (`stone granite`) if that line matters.
+- **Name the group, and its parts if you want them tracked separately.** The stone is a named group with unnamed parts, which `look` lists under the group's name (`stone ×2` in `On screen`, and `stone` in `Never visible` when out of view); name individual parts (`stone granite`) only if you want each sub-part reported on its own.
 - **Size the canvas to the window, and check other sizes.** `look` with `viewports` pictures the game at phone, tablet, laptop and desktop sizes, so you see the sizes your players use, not the width of a pane in Cursor.
 
 ## What paprika3d does not do

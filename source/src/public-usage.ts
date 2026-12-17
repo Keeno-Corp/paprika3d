@@ -10,7 +10,13 @@ export function family(name: string) {
   return app === "cursor" || app === "opencode" ? app : "other";
 }
 
-export const basic = ["image", "textOnly", "three", "r3f", "webgpu", "imageRequest"] as const;
+export const basic = [
+  "image", "textOnly", "three", "r3f", "webgpu", "imageRequest",
+  "openError", "openRecovered", "openRepeated",
+  "lookError", "lookRecovered", "lookRepeated",
+  "refused", "noPage", "timeout", "browser", "cancelled", "otherError",
+] as const;
+export type Basic = typeof basic[number];
 export const details = [
   "listed", "lookAfterOpen", "saveRequested", "saved", "visual", "record", "playWithLook",
   "testPassed", "testFailed", "testIncomplete", "testEmpty", "optimize", "overBudget", "hitch",
@@ -23,6 +29,7 @@ export function bit(names: readonly string[], name: string) {
   return i < 0 ? 0 : 1 << i;
 }
 export const toolBit = (name: string) => bit(tools, name);
+export const basicBit = (name: Basic) => bit(basic, name);
 export const detailBit = (name: Detail) => bit(details, name);
 export const masks = { tried: tools, ok: tools, errors: tools, slow: tools, verySlow: tools, basic, details };
 export type Flags = Record<keyof typeof masks, number>;
@@ -46,10 +53,18 @@ export function validSummary(raw: unknown, today: string): raw is Summary {
   const d = r.details ?? 0;
   if (!r.tried && (r.first || d !== detailBit("listed"))) return false;
   if (((r.ok | r.errors) & ~r.tried) || (r.verySlow & ~r.slow) || (r.slow & ~(r.ok | r.errors))) return false;
-  const picture = bit(basic, "imageRequest"), result = bit(basic, "image") | bit(basic, "textOnly");
+  const hasBasic = (...flags: Basic[]) => flags.some(f => r.basic & basicBit(f));
+  const picture = basicBit("imageRequest"), result = basicBit("image") | basicBit("textOnly");
+  const page = basicBit("three") | basicBit("r3f") | basicBit("webgpu");
   if ((r.basic & result) && (!(r.ok & toolBit("look")) || !(r.basic & picture)) ||
-      (r.basic & ~(picture | result)) && !(r.ok & toolBit("open")) ||
+      (r.basic & page) && !(r.ok & toolBit("open")) ||
       (r.basic & picture) && !(r.tried & toolBit("look"))) return false;
+  if (hasBasic("refused", "noPage", "timeout", "browser", "cancelled", "otherError") && !r.errors) return false;
+  for (const t of ["open", "look"] as const) {
+    if (hasBasic(`${t}Error`) && !(r.errors & toolBit(t))) return false;
+    if (hasBasic(`${t}Recovered`, `${t}Repeated`) && !hasBasic(`${t}Error`)) return false;
+    if (hasBasic(`${t}Recovered`) && !(r.ok & toolBit(t))) return false;
+  }
   if (!d) return true;
   const has = (...flags: Detail[]) => flags.some(f => d & detailBit(f));
   if (has("saveRequested", "saved", "visual", "record", "playWithLook") && !(r.tried & toolBit("interact"))) return false;

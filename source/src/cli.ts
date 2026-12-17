@@ -56,10 +56,15 @@ ${REPO ? `  contract-lint <files...>   check game contract files against the for
   bench --tasks a,b [--runs 1] [--models opus] [--conditions with,without,lean,feel,store] [--parallel 1] [--run-id ID] [--demand TEXT]
                              run the benchmark grid in /tmp/paprika3d-bench and write bench/out/results-<run-id>.md;
                              --demand adds TEXT to the plugin arms' prompt (with, lean, feel), for models that never pick the plugin up by themselves
-  swarm (--preset NAME | --prompt TEXT | --prompt-file PATH) [--cwd DIR] [--workers 8] [--waves 2] [--model claude-opus-4-6] [--dry-run]
-                             repo-only internal dogfooding: run the 8-16 worker Paprika Swarm locally on this machine using real local Chrome GPU
-` : ""}  loop --minutes N (--prompt TEXT | --prompt-file PATH) [--cwd DIR] [--model ID] [--agent claude|agy|codex] [--billing api] [--builder-turns 150] [--judge-turns 20]
-       [--reasoning-effort low|medium|high|xhigh] [--builder-prompt FILE] [--judge-prompt FILE] [--idle-stop] [--builder-no-plugin] [--claude CMD] [--builder-claude CMD]
+` : ""}  swarm (--preset NAME | --prompt TEXT | --prompt-file PATH | --project-dir DIR) [--cwd DIR] [--workers 8] [--waves 2]
+        [--minutes N] [--max-waves N] [--target-score N] [--plateau-waves 2] [--agent claude|codex|agy] [--model ID]
+        [--billing api] [--reasoning-effort low|medium|high|xhigh] [--max-swarm-usd 25] [--max-agent-usd 4] [--allow-unmetered]
+        [--preprod] [--system1] [--decision-url URL] [--no-structural-recheck] [--no-critic-promotion] [--allow-dirty] [--dry-run]
+                             run a multi-agent Paprika Swarm locally (macOS/Linux, Python 3.10+ stdlib only; parallel
+                             workers burn tokens much faster than single-agent loop; System 1 models are optional and
+                             off by default; disabled in locked-down enterprise builds).
+  loop --minutes N (--prompt TEXT | --prompt-file PATH) [--cwd DIR] [--model ID] [--agent claude|agy|codex] [--billing api] [--builder-turns 150] [--judge-turns 20]
+       [--2d] [--reasoning-effort low|medium|high|xhigh] [--builder-prompt FILE] [--judge-prompt FILE] [--idle-stop] [--builder-no-plugin] [--claude CMD] [--builder-claude CMD]
                              build the request over N minutes in fresh agent sessions, judged and
                              committed; the agents' notes land in paprika-loop/PROGRESS.md (the paprika-loop skill).
                              --agent agy (auto-selected for gemini-* models) runs Antigravity CLI sessions instead of Claude Code.
@@ -71,7 +76,8 @@ ${REPO ? `  contract-lint <files...>   check game contract files against the for
                              --agent codex (auto-selected for gpt-*, astra* and o1/o3/o4 models) uses the wall-clock budget
                              in place of turn caps and Claude command overrides. Astra models and --reasoning-effort xhigh
                              get longer Codex sessions within the same overall budget.
-                             --builder-prompt and --judge-prompt replace skills/paprika-loop/builder.md and judge.md
+                             --2d uses the paprika-loop-2d builder and judge for 2D games.
+                             --builder-prompt and --judge-prompt replace the built-in prompts
                              (builder-scene.md and judge-scene.md rebuild the scene in the pictures in refs/); --idle-stop
                              stops after two sessions in a row that change nothing; by default the loop runs to its time
                              limit; --builder-no-plugin runs the builder without paprika3d (the judge keeps it), the no-plugin arm of an A/B; --claude runs each session through
@@ -84,7 +90,7 @@ const [cmd, ...args] = process.argv.slice(2);
 const flag = (name: string) => args.includes(name);
 const value = (name: string) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 
-switch (REPO || !["contract-lint", "bench", "swarm"].includes(cmd!) ? cmd : undefined) {
+switch (REPO || !["contract-lint", "bench"].includes(cmd!) ? cmd : undefined) {
   case "usage":
     try { await usageCommand(args); }
     catch (e) { console.error((e as Error).message); process.exitCode = 1; }
@@ -233,8 +239,23 @@ switch (REPO || !["contract-lint", "bench", "swarm"].includes(cmd!) ? cmd : unde
   }
   case "swarm": {
     try {
-      const { runSwarmCli } = await import("../experiments/swarm/run.ts");
+      const { runPublicAdapterExec, runSwarmCli } = await import("./swarm.ts");
+      if (flag("--adapter-exec")) {
+        process.exit(await runPublicAdapterExec(args));
+      }
       const num = (name: string) => { const v = value(name); return v !== undefined ? Number(v) : undefined; };
+      const agent = value("--agent");
+      if (agent !== undefined && agent !== "claude" && agent !== "codex" && agent !== "agy") {
+        throw new Error(`--agent must be claude, codex or agy, not ${agent}`);
+      }
+      const billing = value("--billing");
+      if (flag("--billing") && billing !== "api") {
+        throw new Error("--billing must be api; omit it to use the agent CLI's authentication");
+      }
+      const effort = value("--reasoning-effort");
+      if (flag("--reasoning-effort") && effort !== "low" && effort !== "medium" && effort !== "high" && effort !== "xhigh") {
+        throw new Error("--reasoning-effort must be low, medium, high or xhigh");
+      }
       const r = await runSwarmCli({
         preset: value("--preset"),
         title: value("--title"),
@@ -248,10 +269,15 @@ switch (REPO || !["contract-lint", "bench", "swarm"].includes(cmd!) ? cmd : unde
         maxWaves: num("--max-waves"),
         targetScore: num("--target-score"),
         plateauWaves: num("--plateau-waves"),
+        agent,
         model: value("--model"),
+        billing: billing === "api" ? "api" : undefined,
+        reasoningEffort: effort as "low" | "medium" | "high" | "xhigh" | undefined,
         maxTurns: num("--max-turns"),
         maxAgentUsd: num("--max-agent-usd"),
         maxSwarmUsd: num("--max-swarm-usd"),
+        allowUnmetered: flag("--allow-unmetered"),
+        allowDirty: flag("--allow-dirty"),
         workerTimeoutS: num("--worker-timeout-s"),
         heavyWorkerTimeoutS: num("--heavy-worker-timeout-s"),
         idleTimeoutS: num("--idle-timeout-s"),
@@ -261,6 +287,12 @@ switch (REPO || !["contract-lint", "bench", "swarm"].includes(cmd!) ? cmd : unde
         maxWave2Lanes: num("--max-wave2-lanes"),
         coordinatorDir: value("--coordinator-dir"),
         paprikaBin: value("--paprika-bin"),
+        structuralRecheck: !flag("--no-structural-recheck"),
+        criticPromotion: !flag("--no-critic-promotion"),
+        system1: flag("--system1"),
+        decisionUrl: value("--decision-url"),
+        decisionToken: value("--decision-token"),
+        allowRemoteDecisionUrl: flag("--allow-remote-decision-url"),
         dryRun: flag("--dry-run"),
       });
       console.log(r.text);
@@ -301,7 +333,7 @@ switch (REPO || !["contract-lint", "bench", "swarm"].includes(cmd!) ? cmd : unde
     }
     const path = (name: string) => { const v = value(name); return v ? resolve(v) : undefined; };
     // a flag left out is a key left out: loop() spreads these over its defaults, and an undefined value would replace one
-    const opts: LoopOptions = { cwd: resolve(value("--cwd") ?? "."), prompt, minutes, model, agent: resolvedAgent, billing: billing === "api" ? billing : undefined, reasoningEffort, builderTurns: Number(value("--builder-turns") ?? 150), judgeTurns: Number(value("--judge-turns") ?? 20),
+    const opts: LoopOptions = { cwd: resolve(value("--cwd") ?? "."), prompt, minutes, model, agent: resolvedAgent, billing: billing === "api" ? billing : undefined, reasoningEffort, builderTurns: Number(value("--builder-turns") ?? 150), judgeTurns: Number(value("--judge-turns") ?? 20), twoD: flag("--2d"),
       builderPrompt: path("--builder-prompt"), judgePrompt: path("--judge-prompt"), idleStop: flag("--idle-stop") || undefined, builderPlugin: !flag("--builder-no-plugin"), claude, builderClaude: value("--builder-claude") };
     for (const k of Object.keys(opts) as (keyof LoopOptions)[]) if (opts[k] === undefined) delete opts[k];
     try { console.log((await loop(opts)).text); }

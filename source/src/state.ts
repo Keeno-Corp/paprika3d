@@ -118,6 +118,32 @@ export function locked<T>(target: string, fn: (held: Held) => T): Promise<T> {
   return pendingWrite(hold(target, fn));
 }
 
+const WIN_BUSY = new Set(["EPERM", "EACCES", "EBUSY"]);
+const syncSleepBuf = new Int32Array(new SharedArrayBuffer(4));
+
+/** Atomically replaces `path` with `tmp`. On Windows, MoveFileExW fails with EPERM/EACCES/EBUSY when another process
+    momentarily holds `path` open for reading; retry briefly while still verifying lock ownership. */
+export function renameAtomic(
+  tmp: string,
+  path: string,
+  checkOwner: () => void,
+  platform: NodeJS.Platform = process.platform,
+  rename: (src: string, dst: string) => void = renameSync,
+): void {
+  const deadline = platform === "win32" ? Date.now() + 250 : 0;
+  for (;;) {
+    checkOwner();
+    try {
+      rename(tmp, path);
+      return;
+    } catch (e) {
+      const errCode = (e as NodeJS.ErrnoException).code ?? "";
+      if (platform !== "win32" || !WIN_BUSY.has(errCode) || Date.now() >= deadline) throw e;
+      Atomics.wait(syncSleepBuf, 0, 0, 5);
+    }
+  }
+}
+
 async function hold<T>(target: string, fn: (held: Held) => T): Promise<T> {
   const lock = `${target}.lock`, token = `${process.pid}-${randomBytes(8).toString("hex")}`, staged = `${lock}.${token}`, own = join(lock, token);
   const drop = (dir: string) => { try { unlinkSync(join(dir, token)); rmdirSync(dir); } catch {} }; // its own file, then the folder only if empty
@@ -125,9 +151,8 @@ async function hold<T>(target: string, fn: (held: Held) => T): Promise<T> {
   let waited = false;
   try {
     writeFileSync(join(staged, token), JSON.stringify({ pid: process.pid, host: hostname() }));
-    // held, or an earlier version's lock file; Windows refuses a rename onto any folder with EPERM. shortcut: the
-    // Windows path is untested, test it there before relying on two writers at once on Windows
-    const taken = ["ENOTEMPTY", "EEXIST", "ENOTDIR", ...process.platform === "win32" ? ["EPERM", "EACCES"] : []];
+    // held, or an earlier version's lock file; Windows refuses a rename onto a folder or busy target with EPERM/EACCES/EBUSY
+    const taken = ["ENOTEMPTY", "EEXIST", "ENOTDIR", ...process.platform === "win32" ? ["EPERM", "EACCES", "EBUSY"] : []];
     for (let deadline = 0; ;) {
       try { renameSync(staged, lock); break; }
       catch (e) { if (!taken.includes((e as NodeJS.ErrnoException).code ?? "")) throw e; }
@@ -146,11 +171,14 @@ async function hold<T>(target: string, fn: (held: Held) => T): Promise<T> {
       writeFileSync(tmp, data, { flag: "wx", mode: 0o600 });
       temps.add(tmp);
       return () => {
-        // a holder taken for dead (a process another machine or container cannot see) must not write over its successor's file
-        if (!existsSync(own)) throw new Error(`${basename(path)} was not written: ${lock} is no longer this writer's`);
+        const checkOwner = () => {
+          // a holder taken for dead (a process another machine or container cannot see) must not write over its successor's file
+          if (!existsSync(own)) throw new Error(`${basename(path)} was not written: ${lock} is no longer this writer's`);
+        };
+        checkOwner();
         const had = statSync(path, { throwIfNoEntry: false });
         if (had) chmodSync(tmp, had.mode & 0o777); // as the write in place kept them
-        renameSync(tmp, path);
+        renameAtomic(tmp, path, checkOwner);
       };
     } });
   } finally {

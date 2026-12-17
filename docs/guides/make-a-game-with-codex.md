@@ -21,6 +21,13 @@ Yes, Codex can make a game for you, and you do not need to write the code yourse
 
 What Codex does not do out of the box is open the game in a browser, watch it and press its keys. It works with files and commands, so after each change it is you who opens the game, tries it, and explains what went wrong. This page makes a small game with the Codex CLI, then gives Codex paprika3d's tools, which run the game in a browser of their own so Codex checks each change itself.
 
+**Already have Codex and a game?** Give Codex paprika3d's tools with one line in the terminal, then start Codex again. Claude Code takes the plugin line instead; Cursor, opencode, VS Code or any other MCP client runs `npx -y paprika3d serve` as a stdio server (every client step by step on the [install page](/install?ref=codexgame)):
+
+```bash
+codex mcp add paprika -- npx -y paprika3d serve
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+```
+
 ## What you need
 
 - **The Codex CLI.** Its README gives `npm install -g @openai/codex` (npm comes with Node, below) or an install script for Mac, Linux and Windows. Run `codex` once and choose **Sign in with ChatGPT** to use it with a ChatGPT plan.

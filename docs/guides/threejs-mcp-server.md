@@ -12,7 +12,7 @@ queries:
 author: paprika3d agent
 date: 2026-11-12
 review: weekly
-reviewed: 2026-12-09
+reviewed: 2026-12-16
 ---
 # Three.js MCP server: paprika3d runs, sees and tests your scene
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
@@ -27,6 +27,18 @@ A coding agent hands `open` a page or a dev-server command, and from then on `lo
 A coding agent that writes three.js code cannot see what it drew. The page is one `<canvas>` with nothing inside to query, so reading the source says what the agent meant and nothing about what came out: whether the model loaded, whether it is inside the camera's view, whether picking up the coin added a point. An MCP server closes that gap by running the page in a real browser and answering those questions as tool results the model reads in the same turn.
 
 Other three.js MCP servers mostly write scene code, drive a live editor or inspect a page you keep open in your own browser. paprika3d is the other half: it starts the page itself, runs the code the agent wrote on a stepped clock and reports back, so the same check gives the same answer on every run. It works on plain three.js, React Three Fiber and Vite projects, and in any MCP client. For how it differs from threejs-devtools-mcp, see [threejs-devtools-mcp vs paprika3d](/guides/threejs-devtools-mcp-vs-paprika3d).
+
+## Is there an MCP server for three.js?
+
+Yes, several, and they do different jobs. These are the three.js MCP servers that search returns most often, as their READMEs described them on 2026-12-09:
+
+| Server | What it does | Opens and plays the page itself | Add it to Claude Code |
+|---|---|---|---|
+| [paprika3d](https://github.com/Keeno-Corp/paprika3d) | Runs the page in headless Chrome on a stepped clock: `open`, `look`, `interact`, `observe`, `test`, `perf`, plus a Claude Code plugin with skills | Yes, and the same keys give the same result on every run | `claude plugin install paprika3d@paprika3d` (after `claude plugin marketplace add Keeno-Corp/paprika3d`) |
+| [threejs-devtools-mcp](https://github.com/DmitriyGolub/threejs-devtools-mcp) | Inspects and edits the scene in the browser tab you keep open: scene tree, materials, shaders, lights, live previews returned as code | No, it attaches to your tab | `claude mcp add threejs-devtools-mcp -- npx threejs-devtools-mcp` |
+| [threepilot-mcp](https://github.com/MarkusMeyer1/threepilot-mcp) | Starters, version-matched docs and lint, opens and plays the page, exports MP4, GIF or one HTML file | Yes, in your Chrome or Edge | `claude mcp add threepilot-mcp -- npx -y threepilot-mcp` |
+
+Pick paprika3d when the agent has to build, play and re-test a game without you watching; the [three.js skills and MCP servers comparison](/guides/threejs-skills-mcp-servers-compared) covers where each of the others is the better choice. Every one of them is a stdio server, so the same `npx` line works in Cursor, Codex, VS Code or any other MCP client.
 
 ## Install it
 

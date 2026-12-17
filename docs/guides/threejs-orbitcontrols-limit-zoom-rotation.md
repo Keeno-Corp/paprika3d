@@ -225,10 +225,10 @@ interact {"steps": [{"wheel": -500, "x": 640, "y": 400}, {"wheel": -500, "x": 64
 
 {"changed":{"distance":1.89,"y":2.08}}
 distance: 14.71 → 1.89 at frame 8; first changed at frame 1
-Subject: house drew no pixel; 0 of its 3 named parts show; in view but covered: house_walls (behind ground), house_roof, house_door.
+Subject: house drew no pixel; 0 of its 3 named parts show.
 On screen (1):
 ground 86% [0, 111, 1279, 799] 200 × 200 units
-Never visible: house: 3 parts (house_walls, house_roof, house_door), in view, behind ground
+Never visible: house: 3 parts (house_walls, house_roof, house_door), camera inside (FrontSide backfaces are culled)
 ```
 
 Each wheel step multiplies the distance by the same factor, so with no floor it keeps shrinking: 1.89 units after eight steps, inside walls that stand 2 units from the target. From inside a closed mesh the camera faces the backs of its faces, which three.js does not draw by default, so the house draws no pixel and the picture is the lawn under it. This is the "object breaks due to the camera" of the question above. A `minDistance` above the 4.98 the bounding sphere gave keeps the camera out.

@@ -19,7 +19,7 @@ From 0.6.0, public builds share basic daily usage by default. Diagnostics are op
 
 When you ask a coding agent for a stylized three.js look, a short prompt rarely gets the lighting, outlines and post-processing right on the first try. paprika3d bundles 14 MIT-licensed art-style skills, each with a zero-install WebGL2 template, a quality-bar reference picture and a `window.__game` bridge so the agent opens the page in headless Chrome, inspects what it drew with `look` and tunes parameters with `interact`.
 
-Install the full Claude Code plugin (all 46 skills, automatic prompt routing and 17 MCP tools):
+Install the full Claude Code plugin (all 54 skills, automatic prompt routing and 17 MCP tools):
 
 ```bash
 claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d

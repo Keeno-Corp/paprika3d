@@ -22,6 +22,18 @@ From 0.6.0, public builds share basic daily usage by default. Diagnostics are op
 
 Make five changes, in this order: tone mapping with soft light from all around, a palette of four or five colours, a sky with matching fog, shadows, and a camera that follows the player. Each is one to three lines in three.js, and together they turn a plain first game into one that looks made on purpose. If an AI agent wrote the game, give it paprika3d so it looks at the picture before and after each change instead of guessing; a section below shows it reading both.
 
+To install it (it needs Google Chrome and Node 20.11 or later), in Claude Code:
+
+```bash
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+```
+
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=look)):
+
+```bash
+npx -y paprika3d serve
+```
+
 Most first 3D games look plain for the same few reasons, and none of them is a lack of art skill. The scene floats in a black void, the colours are the pure ones a colour picker starts on, the light comes from one side so everything else is dark, nothing casts a shadow, and the camera sits so far away that the player is a speck. Each of these has a fix of one to three lines. This page goes through the five that change the most, on a small game you can paste, and then shows how an AI agent can check the picture for itself.
 
 The examples use three.js, a free JavaScript library that draws 3D scenes in a web page, but the ideas hold in any engine.
@@ -240,6 +252,8 @@ paprika3d does not decide whether your game is pretty. It measures what is on th
 claude plugin marketplace add Keeno-Corp/paprika3d
 claude plugin install paprika3d@paprika3d
 ```
+
+In another MCP client, run `npx -y paprika3d serve` as a stdio server; the [install page](/install?ref=look) has each client's steps.
 
 ## Without paprika3d
 

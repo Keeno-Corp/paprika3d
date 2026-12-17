@@ -22,6 +22,13 @@ Vibe coding a game means describing the game in your own words, letting an AI wr
 
 This page walks through that loop on a real, small game you can copy: a basket that catches falling stars.
 
+To let the agent open and play the game itself after each change, install paprika3d before you start. Add it to Claude Code with the first line; Cursor, Codex, opencode, VS Code or any other MCP client runs the second line as a stdio server, Codex as `codex mcp add paprika -- npx -y paprika3d serve` (every client step by step on the [install page](/install?ref=vcgame)):
+
+```bash
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+npx -y paprika3d serve
+```
+
 ## What you need before you start
 
 - **An AI coding agent.** This is an AI that works inside a folder on your computer: it writes files there, runs commands and reads what they print. Claude Code, Cursor and Codex are examples. A chat assistant in a browser tab can also write a game, but you save and run each file yourself; [Can I make a game with ChatGPT?](/guides/can-i-make-a-game-with-chatgpt) covers that path.
@@ -167,11 +174,12 @@ Then play again, and check two things: the stars do speed up, and catching still
 
 ## Letting the agent check its own work
 
-Steps 3, 4 and 6 are where you describe to the AI what you saw on screen. paprika3d is a plugin for Claude Code (and a tool server other agents can use) that gives the agent a browser of its own, so it opens the page, looks at it and plays it after each change. With the plugin installed, a skill called `threejs-game` loads by itself when the agent works on a three.js page and tells it what each tool shows. Two commands in the terminal install it:
+Steps 3, 4 and 6 are where you describe to the AI what you saw on screen. paprika3d is a plugin for Claude Code (and a tool server other agents can use) that gives the agent a browser of its own, so it opens the page, looks at it and plays it after each change. With the plugin installed, a skill called `threejs-game` loads by itself when the agent works on a three.js page and tells it what each tool shows. Install it in Claude Code with the first two lines; in Cursor, Codex, opencode, VS Code or any other MCP client add the third line as a stdio server ([install page](/install?ref=vcgame)):
 
 ```bash
 claude plugin marketplace add Keeno-Corp/paprika3d
 claude plugin install paprika3d@paprika3d
+npx -y paprika3d serve
 ```
 
 These are the replies on the game above, captured on 2026-10-30 on a Linux server with no graphics card. `look` gives the agent the picture and names what is on screen (cut here to the lines that matter for this game, nothing reworded):

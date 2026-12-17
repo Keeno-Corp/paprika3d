@@ -22,9 +22,17 @@
   const h = window.__harness = { revision: null, scenes: [], renderers: [], views: new Map(), raw: new Map(), frame: [], skipped: [], depth: 0, audio: 0, sounds: [], loads: [], gl: new Set(), cleared: new WeakSet() };
   // `perf` sizes the assets from Resource Timing, which keeps 250 entries by default: a Vite dev page's modules fill that first (#131)
   performance.setResourceTimingBufferSize?.(100_000);
+  const canvas2d = new WeakSet();
+  h.canvas2d = () => Array.from(document.querySelectorAll("canvas")).find(c => canvas2d.has(c));
+  h.rawCanvas = () => !h.renderers.length && (h.gl.size > 0 || !!h.canvas2d());
   for (const C of [window.HTMLCanvasElement, window.OffscreenCanvas]) {
     const f = C?.prototype?.getContext;
-    if (f) C.prototype.getContext = function (type) { const c = f.apply(this, arguments); if (c && /webgl/i.test(type)) h.gl.add(this); return c; };
+    if (f) C.prototype.getContext = function (type) {
+      const c = f.apply(this, arguments);
+      if (c && /webgl/i.test(type)) h.gl.add(this);
+      if (c && type === "2d" && this instanceof HTMLCanvasElement) canvas2d.add(this);
+      return c;
+    };
   }
   const ASSET = /\.(glb|gltf|usd[acz]?|bin|hdr|exr|ktx2|png|jpe?g|webp|mp3|ogg|wav)$/i, fetch0 = window.fetch;
   window.fetch = function (input, init) {
@@ -395,7 +403,7 @@
   // the first frame lost 4 of 5 AA-3D votes, and an opacity-0 #loading div took an atlantis agent's clicks for 50 calls.
   // An 8 × 8 grid of points over the canvas: at each, the elements painted above it (pointer-events forced on for that
   // read, so a veil that lets clicks through still counts) that show something, and the element a click there reaches.
-  h.canvas = () => h.main()?.[1].renderer.domElement ?? h.renderers[0]?.domElement ?? document.querySelector("canvas");
+  h.canvas = () => h.main()?.[1].renderer.domElement ?? h.renderers[0]?.domElement ?? h.canvas2d() ?? document.querySelector("canvas");
   const tag = (e) => `${e.tagName.toLowerCase()}${e.id ? "#" + e.id : e.classList[0] ? "." + e.classList[0] : ""}`;
   const label = (e) => {
     const text = (e.innerText || "").trim().replace(/\s+/g, " ").slice(0, 40);

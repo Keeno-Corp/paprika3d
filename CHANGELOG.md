@@ -1,16 +1,24 @@
 # Changelog
 
-## 0.6.0
+## 0.7.0 (2026-12-16)
+
+- **Windows and Codex reliability:** `open` now retries transient headless Chrome `net::ERR_ABORTED` navigation aborts on Windows and falls back to SwiftShader software WebGL on Windows machines without usable hardware WebGL (set `PAPRIKA3D_GPU=1` to require hardware GPU). Fixed atomic `state.json` lock/rename races on Windows (`EPERM`/`EACCES`/`EBUSY`), Windows path normalization in hooks and `open`, telemetry file creation flags on Windows, and Codex CLI/plugin hook execution.
+- **Basic daily usage includes fixed error categories and retries:** Public MCP builds now record fixed error categories (`refused`, `noPage`, `timeout`, `browser`, `cancelled`, `otherError`) and `open`/`look` retry/recovery flags in the default Basic tier so release regressions are visible without opt-in diagnostics. No raw error text, arguments, screenshots, or project names are sent. Set `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` in the server environment, or run `paprika3d usage disable`, to opt out.
+- **Engine bridges (`open { engine }`):** `open` now supports launching and inspecting Godot, Unity, and Unreal projects through native engine bridges in addition to browser/three.js pages.
+- **New skills and swarm loop:** Added `2d-game`, `paprika-loop-2d`, `paprika-loop-swarm` (multi-worker parallel iteration loop), `game-telemetry`, `monetization-surfaces`, `player-identity`, `referral-attribution`, and `playable-ads`.
+- **Enterprise strict flag:** Added `PAPRIKA3D_ENTERPRISE_STRICT=1` to enforce full enterprise lockdown separately from plain enterprise builds that share anonymous counts unless opted out via `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0`.
+
+## 0.6.0 (2026-12-15)
 
 - Public MCP builds share basic daily counts of tool use, replies, latency bands, page technology and picture delivery by default. No extra install step is required. To opt out before first use, set `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` in the server environment. Run `paprika3d usage disable` to stop just the summaries and optional diagnostics. Only `paprika3d usage enable` with your confirmation turns on diagnostics. See `paprika3d usage preview` and the README for the exact scope, retention and controls.
 
-## 0.5.2
+## 0.5.2 (2026-12-14)
 
 - `send_feedback` descriptions and opt-out refusals stay strictly voluntary across both plugin and standalone MCP installs, without suggesting automatic GitHub issue creation.
 - `look` camera and multi-camera views now preserve per-pass clear color, `overrideMaterial`, and full-screen quad materials so `fx` `post()` ambient occlusion renders lit views instead of black frames. WebGPU `look` isolates cut-pass objects on a dedicated layer so sprites parented under drawn meshes and bursts stay visible, while gating ID passes on screen draws and shader links.
 - Improved server, browser, and timing reliability: resource-scoped queues and publish/model locks, cooperative stall aborts with early software-renderer detection, Vite timer and reload isolation, pipeline-windowed `perf` timing, cross-platform hook IPC fixes, phone input and Codex launch fixes, and stricter `asset_search` format filtering.
 
-## 0.5.1
+## 0.5.1 (2026-12-14)
 
 - You can keep building without feedback prompts after a tool error or at the end of a session. The bundled
   instructions reserve reports for when you ask. A public issue needs separate permission.
@@ -19,7 +27,7 @@
 - Feedback includes a broad error category in place of the first line of a failed tool reply.
   Report text is sent as written, so leave out private details.
 
-## 0.5.0
+## 0.5.0 (2026-12-14)
 
 - **Generative asset pipeline & subscription providers:** `sheet` now supports bring-your-own-key Scenario and fal.ai
   image/3D asset generation, Nano Banana 3 and `gpt-image-2`, Ultra/ChatGPT subscription agents and provider API billing.

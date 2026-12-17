@@ -49,7 +49,10 @@ match `event.code`.
   `ghibli-anime/`, `pixelcore/`, `living-ascii/`, `dither-1bit/`, `crosshatch-sketch/`, `comic-halftone/`,
   `voxel-art/`, `moebius-sable/` and `claymation/`) and six MIT procedural 3D asset-building skills
   (`skills/ez-tree/`, `procedural-buildings/`, `procedural-worlds/`, `procedural-ik/`, `procedural-rocks/` and
-  `prop-craft/`), each with `window.__game` templates.
+  `prop-craft/`), each with `window.__game` templates, plus `skills/game-telemetry/` for granular event hooks, measured
+  onboarding funnels, PostHog + R2 mirror pipelines and live-feedback agent hillclimbing (three.js and React/Capacitor).
+  Use `skills/player-identity/` for guest UUIDs and optional verified accounts shared by telemetry and monetization.
+  Use `skills/referral-attribution/` for referral links, campaign tags and server-side Meta web conversions.
 - The `open` tool puts `geo.js` (booleans, hull, extrude, revolve, seeded scatter) and `fx.js` (sound effects, canvas
   textures, particle bursts, a first-load stage, texture coordinates, placement rules, Gerstner water, wind-swayed grass, leaf and conifer cards, an engine handoff GLB
   and its Unreal import script) in the project; `unity_export` writes the open page's scene as a Unity 6 project.

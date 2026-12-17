@@ -151,7 +151,8 @@ const SCRIPT = /(?:^|\s)(?:node|bun|deno|tsx|ts-node|python3?)\s+(?:run\s+)?(?:-
     is directly there: a same-named page in another folder of a worktree counted), or from a folder the command cd's into. */
 function namesOf(file: string, from: string, commands: string[]): string[] {
   const dirs = [from, ...commands.flatMap(c => { const m = /^\s*cd\s+(['"]?)([^'"\s]+)\1\s*$/.exec(c); return m ? [resolve(from, m[2]!)] : []; })];
-  return [file, ...dirs.map(d => relative(d, file)).filter(r => r && !r.startsWith("..") && !isAbsolute(r))];
+  const raw = [file, ...dirs.map(d => relative(d, file)).filter(r => r && !r.startsWith("..") && !isAbsolute(r))];
+  return [...new Set(raw.flatMap(n => n.includes("\\") ? [n, n.replace(/\\/g, "/")] : [n]))];
 }
 function writes(commands: string, file: string, cwd: string): boolean {
   const list = segments(commands), names = namesOf(file, cwd, list);
@@ -162,7 +163,8 @@ function writes(commands: string, file: string, cwd: string): boolean {
     const script = READS.test(c) ? undefined : SCRIPT.exec(c)?.[2];
     // a generator's source names the page from its own folder, or from where it runs
     const source = script && readOr(resolve(cwd, script));
-    return !!source && namesOf(file, dirname(resolve(cwd, script!)), []).concat(relative(cwd, file))
+    const rel = relative(cwd, file);
+    return !!source && namesOf(file, dirname(resolve(cwd, script!)), []).concat(rel.includes("\\") ? [rel, rel.replace(/\\/g, "/")] : [rel])
       .some(n => new RegExp(`(?:^|[^\\w.-])(?:\\./)?${esc(n)}(?:$|[^\\w.-])`).test(source));
   });
 }
@@ -198,7 +200,7 @@ function remind(): never {
   const roots = [cwd, ...pages.map(p => dirname(p))], mine = opened();
   const ran = !!mine && roots.some(r => { const p = real(r); return mine.some(o => p === o || p.startsWith(o + sep)); });
   if (ran) quiet();
-  const rel = relative(cwd, pages[0]!);
+  const rel = relative(cwd, pages[0]!).replace(/\\/g, "/");
   deliver(REMIND(rel && !rel.startsWith("..") && !isAbsolute(rel) ? rel : pages[0]!));
 }
 

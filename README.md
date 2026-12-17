@@ -197,6 +197,10 @@ Each skill is a `SKILL.md` your agent can load when the task matches. In Claude 
 | `threejs-visual-regression` | Diff a scene before and after a change |
 | `threejs-glb-audit` | Check and shrink .glb, .gltf and USD models |
 | `threejs-to-unity`, `threejs-to-unreal` | Move a three.js scene into Unity 6 or Unreal Engine 5 |
+| `2d-game` | Build a React + TypeScript + Phaser game, use the browser harness for screenshots and exact playtests, and package it with Capacitor for iOS and Android |
+| [`playable-ads`](skills/playable-ads/SKILL.md) | Turn a brief and assets into an engine-agnostic HTML5 playable ad; package HTML or ZIP with network-specific CTAs and static upload checks |
+| `paprika-loop-2d` | Run a timed builder/judge loop for a flat 2D game with `loop --2d` |
+| `paprika-loop-swarm` | Run a timed, unattended multi-agent 3D swarm loop in isolated git worktrees with `paprika3d swarm` (uses tokens much faster than `paprika-loop`; macOS/Linux, Python 3.10+ stdlib only; System 1 models optional and off by default) |
 | `paprika-make`, `paprika-loop`, `paprika-publish` | Make a game from one request, keep improving it for a set time, publish it |
 | `papercraft` | A pop-up papercraft look for any subject: printed cards on hinges, soft coloured shadows, a tilt-shift lens ([xikhar/papercraft](https://github.com/xikhar/papercraft), MIT) |
 | `pixel-diorama` | Detailed, rotatable three.js dioramas in classic pixel art (palette snap, dither, ink contour) or stroked toon / cel, with a toy-scale animated cast ([sloemo01/diorama](https://github.com/sloemo01/diorama), MIT) |
@@ -232,6 +236,9 @@ Each skill is a `SKILL.md` your agent can load when the task matches. In Claude 
 | `fixing-accessibility` | Audit and fix HTML accessibility issues (ARIA, keyboard navigation, focus, contrast, forms) ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
 | `fixing-metadata` | Audit and fix HTML metadata, canonical URLs, Open Graph, Twitter cards, favicons and JSON-LD ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
 | `fixing-motion-performance` | Diagnose and fix CSS/JS animation jank, layout thrashing and scroll-linked motion ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
+| `game-telemetry` | Granular game telemetry and event hooks, measured onboarding funnel, PostHog + R2 mirror data pipeline (D1-D90 retention, CVR, ARPU/ARPPU), automated pipeline tests and live-feedback agent hillclimbing for three.js and React/TypeScript/Capacitor games (MIT) |
+| `player-identity` | Persistent guest UUID and optional verified accounts for three.js and React/TypeScript/Capacitor games; PostHog links guest history to the first verified account per install (MIT) |
+| `referral-attribution` | Consented referral and campaign links for three.js and Capacitor games, shared PostHog/R2 attribution, and server-only Meta web conversions (MIT) |
 
 ### How do I install a three.js skill in Claude Code, Codex or Cursor?
 
@@ -363,8 +370,8 @@ Here the mesh named `badge` must cover at least 1% of the canvas. The exact thre
 
 Public 0.5.x builds send no daily tool summary. From 0.6.0, **basic summaries are on by default**. Before starting the MCP server you can run `npx -y paprika3d@0.6.0 usage disable` to turn off both new tiers. To also stop the existing pings and voluntary reports, set `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` in the server environment. Either setting overrides your saved choice.
 
-- **Basic** counts which tools ran, returned normally, had errors or took at least one or ten seconds once execution starts (excluding queue wait). It records whether three.js, declared React Three Fiber or WebGPU appeared, and whether a picture request returned an image or text alone. A tool counts once in each applicable category per UTC day.
-- **Diagnostics** requires your confirmation in a terminal. It adds fixed flags for tool discovery, selected features, inspecting the page you opened, saved checks and test outcomes, performance warnings, broad errors and subsequent attempts. Comparisons happen on your machine. Neither tier sends a conversation, project name, file, URL, argument value, code, screenshot, raw error or ordered list of calls.
+- **Basic** counts which tools ran, returned normally, had errors (from 0.7.0, including fixed error categories and `open`/`look` retries) or took at least one or ten seconds once execution starts (excluding queue wait). It records whether three.js, declared React Three Fiber or WebGPU appeared, and whether a picture request returned an image or text alone. A tool counts once in each applicable category per UTC day.
+- **Diagnostics** requires your confirmation in a terminal. It adds fixed flags for tool discovery, selected features, inspecting the page you opened, saved checks and test outcomes, and performance warnings (in 0.6.0, error categories and retries were also under Diagnostics). Comparisons happen on your machine. Neither tier sends a conversation, project name, file, URL, argument value, code, screenshot, raw error or ordered list of calls.
 - Starting with the first eligible tool reply (or tool discovery for diagnostics), the server sends best-effort updates in the background. Your account counts once per tool per UTC day. Each summary includes the date, a random token that changes daily, the release, broad MCP client family and whether it is your first measured tool day. That date can be later than installation. The service uses a separate daily keyed hash of your IP address to limit uploads. After midnight UTC, the next valid submission or authorized report request combines prior days into totals, removes those tokens and rate counters, and deletes totals older than 90 days. Cleanup waits while the service is idle.
 
 Run `npx -y paprika3d@0.6.0 usage status` to check your setting, `npx -y paprika3d@0.6.0 usage preview` to see sample payloads and the flag order, `npx -y paprika3d@0.6.0 usage enable` to opt into diagnostics or `npx -y paprika3d@0.6.0 usage basic` to use just the basic tier. The choice applies across projects for this operating system account. Restart MCP clients after changing it. Disabling stops future summaries and cannot recall previously sent data.

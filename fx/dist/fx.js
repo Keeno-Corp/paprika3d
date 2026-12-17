@@ -1,4 +1,4 @@
-// @paprika3d/game-fx 0.6.0, written by paprika3d's open tool: ship it with the page; each open rewrites it unless it is newer
+// @paprika3d/game-fx 0.7.0, written by paprika3d's open tool: ship it with the page; each open rewrites it unless it is newer
 // every export's signature and docs: fx.d.ts beside this file
 /*! water(): the Gerstner spectrum and the fixed-point inversion of the sideways push follow WaterThreeJS (https://github.com/achrefelouafi/WaterThreeJS), under this licence:
 
@@ -24,14 +24,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
-var __require = /* @__PURE__ */ ((x) => typeof require !== "undefined" ? require : typeof Proxy !== "undefined" ? new Proxy(x, {
-  get: (a, b) => (typeof require !== "undefined" ? require : a)[b]
-}) : x)(function(x) {
-  if (typeof require !== "undefined")
-    return require.apply(this, arguments);
-  throw Error('Dynamic require of "' + x + '" is not supported');
-});
-
 var RATE = 44100;
 var presets = {
   coin: { frequency: 1200, shape: 1, sustain: 0.05, release: 0.2, pitchJump: 600, pitchJumpTime: 0.05 },
@@ -239,7 +231,7 @@ var tex = {
     const f = font.includes("px") ? font : `bold ${size}px ${font}`;
     const w = canvas(1)[1];
     w.font = f;
-    const m = w.measureText(text), up = m.actualBoundingBoxAscent, dn = m.actualBoundingBoxDescent;
+    const m = w.measureText(text), { actualBoundingBoxAscent: up, actualBoundingBoxDescent: dn } = m;
     const [c, x] = canvas(m.width + padding * 2, up + dn + padding * 2);
     if (background != null) {
       x.fillStyle = css(background);
@@ -305,7 +297,7 @@ var tex = {
     const lines = text.split(`
 `), lh = rows / lines.length;
     cols ||= Math.max(...lines.map((l) => l.length)) * 6;
-    const [b, bx] = canvas(cols * 8, rows * 8), [s, sx] = canvas(cols, rows);
+    const [b, bx] = canvas(cols * 8, rows * 8), [, sx] = canvas(cols, rows);
     bx.font = `bold ${lh * 8}px monospace`;
     bx.textAlign = "center";
     bx.fillStyle = "#fff";
@@ -326,10 +318,10 @@ var tex = {
     return into;
   },
   normal(texture, { strength = 2, invert = !!texture.userData.invert } = {}) {
-    const src = texture.image, W = src.width, H = src.height;
+    const src = texture.image, { width: W, height: H } = src;
     const d = src.getContext("2d").getImageData(0, 0, W, H).data, s = strength * W / 256 * (invert ? -1 : 1);
-    const hgt = (x2, y) => {
-      const i = ((y + H) % H * W + (x2 + W) % W) * 4;
+    const hgt = (x, y) => {
+      const i = ((y + H) % H * W + (x + W) % W) * 4;
       return (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) / 255;
     };
     const [c, x] = canvas(W, H), img = x.createImageData(W, H), o = img.data;
@@ -561,8 +553,8 @@ void main() {`).replace("#include <map_particle_fragment>", `vec2 fq = vec2( gl_
     const build = (T, PointsNode) => {
       const viewport = new THREE.Vector4;
       const g = this.geometry.attributes, mk = (a) => new InstancedInterleavedBuffer(a.array, a.itemSize);
-      const buffers2 = [g.position, g.color, g.fxv, g.fxd].map((a) => mk(a));
-      const [P, C, V, D] = buffers2.map((b, i) => T.instancedBufferAttribute(b, ["vec3", "vec4", "vec4", "vec3"][i]));
+      const buffers = [g.position, g.color, g.fxv, g.fxd].map((a) => mk(a));
+      const [P, C, V, D] = buffers.map((b, i) => T.instancedBufferAttribute(b, ["vec3", "vec4", "vec4", "vec3"][i]));
       const { uniform, vec2, vec4, float, uv, texture, modelViewMatrix, length, atan, cos, sin, min, max, select, abs, step, mod, floor, mix, varying } = T;
       const k = uniform(this.k.value), persp = uniform(1);
       const mv = modelViewMatrix.mul(vec4(P, 1)).xyz, vv = modelViewMatrix.mul(vec4(V.xyz, 0)).xyz.mul(V.w);
@@ -586,7 +578,7 @@ void main() {`).replace("#include <map_particle_fragment>", `vec2 fq = vec2( gl_
         persp.value = camera.isPerspectiveCamera ? 1 : 0;
       };
       this.add(sprite);
-      this.gpu = { sprite, buffers: buffers2, k, persp };
+      this.gpu = { sprite, buffers, k, persp };
       old.visible = false;
       this.update(0);
     };
@@ -910,8 +902,8 @@ function stage(container = document.body, o = {}) {
       env.background = new Color4(o.env);
     else {
       env.add(new Mesh2(new BoxGeometry(10, 10, 10), new MeshBasicMaterial2({ color: 7829367, side: BackSide })));
-      for (const [w2, h, d, x, y, z, k] of [[6, 0.1, 6, 0, 4.9, 0, 4], [0.1, 4, 6, -4.9, 1, 0, 6], [0.1, 4, 3, 4.9, 1, 2, 3], [4, 3, 0.1, 0, 1, -4.9, 2]]) {
-        const m = new Mesh2(new BoxGeometry(w2, h, d), new MeshBasicMaterial2({ color: new Color4().setScalar(k) }));
+      for (const [w, h, d, x, y, z, k] of [[6, 0.1, 6, 0, 4.9, 0, 4], [0.1, 4, 6, -4.9, 1, 0, 6], [0.1, 4, 3, 4.9, 1, 2, 3], [4, 3, 0.1, 0, 1, -4.9, 2]]) {
+        const m = new Mesh2(new BoxGeometry(w, h, d), new MeshBasicMaterial2({ color: new Color4().setScalar(k) }));
         m.position.set(x, y, z);
         env.add(m);
       }
@@ -971,11 +963,11 @@ function stage(container = document.body, o = {}) {
     return c;
   };
   const resize = () => {
-    const body = container === document.body, w2 = body ? innerWidth : container.clientWidth, h = body ? innerHeight : container.clientHeight;
-    if (!w2 || !h)
+    const body = container === document.body, w = body ? innerWidth : container.clientWidth, h = body ? innerHeight : container.clientHeight;
+    if (!w || !h)
       return;
-    renderer.setSize(w2, h);
-    camera.aspect = w2 / h;
+    renderer.setSize(w, h);
+    camera.aspect = w / h;
     camera.updateProjectionMatrix();
   };
   addEventListener("resize", resize);
@@ -992,25 +984,25 @@ function uv(g, metresPerRepeat = 1, offset = 0) {
   const p = g.attributes.position, nr = g.attributes.normal, ix = g.index, n0 = p.count, src = [], idx = [], out = Array(n0 * 2).fill(0);
   const own = new Int8Array(n0).fill(-1), copies = new Map;
   for (let i = 0;i + 2 < (ix ? ix.count : n0); i += 3) {
-    const vs = [i, i + 1, i + 2].map((k) => ix ? ix.getX(k) : k), n = [0, 1, 2].map((c) => vs.reduce((s2, v2) => s2 + nr.getComponent(v2, c), 0));
+    const vs = [i, i + 1, i + 2].map((k) => ix ? ix.getX(k) : k), n = [0, 1, 2].map((c) => vs.reduce((s, v) => s + nr.getComponent(v, c), 0));
     const m = n.map(Math.abs), ax = m[0] > m[1] && m[0] > m[2] ? 0 : m[1] > m[2] ? 1 : 2, d = n[ax] < 0 ? -1 : 1, f = ax * 2 + (d + 1) / 2;
-    for (const v2 of vs) {
-      let o = own[v2] < 0 ? (own[v2] = f, v2) : own[v2] === f ? v2 : copies.get(v2 * 6 + f) ?? -1;
+    for (const v of vs) {
+      let o = own[v] < 0 ? (own[v] = f, v) : own[v] === f ? v : copies.get(v * 6 + f) ?? -1;
       if (o < 0)
-        copies.set(v2 * 6 + f, o = n0 + src.push(v2) - 1);
+        copies.set(v * 6 + f, o = n0 + src.push(v) - 1);
       idx.push(o);
-      const x = p.getX(v2) / metresPerRepeat, y = p.getY(v2) / metresPerRepeat, z = p.getZ(v2) / metresPerRepeat;
+      const x = p.getX(v) / metresPerRepeat, y = p.getY(v) / metresPerRepeat, z = p.getZ(v) / metresPerRepeat;
       out[o * 2] = (ax ? x * (ax > 1 ? d : 1) : -z * d) + offset / metresPerRepeat;
       out[o * 2 + 1] = ax === 1 ? -z * d : y;
     }
   }
   if (src.length) {
-    const grow = (a2) => {
-      const b2 = new BufferAttribute3(new a2.array.constructor((n0 + src.length) * a2.itemSize), a2.itemSize, a2.normalized);
-      for (let j = 0;j < b2.count; j++)
-        for (let c = 0;c < a2.itemSize; c++)
-          b2.setComponent(j, c, a2.getComponent(j < n0 ? j : src[j - n0], c));
-      return b2;
+    const grow = (a) => {
+      const b = new BufferAttribute3(new a.array.constructor((n0 + src.length) * a.itemSize), a.itemSize, a.normalized);
+      for (let j = 0;j < b.count; j++)
+        for (let c = 0;c < a.itemSize; c++)
+          b.setComponent(j, c, a.getComponent(j < n0 ? j : src[j - n0], c));
+      return b;
     };
     for (const k in g.attributes)
       g.setAttribute(k, grow(g.attributes[k]));
@@ -1025,37 +1017,37 @@ function uv(g, metresPerRepeat = 1, offset = 0) {
 import { Euler, InstancedMesh, Matrix4, PlaneGeometry as PlaneGeometry2, Quaternion as Quaternion2, Vector3 as Vector34 } from "three";
 var rng2 = (seed) => () => {
   seed = seed + 1831565813 | 0;
-  let t2 = Math.imul(seed ^ seed >>> 15, 1 | seed);
-  t2 = t2 + Math.imul(t2 ^ t2 >>> 7, 61 | t2) ^ t2;
-  return ((t2 ^ t2 >>> 14) >>> 0) / 4294967296;
+  let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+  return ((t ^ t >>> 14) >>> 0) / 4294967296;
 };
 var PI = Math.PI;
-var lerp = (a2, b2, t2) => a2 + (b2 - a2) * t2;
+var lerp = (a, b, t) => a + (b - a) * t;
 function field2(size, { seed = 1, octaves = 4, height = 5, scale = 50, base = 0, basins = [] } = {}) {
   const hash = (i, j) => rng2(Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ seed)() * 2 - 1;
   const noise = (x, z) => {
-    const i = Math.floor(x), j = Math.floor(z), u = x - i, v2 = z - j, a2 = u * u * (3 - 2 * u), b2 = v2 * v2 * (3 - 2 * v2);
-    return lerp(lerp(hash(i, j), hash(i + 1, j), a2), lerp(hash(i, j + 1), hash(i + 1, j + 1), a2), b2);
+    const i = Math.floor(x), j = Math.floor(z), u = x - i, v = z - j, a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v);
+    return lerp(lerp(hash(i, j), hash(i + 1, j), a), lerp(hash(i, j + 1), hash(i + 1, j + 1), a), b);
   };
   const smooth = (x, z) => {
     let h = base;
-    for (let o = 0, a2 = height, f = 1 / scale;o < octaves; o++, a2 /= 2, f *= 2)
-      h += noise(x * f, z * f) * a2;
+    for (let o = 0, a = height, f = 1 / scale;o < octaves; o++, a /= 2, f *= 2)
+      h += noise(x * f, z * f) * a;
     for (const [bx, bz, r, d] of basins)
       h -= d * Math.exp(-((x - bx) ** 2 + (z - bz) ** 2) / (r * r));
     return h;
   };
-  let seg = 0, w2 = size / 2;
+  let seg = 0, w = size / 2;
   const heightAt = (x, z) => {
-    const c = size / seg, u = (x + w2) / c, v2 = (z + w2) / c;
-    if (!(u > 0 && v2 > 0 && u < seg && v2 < seg))
+    const c = size / seg, u = (x + w) / c, v = (z + w) / c;
+    if (!(u > 0 && v > 0 && u < seg && v < seg))
       return smooth(x, z);
-    const H = (a2, b2) => smooth(a2 * c - w2, b2 * c - w2), k = +(u % 1 + v2 % 1 > 1), p = Math.floor(u) + k, q = Math.floor(v2) + k, t2 = 1 - 2 * k, h = H(p, q);
-    return lerp(h, H(p + t2, q), Math.abs(u - p)) + (H(p, q + t2) - h) * Math.abs(v2 - q);
+    const H = (a, b) => smooth(a * c - w, b * c - w), k = +(u % 1 + v % 1 > 1), p = Math.floor(u) + k, q = Math.floor(v) + k, t = 1 - 2 * k, h = H(p, q);
+    return lerp(h, H(p + t, q), Math.abs(u - p)) + (H(p, q + t) - h) * Math.abs(v - q);
   };
   const e = 0.1;
   return {
-    area: [-w2, -w2, w2, w2],
+    area: [-w, -w, w, w],
     heightAt,
     normalAt: (x, z) => new Vector34(heightAt(x - e, z) - heightAt(x + e, z), 2 * e, heightAt(x, z - e) - heightAt(x, z + e)).normalize(),
     geometry(segments) {
@@ -1071,7 +1063,7 @@ function field2(size, { seed = 1, octaves = 4, height = 5, scale = 50, base = 0,
 function place(n, o = {}) {
   const { on, seed = 1, minHeight = -Infinity, maxHeight = Infinity, maxSlope = 90, avoid, spacing = 0, jitter = 0, edge, scale = [1, 1], rotate, tilt = 0, stretch = 0 } = o;
   const [x0, z0, x1, z1] = o.area ?? on?.area ?? [-10, -10, 10, 10], r = rng2(seed), out = [];
-  const at = (k, m, a2, b2) => lerp(a2, b2, m > 1 ? (k + d(jitter / 2)) / (m - 1) : 0.5);
+  const at = (k, m, a, b) => lerp(a, b, m > 1 ? (k + d(jitter / 2)) / (m - 1) : 0.5);
   const cos = Math.cos(maxSlope * PI / 180), d = (m) => m && (r() * 2 - 1) * m, T = tilt * PI / 180;
   const add = (x, z) => {
     const y = on ? on.heightAt(x, z) : 0;
@@ -1090,7 +1082,7 @@ function place(n, o = {}) {
     });
   };
   if (typeof n === "number") {
-    for (let t2 = 0;out.length < n && t2 < n * 30; t2++)
+    for (let t = 0;out.length < n && t < n * 30; t++)
       add(lerp(x0, x1, r()), lerp(z0, z1, r()));
     if (out.length < n)
       console.error(`place: only ${out.length} of ${n} fit`);
@@ -1104,17 +1096,17 @@ function place(n, o = {}) {
   return out;
 }
 function instances(geometry, material, points, name) {
-  const m = new InstancedMesh(geometry, material, points.length), M = new Matrix4, q = new Quaternion2, E = new Euler, v2 = new Vector34, s2 = new Vector34;
-  points.forEach((p, i) => m.setMatrixAt(i, M.compose(v2.set(p.x, p.y, p.z), q.setFromEuler(E.set(p.rx ?? 0, p.ry, p.rz ?? 0)), s2.set(p.s * (p.sx ?? 1), p.s, p.s * (p.sz ?? 1)))));
+  const m = new InstancedMesh(geometry, material, points.length), M = new Matrix4, q = new Quaternion2, E = new Euler, v = new Vector34, s = new Vector34;
+  points.forEach((p, i) => m.setMatrixAt(i, M.compose(v.set(p.x, p.y, p.z), q.setFromEuler(E.set(p.rx ?? 0, p.ry, p.rz ?? 0)), s.set(p.s * (p.sx ?? 1), p.s, p.s * (p.sz ?? 1)))));
   m.name = name;
   return m;
 }
 import { Matrix4 as Matrix42, PerspectiveCamera as PerspectiveCamera2, Vector3 as Vector35 } from "three";
-function picture(v2) {
-  const [W, H] = v2.size ?? [1, 1], fov = v2.fov ?? 50;
+function picture(v) {
+  const [W, H] = v.size ?? [1, 1], fov = v.fov ?? 50;
   const camera = new PerspectiveCamera2(fov, W / H, 0.01, 1000);
-  camera.position.fromArray(v2.position);
-  camera.lookAt(...v2.lookAt ?? [0, 0, 0]);
+  camera.position.fromArray(v.position);
+  camera.lookAt(...v.lookAt ?? [0, 0, 0]);
   camera.updateMatrixWorld();
   const M = camera.matrixWorld.clone(), Mi = new Matrix42().copy(M).invert(), eye = new Vector35().setFromMatrixPosition(M);
   const forward = new Vector35(0, 0, -1).transformDirection(M), f = H / 2 / Math.tan(fov * Math.PI / 360);
@@ -1126,8 +1118,8 @@ function picture(v2) {
       return eye.clone().addScaledVector(d, depth / d.dot(forward));
     },
     ground(px, py, y = 0) {
-      const d = dir(px, py), t2 = (y - eye.y) / d.y;
-      return t2 > 0 ? eye.clone().addScaledVector(d, t2) : null;
+      const d = dir(px, py), t = (y - eye.y) / d.y;
+      return t > 0 ? eye.clone().addScaledVector(d, t) : null;
     },
     px(point) {
       const p = (point instanceof Vector35 ? point.clone() : new Vector35().fromArray(point)).applyMatrix4(Mi);
@@ -1280,7 +1272,7 @@ async function handoff(root, o = {}) {
     drop("background and environment map", "scene", "an HDRI Backdrop or Sky Light cubemap");
   if (o.renderer)
     Object.assign(post, { toneMapping: o.renderer.toneMapping, exposure: o.renderer.toneMappingExposure });
-  for (const p of (Array.isArray(o.composer) ? o.composer : o.composer?.passes ?? []).filter((p2) => p2.enabled !== false)) {
+  for (const p of (Array.isArray(o.composer) ? o.composer : o.composer?.passes ?? []).filter((p) => p.enabled !== false)) {
     const n = p.constructor.name;
     if (n === "RenderPass" || n === "OutputPass")
       continue;
@@ -1295,7 +1287,7 @@ async function handoff(root, o = {}) {
     three: `r${REVISION}`,
     units: "metres, Y up, as glTF; Unreal's importer converts to centimetres, Z up",
     objects,
-    animations: (o.animations ?? []).map((a2) => ({ name: a2.name, seconds: +a2.duration.toFixed(3) })),
+    animations: (o.animations ?? []).map((a) => ({ name: a.name, seconds: +a.duration.toFixed(3) })),
     post,
     dropped: [...dropped].map(([what, d]) => ({ what, ...d }))
   };
@@ -1322,21 +1314,21 @@ function withManifest(glb, manifest) {
 }
 import { Color as Color5, PlaneGeometry as PlaneGeometry3, Shape, Path, Vector2, Vector3 as Vector36 } from "three";
 var DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
-var ringArea = (p) => p.reduce((s2, [x, y], i) => {
-  const [u, v2] = p[(i + 1) % p.length];
-  return s2 + x * v2 - u * y;
+var ringArea = (p) => p.reduce((s, [x, y], i) => {
+  const [u, v] = p[(i + 1) % p.length];
+  return s + x * v - u * y;
 }, 0) / 2;
-function contours(mask, w2, h, simplify = 1) {
-  const on = (x, y) => x >= 0 && y >= 0 && x < w2 && y < h && mask[y * w2 + x] > 127;
-  const from = [], dir = [], out = new Map, W = w2 + 1;
+function contours(mask, w, h, simplify = 1) {
+  const on = (x, y) => x >= 0 && y >= 0 && x < w && y < h && mask[y * w + x] > 127;
+  const from = [], dir = [], out = new Map, W = w + 1;
   const edge = (vx, vy, d) => {
-    const v2 = vy * W + vx;
-    from.push(v2);
+    const v = vy * W + vx;
+    from.push(v);
     dir.push(d);
-    (out.get(v2) ?? out.set(v2, []).get(v2)).push(from.length - 1);
+    (out.get(v) ?? out.set(v, []).get(v)).push(from.length - 1);
   };
   for (let y = 0;y < h; y++)
-    for (let x = 0;x < w2; x++) {
+    for (let x = 0;x < w; x++) {
       if (!on(x, y))
         continue;
       if (!on(x, y - 1))
@@ -1356,14 +1348,14 @@ function contours(mask, w2, h, simplify = 1) {
     let e = e0;
     do {
       used[e] = 1;
-      const d = dir[e], v2 = from[e], x = v2 % W + DIRS[d][0], y = Math.floor(v2 / W) + DIRS[d][1];
-      ring.push([v2 % W, Math.floor(v2 / W)]);
+      const d = dir[e], v = from[e], x = v % W + DIRS[d][0], y = Math.floor(v / W) + DIRS[d][1];
+      ring.push([v % W, Math.floor(v / W)]);
       const next = out.get(y * W + x).filter((n) => !used[n] || n === e0);
-      e = [(d + 1) % 4, d, (d + 3) % 4].map((t2) => next.find((n) => dir[n] === t2)).find((n) => n !== undefined) ?? e0;
+      e = [(d + 1) % 4, d, (d + 3) % 4].map((t) => next.find((n) => dir[n] === t)).find((n) => n !== undefined) ?? e0;
     } while (e !== e0);
     rings.push(simplifyRing(ring.filter((p, i) => {
-      const a2 = ring[(i + ring.length - 1) % ring.length], b2 = ring[(i + 1) % ring.length];
-      return (p[0] - a2[0]) * (b2[1] - p[1]) !== (p[1] - a2[1]) * (b2[0] - p[0]);
+      const a = ring[(i + ring.length - 1) % ring.length], b = ring[(i + 1) % ring.length];
+      return (p[0] - a[0]) * (b[1] - p[1]) !== (p[1] - a[1]) * (b[0] - p[0]);
     }), simplify));
   }
   return rings;
@@ -1371,9 +1363,9 @@ function contours(mask, w2, h, simplify = 1) {
 function simplifyRing(p, tol) {
   if (tol <= 0 || p.length < 5)
     return p;
-  const far = p.reduce((b3, q, i) => Math.hypot(q[0] - p[0][0], q[1] - p[0][1]) > Math.hypot(p[b3][0] - p[0][0], p[b3][1] - p[0][1]) ? i : b3, 0);
-  const a2 = dp(p.slice(0, far + 1), tol), b2 = dp([...p.slice(far), p[0]], tol);
-  return [...a2.slice(0, -1), ...b2.slice(0, -1)];
+  const far = p.reduce((b, q, i) => Math.hypot(q[0] - p[0][0], q[1] - p[0][1]) > Math.hypot(p[b][0] - p[0][0], p[b][1] - p[0][1]) ? i : b, 0);
+  const a = dp(p.slice(0, far + 1), tol), b = dp([...p.slice(far), p[0]], tol);
+  return [...a.slice(0, -1), ...b.slice(0, -1)];
 }
 function dp(p, tol) {
   const [ax, ay] = p[0], [bx, by] = p[p.length - 1], len = Math.hypot(bx - ax, by - ay);
@@ -1395,12 +1387,12 @@ var inside = ([x, y], p) => {
   return r;
 };
 function shapesOf(rings, { scale = 1, flipY = true } = {}) {
-  const v2 = (p) => p.map(([x, y]) => new Vector2(x * scale, (flipY ? -y : y) * scale));
-  const outer = rings.filter((r) => ringArea(r) > 0).sort((a2, b2) => ringArea(a2) - ringArea(b2)), shapes = outer.map((r) => new Shape(v2(r)));
+  const v = (p) => p.map(([x, y]) => new Vector2(x * scale, (flipY ? -y : y) * scale));
+  const outer = rings.filter((r) => ringArea(r) > 0).sort((a, b) => ringArea(a) - ringArea(b)), shapes = outer.map((r) => new Shape(v(r)));
   for (const hole of rings.filter((r) => ringArea(r) < 0)) {
     const mid = [(hole[0][0] + hole[1][0]) / 2, (hole[0][1] + hole[1][1]) / 2], i = outer.findIndex((o) => inside(mid, o));
     if (i >= 0)
-      shapes[i].holes.push(new Path(v2(hole)));
+      shapes[i].holes.push(new Path(v(hole)));
   }
   return shapes;
 }
@@ -1413,69 +1405,69 @@ async function pixels(src) {
     await i.decode();
     img = i;
   }
-  const w2 = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
   const c = document.createElement("canvas");
-  c.width = w2;
+  c.width = w;
   c.height = h;
   const x = c.getContext("2d", { willReadFrequently: true });
   x.drawImage(img, 0, 0);
-  return { data: x.getImageData(0, 0, w2, h).data, w: w2, h };
+  return { data: x.getImageData(0, 0, w, h).data, w, h };
 }
 async function trace(src, { colour, tolerance = 40, invert = false, simplify = 1, minArea = 4, scale = 1 } = {}) {
-  const { data, w: w2, h } = await pixels(src), at = (i) => [data[i * 4], data[i * 4 + 1], data[i * 4 + 2]];
+  const { data, w, h } = await pixels(src), at = (i) => [data[i * 4], data[i * 4 + 1], data[i * 4 + 2]];
   let ref, match;
   if (colour !== undefined) {
     const hex = new Color5(colour).getHex();
     ref = [hex >> 16, hex >> 8 & 255, hex & 255];
     match = true;
   } else {
-    const corners = [0, w2 - 1, (h - 1) * w2, h * w2 - 1].map(at), key = (c) => c.join();
-    ref = corners.reduce((b2, c) => corners.filter((d) => key(d) === key(c)).length > corners.filter((d) => key(d) === key(b2)).length ? c : b2);
+    const corners = [0, w - 1, (h - 1) * w, h * w - 1].map(at), key = (c) => c.join();
+    ref = corners.reduce((b, c) => corners.filter((d) => key(d) === key(c)).length > corners.filter((d) => key(d) === key(b)).length ? c : b);
     match = false;
   }
-  const mask = new Uint8Array(w2 * h), m = document.createElement("canvas");
-  m.width = w2;
+  const mask = new Uint8Array(w * h), m = document.createElement("canvas");
+  m.width = w;
   m.height = h;
-  const mc = m.getContext("2d"), md = mc.createImageData(w2, h);
-  for (let i = 0;i < w2 * h; i++) {
-    const [r, g, b2] = at(i), near = Math.hypot(r - ref[0], g - ref[1], b2 - ref[2]) <= tolerance;
+  const mc = m.getContext("2d"), md = mc.createImageData(w, h);
+  for (let i = 0;i < w * h; i++) {
+    const [r, g, b] = at(i), near = Math.hypot(r - ref[0], g - ref[1], b - ref[2]) <= tolerance;
     mask[i] = near === match !== invert ? 255 : 0;
     md.data.fill(mask[i], i * 4, i * 4 + 3);
     md.data[i * 4 + 3] = 255;
   }
   mc.putImageData(md, 0, 0);
-  const rings = contours(mask, w2, h, simplify).filter((r) => Math.abs(ringArea(r)) >= minArea);
-  return { shapes: shapesOf(rings, { scale }), mask: m, width: w2, height: h };
+  const rings = contours(mask, w, h, simplify).filter((r) => Math.abs(ringArea(r)) >= minArea);
+  return { shapes: shapesOf(rings, { scale }), mask: m, width: w, height: h };
 }
 async function heightfield(src, opts) {
   return heightsOf(await pixels(src), opts);
 }
-function heightsOf({ data, w: w2, h }, { size, height, base = 0 }) {
-  const depth = size * h / w2, hx = size / 2, hz = depth / 2;
+function heightsOf({ data, w, h }, { size, height, base = 0 }) {
+  const depth = size * h / w, hx = size / 2, hz = depth / 2;
   const H = (i, j) => {
-    const k = (Math.min(h - 1, Math.max(0, j)) * w2 + Math.min(w2 - 1, Math.max(0, i))) * 4;
+    const k = (Math.min(h - 1, Math.max(0, j)) * w + Math.min(w - 1, Math.max(0, i))) * 4;
     return base + height * (0.2126 * data[k] + 0.7152 * data[k + 1] + 0.0722 * data[k + 2]) / 255;
   };
   const smooth = (x, z) => {
-    const u = Math.min(w2 - 1, Math.max(0, (x + hx) / size * (w2 - 1))), v2 = Math.min(h - 1, Math.max(0, (z + hz) / depth * (h - 1)));
-    const i = Math.floor(u), j = Math.floor(v2), a2 = u - i, b2 = v2 - j;
-    return (H(i, j) * (1 - a2) + H(i + 1, j) * a2) * (1 - b2) + (H(i, j + 1) * (1 - a2) + H(i + 1, j + 1) * a2) * b2;
+    const u = Math.min(w - 1, Math.max(0, (x + hx) / size * (w - 1))), v = Math.min(h - 1, Math.max(0, (z + hz) / depth * (h - 1)));
+    const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
+    return (H(i, j) * (1 - a) + H(i + 1, j) * a) * (1 - b) + (H(i, j + 1) * (1 - a) + H(i + 1, j + 1) * a) * b;
   };
   let sx = 0, sz = 0;
   const heightAt = (x, z) => {
-    const cx = size / sx, cz = depth / sz, u = (x + hx) / cx, v2 = (z + hz) / cz;
-    if (!(u > 0 && v2 > 0 && u < sx && v2 < sz))
+    const cx = size / sx, cz = depth / sz, u = (x + hx) / cx, v = (z + hz) / cz;
+    if (!(u > 0 && v > 0 && u < sx && v < sz))
       return smooth(x, z);
-    const M = (a2, b2) => smooth(a2 * cx - hx, b2 * cz - hz), k = +(u % 1 + v2 % 1 > 1), p = Math.floor(u) + k, q = Math.floor(v2) + k, t2 = 1 - 2 * k, m = M(p, q);
-    return m + (M(p + t2, q) - m) * Math.abs(u - p) + (M(p, q + t2) - m) * Math.abs(v2 - q);
+    const M = (a, b) => smooth(a * cx - hx, b * cz - hz), k = +(u % 1 + v % 1 > 1), p = Math.floor(u) + k, q = Math.floor(v) + k, t = 1 - 2 * k, m = M(p, q);
+    return m + (M(p + t, q) - m) * Math.abs(u - p) + (M(p, q + t) - m) * Math.abs(v - q);
   };
-  const e = size / w2;
+  const e = size / w;
   return {
     area: [-hx, -hz, hx, hz],
     heightAt,
     normalAt: (x, z) => new Vector36(heightAt(x - e, z) - heightAt(x + e, z), 2 * e, heightAt(x, z - e) - heightAt(x, z + e)).normalize(),
     geometry(segments) {
-      const rows = Math.max(1, Math.round(segments * h / w2));
+      const rows = Math.max(1, Math.round(segments * h / w));
       const g = new PlaneGeometry3(size, depth, segments, rows).rotateX(-Math.PI / 2), p = g.attributes.position;
       for (let i = 0;i < p.count; i++)
         p.setY(i, smooth(p.getX(i), p.getZ(i)));
@@ -1598,43 +1590,43 @@ function water(options = {}) {
   const o = { size: 200, segments: 160, speed: 1, wind: [1, 0.55], seed: 1, ...PRESETS.ocean, ...PRESETS[options.preset ?? "ocean"], ...options };
   const n = Math.max(1, Math.min(32, Math.round(o.waves)));
   const r = tex.rng(o.seed), base = Math.atan2(o.wind[1], o.wind[0]), cell = o.size / Math.max(1, o.segments);
-  const A = [], B = [], S2 = { R: [], RB: [], G: [] };
+  const A = [], B = [], S = { R: [], RB: [], G: [] };
   let k = 2 * Math.PI / o.wavelength, amp = o.amplitude;
   for (let i = 0;i < n; i++) {
     const side = (i * 0.618034 + r() * 0.25) % 1 * 2 - 1;
-    const angle = base + side * o.spread * (1 + 0.6 * i / Math.max(n - 1, 1)), kk = k * (0.9 + 0.2 * r()), a3 = amp * (0.85 + 0.3 * r());
-    A.push(Math.cos(angle), Math.sin(angle), kk, a3);
-    B.push(Math.sqrt(9.81 * kk) * o.speed, r() * 2 * Math.PI, o.choppy / Math.max(kk * a3 * n, 0.001), drawn(kk, cell));
+    const angle = base + side * o.spread * (1 + 0.6 * i / Math.max(n - 1, 1)), kk = k * (0.9 + 0.2 * r()), a = amp * (0.85 + 0.3 * r());
+    A.push(Math.cos(angle), Math.sin(angle), kk, a);
+    B.push(Math.sqrt(9.81 * kk) * o.speed, r() * 2 * Math.PI, o.choppy / Math.max(kk * a * n, 0.001), drawn(kk, cell));
     k *= 1.19;
     amp *= 0.82;
   }
   let slope = A[(n - 1) * 4 + 2] * A[(n - 1) * 4 + 3];
   for (let i = 0;i < RIPPLES; i++) {
     const angle = base + (r() * 2 - 1) * Math.min(2.6, o.spread * 2), kk = k * (0.9 + 0.2 * r());
-    S2.R.push(Math.cos(angle), Math.sin(angle), kk, slope / kk);
-    S2.RB.push(Math.sqrt(9.81 * kk) * o.speed, r() * 2 * Math.PI, 0, 0);
+    S.R.push(Math.cos(angle), Math.sin(angle), kk, slope / kk);
+    S.RB.push(Math.sqrt(9.81 * kk) * o.speed, r() * 2 * Math.PI, 0, 0);
     k *= 1.23;
     slope *= 0.92;
   }
   for (const m of [5.3, 8.9, 13.7, 3.1, 4.7, 7.3, 3.7, 5.9, 4.3, 6.1]) {
     const angle = r() * 2 * Math.PI;
-    S2.G.push(Math.cos(angle), Math.sin(angle), 2 * Math.PI / (o.wavelength * m), r() * 2 * Math.PI);
+    S.G.push(Math.cos(angle), Math.sin(angle), 2 * Math.PI / (o.wavelength * m), r() * 2 * Math.PI);
   }
-  S2.G.push(o.wavelength * 0.22, 0, 0, 0);
+  S.G.push(o.wavelength * 0.22, 0, 0, 0);
   const shore = o.shore ? shoreOf(o.shore, o) : undefined;
   const flow = o.flow ? flowOf(o.flow, o.size) : undefined;
   const rip = o.ripples ? ripplesOf(o.ripples === true ? {} : o.ripples, o.size) : undefined;
   const own = ownNodes(THREE3);
-  const material = own ? nodeWater(own.NodeMaterial, own.T, n, A, B, S2, o, shore, flow, rip) : glslWater(n, A, B, S2, o, shore, flow, rip);
+  const material = own ? nodeWater(own.NodeMaterial, own.T, n, A, B, S, o, shore, flow, rip) : glslWater(n, A, B, S, o, shore, flow, rip);
   const mesh = new Mesh3(new PlaneGeometry4(o.size, o.size, o.segments, o.segments).rotateX(-Math.PI / 2), material);
   if (shore?.bake) {
-    const bake2 = shore.bake, before = mesh.onBeforeRender;
+    const bake = shore.bake, before = mesh.onBeforeRender;
     let at = "";
     const rebake = () => {
       const e = mesh.matrixWorld.elements, key = `${e[12]},${e[13]},${e[14]}`;
       if (key !== at) {
         at = key;
-        bake2(e[12], e[13], e[14]);
+        bake(e[12], e[13], e[14]);
       }
     };
     rebake();
@@ -1673,66 +1665,66 @@ function water(options = {}) {
   mesh.time = 0;
   mesh.frustumCulled = false;
   if (!own)
-    nodesOnWebGPU(mesh, (NodeMaterial, T, old) => {
-      const m = nodeWater(NodeMaterial, T, n, A, B, S2, o, shore, flow, rip);
+    nodesOnWebGPU(mesh, (NodeMaterial, T) => {
+      const m = nodeWater(NodeMaterial, T, n, A, B, S, o, shore, flow, rip);
       m.userData.fxSetTime(mesh.time);
       return m;
     });
-  const s2 = { dx: 0, dy: 0, dz: 0 };
-  const fieldAt = (j, x, z, t2) => {
+  const s = { dx: 0, dy: 0, dz: 0 };
+  const fieldAt = (j, x, z, t) => {
     let g = 0;
     for (let i = j;i < j + 3; i++)
-      g += Math.sin(S2.G[i * 4 + 2] * (S2.G[i * 4] * x + S2.G[i * 4 + 1] * z) + S2.G[i * 4 + 3] + t2 * 0.02);
+      g += Math.sin(S.G[i * 4 + 2] * (S.G[i * 4] * x + S.G[i * 4 + 1] * z) + S.G[i * 4 + 3] + t * 0.02);
     return smooth((g + 1.5) / 3);
   };
-  const wave = (x, z, t2) => {
+  const wave = (x, z, t) => {
     let dx = 0, dy = 0, dz = 0;
-    const e = 0.25 + 0.75 * fieldAt(0, x, z, t2), G = S2.G, bend = (i) => Math.sin(G[i * 4 + 2] * (G[i * 4] * x + G[i * 4 + 1] * z) + G[i * 4 + 3]);
+    const e = 0.25 + 0.75 * fieldAt(0, x, z, t), G = S.G, bend = (i) => Math.sin(G[i * 4 + 2] * (G[i * 4] * x + G[i * 4 + 1] * z) + G[i * 4 + 3]);
     const wx = x + G[40] * (bend(6) + bend(7)), wz = z + G[40] * (bend(8) + bend(9));
     for (let i = 0;i < n; i++) {
-      const ax = A[i * 4], az = A[i * 4 + 1], kk = A[i * 4 + 2], a3 = A[i * 4 + 3], q = B[i * 4 + 2], h = a3 * e * B[i * 4 + 3];
-      const arg = kk * (ax * wx + az * wz) + t2 * B[i * 4] + B[i * 4 + 1], sn = Math.sin(arg), c = Math.cos(arg);
+      const ax = A[i * 4], az = A[i * 4 + 1], kk = A[i * 4 + 2], a = A[i * 4 + 3], q = B[i * 4 + 2], h = a * e * B[i * 4 + 3];
+      const arg = kk * (ax * wx + az * wz) + t * B[i * 4] + B[i * 4 + 1], sn = Math.sin(arg), c = Math.cos(arg);
       dx += q * h * ax * c;
       dy += h * sn;
       dz += q * h * az * c;
     }
-    Object.assign(s2, { dx, dy, dz });
-    return s2;
+    Object.assign(s, { dx, dy, dz });
+    return s;
   };
-  const a2 = { ...s2 };
-  const sample = (x, z, t2) => {
+  const a = { ...s };
+  const sample = (x, z, t) => {
     if (!flow)
-      return wave(x, z, t2);
+      return wave(x, z, t);
     if (flow.v)
-      return wave(x - flow.v[0] * t2, z - flow.v[1] * t2, t2);
-    const [vx, vz] = flow.at(x, z), ph = t2 / FLOW_T + fieldAt(3, x, z, t2), f0 = ph - Math.floor(ph), f1 = ph + 0.5 - Math.floor(ph + 0.5), wb = Math.abs(1 - 2 * f0);
-    Object.assign(a2, wave(x - vx * f0 * FLOW_T, z - vz * f0 * FLOW_T, t2));
-    wave(x - vx * f1 * FLOW_T, z - vz * f1 * FLOW_T, t2);
-    for (const k2 of ["dx", "dy", "dz"])
-      s2[k2] = a2[k2] + (s2[k2] - a2[k2]) * wb;
-    return s2;
+      return wave(x - flow.v[0] * t, z - flow.v[1] * t, t);
+    const [vx, vz] = flow.at(x, z), ph = t / FLOW_T + fieldAt(3, x, z, t), f0 = ph - Math.floor(ph), f1 = ph + 0.5 - Math.floor(ph + 0.5), wb = Math.abs(1 - 2 * f0);
+    Object.assign(a, wave(x - vx * f0 * FLOW_T, z - vz * f0 * FLOW_T, t));
+    wave(x - vx * f1 * FLOW_T, z - vz * f1 * FLOW_T, t);
+    for (const k of ["dx", "dy", "dz"])
+      s[k] = a[k] + (s[k] - a[k]) * wb;
+    return s;
   };
   const rest = { x: 0, z: 0 };
-  const surface = (x, z, t2) => {
+  const surface = (x, z, t) => {
     syncFlow();
     const lx = x - mesh.position.x, lz = z - mesh.position.z;
     let rx = lx, rz = lz;
     for (let i = 0;i < 4; i++) {
-      sample(rx, rz, t2);
-      rx = lx - s2.dx;
-      rz = lz - s2.dz;
+      sample(rx, rz, t);
+      rx = lx - s.dx;
+      rz = lz - s.dz;
     }
-    sample(rx, rz, t2);
+    sample(rx, rz, t);
     rest.x = rx;
     rest.z = rz;
     if (rip)
-      s2.dy += rip.at(rx, rz);
-    return s2;
+      s.dy += rip.at(rx, rz);
+    return s;
   };
-  mesh.update = (t2) => {
-    mesh.time = t2;
-    mesh.material.userData.fxSetTime(t2);
-    rip?.advance(t2);
+  mesh.update = (t) => {
+    mesh.time = t;
+    mesh.material.userData.fxSetTime(t);
+    rip?.advance(t);
   };
   mesh.disturb = (x, z, radius = 1, strength = 0.3) => {
     if (!rip)
@@ -1740,10 +1732,10 @@ function water(options = {}) {
     surface(x, z, mesh.time);
     rip.disturb(rest.x, rest.z, radius, strength);
   };
-  mesh.height = (x, z, t2 = mesh.time) => mesh.position.y + surface(x, z, t2).dy;
+  mesh.height = (x, z, t = mesh.time) => mesh.position.y + surface(x, z, t).dy;
   const eps = Math.min(0.05, cell / 4);
-  mesh.normal = (x, z, t2 = mesh.time, out = new Vector37) => {
-    const gx = (mesh.height(x + eps, z, t2) - mesh.height(x - eps, z, t2)) / (2 * eps), gz = (mesh.height(x, z + eps, t2) - mesh.height(x, z - eps, t2)) / (2 * eps);
+  mesh.normal = (x, z, t = mesh.time, out = new Vector37) => {
+    const gx = (mesh.height(x + eps, z, t) - mesh.height(x - eps, z, t)) / (2 * eps), gz = (mesh.height(x, z + eps, t) - mesh.height(x, z - eps, t)) / (2 * eps);
     return out.set(-gx, 1, -gz).normalize();
   };
   mesh.current = (x, z) => {
@@ -1753,24 +1745,24 @@ function water(options = {}) {
     return flow.at(x - mesh.position.x, z - mesh.position.z);
   };
   const floated = new WeakMap;
-  mesh.float = (object, lift = 0, t2 = mesh.time, drift = 1) => {
+  mesh.float = (object, lift = 0, t = mesh.time, drift = 1) => {
     const p = object.position, t0 = floated.get(object);
-    if (flow && drift && t0 !== undefined && t2 > t0) {
-      const steps = Math.min(64, Math.ceil((t2 - t0) * 30)), dt = (t2 - t0) / steps * drift;
+    if (flow && drift && t0 !== undefined && t > t0) {
+      const steps = Math.min(64, Math.ceil((t - t0) * 30)), dt = (t - t0) / steps * drift;
       for (let i = 0;i < steps; i++) {
         const [ux, uz] = mesh.current(p.x, p.z), [vx, vz] = mesh.current(p.x + ux * dt / 2, p.z + uz * dt / 2);
         p.x += vx * dt;
         p.z += vz * dt;
       }
     }
-    floated.set(object, t2);
-    return p.y = mesh.height(p.x, p.z, t2) + lift;
+    floated.set(object, t);
+    return p.y = mesh.height(p.x, p.z, t) + lift;
   };
   return mesh;
 }
 var smooth = (x) => {
-  const t2 = Math.min(1, Math.max(0, x));
-  return t2 * t2 * (3 - 2 * t2);
+  const t = Math.min(1, Math.max(0, x));
+  return t * t * (3 - 2 * t);
 };
 var drawn = (k, cell) => smooth((2 * Math.PI / k / cell - 3) / 3);
 function shoreOf(src, o) {
@@ -1788,33 +1780,33 @@ function shoreOf(src, o) {
   const N = Math.min(512, Math.max(64, Math.ceil(size * 2))), data = new Uint16Array(N * N);
   const map = new DataTexture(data, N, N, RedFormat, HalfFloatType);
   map.magFilter = map.minFilter = LinearFilter;
-  const bake2 = (x0, y0, z0) => {
+  const bake = (x0, y0, z0) => {
     for (let j = 0;j < N; j++)
       for (let i = 0;i < N; i++)
         data[j * N + i] = DataUtils.toHalfFloat(at(x0 + ((i + 0.5) / N - 0.5) * size, z0 + (0.5 - (j + 0.5) / N) * size) - y0);
     map.needsUpdate = true;
   };
-  return { map, ...look, bake: bake2 };
+  return { map, ...look, bake };
 }
 var FLOW_T = 2;
 var TAU = 2 * Math.PI;
 var wrap = (x) => x - Math.floor(x / TAU) * TAU;
-function phasesAt(t2, n, A, B, S2, v2, out) {
-  const [vx, vz] = v2 ?? [0, 0];
+function phasesAt(t, n, A, B, S, v, out) {
+  const [vx, vz] = v ?? [0, 0];
   for (let i = 0;i < n; i++)
-    out.W[i] = wrap(B[i * 4 + 1] + (B[i * 4] - A[i * 4 + 2] * (A[i * 4] * vx + A[i * 4 + 1] * vz)) * t2);
+    out.W[i] = wrap(B[i * 4 + 1] + (B[i * 4] - A[i * 4 + 2] * (A[i * 4] * vx + A[i * 4 + 1] * vz)) * t);
   for (let i = 0;i < RIPPLES; i++)
-    out.R[i] = wrap(S2.RB[i * 4 + 1] + (S2.RB[i * 4] - S2.R[i * 4 + 2] * (S2.R[i * 4] * vx + S2.R[i * 4 + 1] * vz)) * t2);
+    out.R[i] = wrap(S.RB[i * 4 + 1] + (S.RB[i * 4] - S.R[i * 4 + 2] * (S.R[i * 4] * vx + S.R[i * 4 + 1] * vz)) * t);
   for (let i = 0;i < 10; i++)
-    out.G[i] = wrap(S2.G[i * 4 + 3] + ((i < 6 ? 0.02 : 0) - S2.G[i * 4 + 2] * (S2.G[i * 4] * vx + S2.G[i * 4 + 1] * vz)) * t2);
-  out.flow = t2 / FLOW_T - Math.floor(t2 / FLOW_T);
-  out.shore = wrap(1.7 * t2);
+    out.G[i] = wrap(S.G[i * 4 + 3] + ((i < 6 ? 0.02 : 0) - S.G[i * 4 + 2] * (S.G[i * 4] * vx + S.G[i * 4 + 1] * vz)) * t);
+  out.flow = t / FLOW_T - Math.floor(t / FLOW_T);
+  out.shore = wrap(1.7 * t);
   return out;
 }
 function flowOf(src, size) {
   if (Array.isArray(src))
     return src[0] || src[1] ? { v: [src[0], src[1]], size, at: () => [src[0], src[1]] } : undefined;
-  let W, H, ch, read, map, bake2;
+  let W, H, ch, read, map, bake;
   if (src.isTexture) {
     map = src;
     const img = map.image, d = img?.data;
@@ -1832,12 +1824,12 @@ function flowOf(src, size) {
     map = new DataTexture(data, W, H, RGFormat, HalfFloatType);
     map.magFilter = map.minFilter = LinearFilter;
     read = (i) => f[i];
-    bake2 = (x0, _y0, z0) => {
+    bake = (x0, _y0, z0) => {
       for (let j = 0;j < H; j++)
         for (let i = 0;i < W; i++) {
-          const v2 = at(x0 + ((i + 0.5) / W - 0.5) * size, z0 + (0.5 - (j + 0.5) / H) * size), k = (j * W + i) * 2;
+          const v = at(x0 + ((i + 0.5) / W - 0.5) * size, z0 + (0.5 - (j + 0.5) / H) * size), k = (j * W + i) * 2;
           for (let c = 0;c < 2; c++) {
-            data[k + c] = DataUtils.toHalfFloat(v2[c]);
+            data[k + c] = DataUtils.toHalfFloat(v[c]);
             f[k + c] = DataUtils.fromHalfFloat(data[k + c]);
           }
         }
@@ -1848,9 +1840,9 @@ function flowOf(src, size) {
   return {
     map,
     size,
-    bake: bake2,
+    bake,
     at: (x, z) => {
-      const u = (x / size + 0.5) * W - 0.5, v2 = (0.5 - z / size) * H - 0.5, i = Math.floor(u), j = Math.floor(v2), fu = u - i, fv = v2 - j;
+      const u = (x / size + 0.5) * W - 0.5, v = (0.5 - z / size) * H - 0.5, i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
       const one = (c) => (texel(i, j, c) * (1 - fu) + texel(i + 1, j, c) * fu) * (1 - fv) + (texel(i, j + 1, c) * (1 - fu) + texel(i + 1, j + 1, c) * fu) * fv;
       return [one(0), one(1)];
     }
@@ -1862,7 +1854,7 @@ function along(curve, speed) {
     let best = Infinity, tx = 1, tz = 0;
     for (let i = 0;i + 1 < pts.length; i++) {
       const [ax, az] = pts[i], [bx, bz] = pts[i + 1], ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez || 0.000000000001;
-      const t2 = Math.min(1, Math.max(0, ((x - ax) * ex + (z - az) * ez) / l2)), dx = ax + ex * t2 - x, dz = az + ez * t2 - z, d = dx * dx + dz * dz;
+      const t = Math.min(1, Math.max(0, ((x - ax) * ex + (z - az) * ez) / l2)), dx = ax + ex * t - x, dz = az + ez * t - z, d = dx * dx + dz * dz;
       if (d < best) {
         best = d;
         const l = Math.sqrt(l2);
@@ -1891,22 +1883,22 @@ function ripplesOf(r, waterSize) {
     let peak = 0;
     for (let j = 1;j < N - 1; j++)
       for (let k = j * N + 1, end = j * N + N - 1;k < end; k++) {
-        const v2 = h[k], nv = (v2 + v2 - p[k] + C2 * (h[k - 1] + h[k + 1] + h[k - N] + h[k + N] - 4 * v2)) * keep;
+        const v = h[k], nv = (v + v - p[k] + C2 * (h[k - 1] + h[k + 1] + h[k - N] + h[k + N] - 4 * v)) * keep;
         p[k] = nv;
         if (nv > peak)
           peak = nv;
         else if (-nv > peak)
           peak = -nv;
       }
-    for (let a2 = 1;a2 < N - 1; a2++) {
-      edge(a2, a2 + N);
-      edge((N - 1) * N + a2, (N - 2) * N + a2);
-      edge(a2 * N, a2 * N + 1);
-      edge(a2 * N + N - 1, a2 * N + N - 2);
+    for (let a = 1;a < N - 1; a++) {
+      edge(a, a + N);
+      edge((N - 1) * N + a, (N - 2) * N + a);
+      edge(a * N, a * N + 1);
+      edge(a * N + N - 1, a * N + N - 2);
     }
-    const t2 = h;
+    const t = h;
     h = p;
-    p = t2;
+    p = t;
     return peak;
   };
   const upload = () => {
@@ -1926,12 +1918,12 @@ function ripplesOf(r, waterSize) {
       const fu0 = x / size + 0.5, fv0 = 0.5 - z / size, fade = smooth(Math.min(fu0, 1 - fu0, fv0, 1 - fv0) * N / RIPPLE_FADE);
       if (fade <= 0)
         return 0;
-      const u = fu0 * N - 0.5, v2 = fv0 * N - 0.5, i = Math.floor(u), j = Math.floor(v2), fu = u - i, fv = v2 - j;
-      const cell = (a2, b2) => h[Math.min(N - 1, Math.max(0, b2)) * N + Math.min(N - 1, Math.max(0, a2))];
+      const u = fu0 * N - 0.5, v = fv0 * N - 0.5, i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
+      const cell = (a, b) => h[Math.min(N - 1, Math.max(0, b)) * N + Math.min(N - 1, Math.max(0, a))];
       return ((cell(i, j) * (1 - fu) + cell(i + 1, j) * fu) * (1 - fv) + (cell(i, j + 1) * (1 - fu) + cell(i + 1, j + 1) * fu) * fv) * fade;
     },
-    advance(t2) {
-      const now = Math.floor(t2 / dt + 0.000001);
+    advance(t) {
+      const now = Math.floor(t / dt + 0.000001);
       if (at === undefined || now <= at) {
         at = now;
         return;
@@ -1955,26 +1947,26 @@ function ripplesOf(r, waterSize) {
         upload();
     },
     disturb(x, z, radius, strength) {
-      const u = (x / size + 0.5) * N - 0.5, v2 = (0.5 - z / size) * N - 0.5, rc = Math.max(1.5, radius / dx);
-      for (let j = Math.max(1, Math.ceil(v2 - rc));j <= Math.min(N - 2, Math.floor(v2 + rc)); j++)
+      const u = (x / size + 0.5) * N - 0.5, v = (0.5 - z / size) * N - 0.5, rc = Math.max(1.5, radius / dx);
+      for (let j = Math.max(1, Math.ceil(v - rc));j <= Math.min(N - 2, Math.floor(v + rc)); j++)
         for (let i = Math.max(1, Math.ceil(u - rc));i <= Math.min(N - 2, Math.floor(u + rc)); i++) {
-          const d = Math.hypot(i - u, j - v2);
+          const d = Math.hypot(i - u, j - v);
           if (d >= rc)
             continue;
-          const w2 = 0.5 + 0.5 * Math.cos(Math.PI * d / rc), k = j * N + i;
-          h[k] += (strength - h[k]) * w2;
-          p[k] += (strength - p[k]) * w2;
+          const w = 0.5 + 0.5 * Math.cos(Math.PI * d / rc), k = j * N + i;
+          h[k] += (strength - h[k]) * w;
+          p[k] += (strength - p[k]) * w;
           live = dirty = true;
         }
     }
   };
 }
-function glslWater(n, A, B, S2, o, shore, flow, ripples) {
-  const gB = B.slice(), gRB = S2.RB.slice(), gG = S2.G.slice(), ph = { W: [], R: [], G: [], flow: 0, shore: 0 };
+function glslWater(n, A, B, S, o, shore, flow, ripples) {
+  const gB = B.slice(), gRB = S.RB.slice(), gG = S.G.slice(), ph = { W: [], R: [], G: [], flow: 0, shore: 0 };
   const uniforms = {
     uWaveA: { value: A },
     uWaveB: { value: gB },
-    uRipA: { value: S2.R },
+    uRipA: { value: S.R },
     uRipB: { value: gRB },
     uGust: { value: gG },
     uDeep: { value: new Color6(o.deep) },
@@ -2004,8 +1996,8 @@ function glslWater(n, A, B, S2, o, shore, flow, ripples) {
   const rv = ripples ? " fxDisp.y += fxRipple(position.xz);" : "", rg = ripples ? GLSL_RIPPLE : "";
   const rf = ripples ? `
 vec2 fxG = fxRippleSlope(vRest); fxN = normalize(vec3(fxN.x - fxG.x * fxN.y, fxN.y, fxN.z - fxG.y * fxN.y)); fxH += fxRipple(vRest);` : "";
-  material.userData.fxSetTime = (t2) => {
-    phasesAt(t2, n, A, B, S2, flow?.v, ph);
+  material.userData.fxSetTime = (t) => {
+    phasesAt(t, n, A, B, S, flow?.v, ph);
     for (let i = 0;i < n; i++)
       gB[i * 4 + 1] = ph.W[i];
     for (let i = 0;i < RIPPLES; i++)
@@ -2066,13 +2058,13 @@ fxNormal *= gl_FrontFacing ? 1.0 : - 1.0;
 vec3 normal = normalize(mat3(viewMatrix) * fxN) * faceDirection;
 vec3 nonPerturbedNormal = normal;`;
 }
-function nodeWater(NodeMaterial, T, n, A, B, S2, o, shore, flow, ripples) {
+function nodeWater(NodeMaterial, T, n, A, B, S, o, shore, flow, ripples) {
   const { Fn, uniform, vec2, vec3, vec4, float, sin, cos, mix, smoothstep, varying, texture, fwidth, sqrt, materialRoughness, positionGeometry, transformNormalToView, faceDirection, materialColor, materialOpacity, color } = T;
   const wave = Array.from({ length: n }, () => uniform(0)), rip = Array.from({ length: RIPPLES }, () => uniform(0));
   const gust = Array.from({ length: 10 }, () => uniform(0)), flowPh = uniform(0), shoreT = uniform(0), ph = { W: [], R: [], G: [], flow: 0, shore: 0 };
   const bend = (p) => {
-    const one = (i) => sin(p.x.mul(S2.G[i * 4 + 2] * S2.G[i * 4]).add(p.y.mul(S2.G[i * 4 + 2] * S2.G[i * 4 + 1])).add(gust[i]));
-    return p.add(vec2(one(6).add(one(7)), one(8).add(one(9))).mul(S2.G[40])).toVar();
+    const one = (i) => sin(p.x.mul(S.G[i * 4 + 2] * S.G[i * 4]).add(p.y.mul(S.G[i * 4 + 2] * S.G[i * 4 + 1])).add(gust[i]));
+    return p.add(vec2(one(6).add(one(7)), one(8).add(one(9))).mul(S.G[40])).toVar();
   };
   const terms = (q, each) => {
     const p = bend(q);
@@ -2082,10 +2074,10 @@ function nodeWater(NodeMaterial, T, n, A, B, S2, o, shore, flow, ripples) {
       each(ax, az, k, A[i * 4 + 3], B[i * 4 + 2], B[i * 4 + 3], sin(arg).toVar(), cos(arg).toVar());
     }
   };
-  const field3 = (p, j) => {
+  const field = (p, j) => {
     let g = float(0);
     for (let i = j;i < j + 3; i++) {
-      const G = S2.G.slice(i * 4, i * 4 + 4);
+      const G = S.G.slice(i * 4, i * 4 + 4);
       g = g.add(sin(p.x.mul(G[2] * G[0]).add(p.y.mul(G[2] * G[1])).add(gust[i])));
     }
     return smoothstep(-1.5, 1.5, g);
@@ -2095,63 +2087,63 @@ function nodeWater(NodeMaterial, T, n, A, B, S2, o, shore, flow, ripples) {
       return at(p);
     if (flow.v)
       return at(p);
-    const v2 = texture(flow.map, vec2(p.x.div(flow.size).add(0.5), float(0.5).sub(p.y.div(flow.size)))).level(0).rg.toVar();
-    const at0 = flowPh.add(field3(p, 3)).toVar(), f0 = at0.fract().toVar(), f1 = at0.add(0.5).fract();
-    return mix(at(p.sub(v2.mul(f0.mul(FLOW_T)))), at(p.sub(v2.mul(f1.mul(FLOW_T)))), float(1).sub(f0.mul(2)).abs());
+    const v = texture(flow.map, vec2(p.x.div(flow.size).add(0.5), float(0.5).sub(p.y.div(flow.size)))).level(0).rg.toVar();
+    const at0 = flowPh.add(field(p, 3)).toVar(), f0 = at0.fract().toVar(), f1 = at0.add(0.5).fract();
+    return mix(at(p.sub(v.mul(f0.mul(FLOW_T)))), at(p.sub(v.mul(f1.mul(FLOW_T)))), float(1).sub(f0.mul(2)).abs());
   };
-  const fade = (k, fp2) => float(1).sub(smoothstep(0.12, 0.45, fp2.mul(k / (2 * Math.PI)))).toVar();
+  const fade = (k, fp) => float(1).sub(smoothstep(0.12, 0.45, fp.mul(k / (2 * Math.PI)))).toVar();
   const displace = Fn(([p]) => {
     const d = vec3(0).toVar();
-    terms(p, (ax, az, _k, a2, q, g, s2, c2) => {
+    terms(p, (ax, az, _k, a, q, g, s, c) => {
       if (g > 0)
-        d.addAssign(vec3(c2.mul(q * a2 * g * ax), s2.mul(a2 * g), c2.mul(q * a2 * g * az)));
+        d.addAssign(vec3(c.mul(q * a * g * ax), s.mul(a * g), c.mul(q * a * g * az)));
     });
-    return d.mul(field3(p, 0).mul(0.75).add(0.25));
+    return d.mul(field(p, 0).mul(0.75).add(0.25));
   });
-  const surface = Fn(([p, fp2]) => {
-    const nrm2 = vec3(0, 1, 0).toVar(), jxx = float(1).toVar(), jzz = float(1).toVar(), jxz = float(0).toVar();
-    const e = field3(p, 0).mul(0.75).add(0.25).toVar(), gust2 = field3(p, 3).mul(0.8).add(0.2).toVar();
-    terms(p, (ax, az, k, a2, q, _g, s2, c2) => {
-      const ka = fade(k, fp2).mul(e).mul(k * a2);
-      nrm2.subAssign(vec3(c2.mul(ka).mul(ax), s2.mul(ka).mul(q), c2.mul(ka).mul(az)));
-      jxx.subAssign(s2.mul(ka).mul(q * ax * ax));
-      jzz.subAssign(s2.mul(ka).mul(q * az * az));
-      jxz.subAssign(s2.mul(ka).mul(q * ax * az));
+  const surface = Fn(([p, fp]) => {
+    const nrm = vec3(0, 1, 0).toVar(), jxx = float(1).toVar(), jzz = float(1).toVar(), jxz = float(0).toVar();
+    const e = field(p, 0).mul(0.75).add(0.25).toVar(), gust = field(p, 3).mul(0.8).add(0.2).toVar();
+    terms(p, (ax, az, k, a, q, _g, s, c) => {
+      const ka = fade(k, fp).mul(e).mul(k * a);
+      nrm.subAssign(vec3(c.mul(ka).mul(ax), s.mul(ka).mul(q), c.mul(ka).mul(az)));
+      jxx.subAssign(s.mul(ka).mul(q * ax * ax));
+      jzz.subAssign(s.mul(ka).mul(q * az * az));
+      jxz.subAssign(s.mul(ka).mul(q * ax * az));
     });
     for (let i = 0;i < RIPPLES; i++) {
-      const ax = S2.R[i * 4], az = S2.R[i * 4 + 1], k = S2.R[i * 4 + 2], a2 = S2.R[i * 4 + 3];
-      const c2 = cos(p.x.mul(k * ax).add(p.y.mul(k * az)).add(rip[i])).mul(fade(k, fp2)).mul(gust2).mul(k * a2);
-      nrm2.subAssign(vec3(c2.mul(ax), 0, c2.mul(az)));
+      const ax = S.R[i * 4], az = S.R[i * 4 + 1], k = S.R[i * 4 + 2], a = S.R[i * 4 + 3];
+      const c = cos(p.x.mul(k * ax).add(p.y.mul(k * az)).add(rip[i])).mul(fade(k, fp)).mul(gust).mul(k * a);
+      nrm.subAssign(vec3(c.mul(ax), 0, c.mul(az)));
     }
-    return vec4(nrm2.normalize(), jxx.mul(jzz).sub(jxz.mul(jxz)));
+    return vec4(nrm.normalize(), jxx.mul(jzz).sub(jxz.mul(jxz)));
   });
-  const tone = Fn(([p, fp2]) => {
-    const h2 = float(0).toVar(), lost = float(0).toVar();
-    const e = field3(p, 0).mul(0.75).add(0.25).toVar(), gust2 = field3(p, 3).mul(0.8).add(0.2).toVar();
-    terms(p, (_ax, _az, k, a2, _q, _g, s2) => {
-      const f = fade(k, fp2);
-      h2.addAssign(s2.mul(f).mul(e).mul(a2));
-      lost.addAssign(float(1).sub(f.mul(f)).mul(e.mul(e)).mul(k * a2 * k * a2));
+  const tone = Fn(([p, fp]) => {
+    const h = float(0).toVar(), lost = float(0).toVar();
+    const e = field(p, 0).mul(0.75).add(0.25).toVar(), gust = field(p, 3).mul(0.8).add(0.2).toVar();
+    terms(p, (_ax, _az, k, a, _q, _g, s) => {
+      const f = fade(k, fp);
+      h.addAssign(s.mul(f).mul(e).mul(a));
+      lost.addAssign(float(1).sub(f.mul(f)).mul(e.mul(e)).mul(k * a * k * a));
     });
     for (let i = 0;i < RIPPLES; i++) {
-      const k = S2.R[i * 4 + 2], f = fade(k, fp2);
-      lost.addAssign(float(1).sub(f.mul(f)).mul(gust2.mul(gust2)).mul((k * S2.R[i * 4 + 3]) ** 2));
+      const k = S.R[i * 4 + 2], f = fade(k, fp);
+      lost.addAssign(float(1).sub(f.mul(f)).mul(gust.mul(gust)).mul((k * S.R[i * 4 + 3]) ** 2));
     }
-    return vec2(h2, lost.mul(0.5));
+    return vec2(h, lost.mul(0.5));
   });
   const material = new NodeMaterial({ color: o.color, roughness: 0.12, metalness: 0, ...o.material });
   const rest = varying(positionGeometry.xz), fp = fwidth(rest).length();
-  let disp = flowed(positionGeometry.xz, displace).toVar(), w2 = flowed(rest, (q) => surface(q, fp)), tn = flowed(rest, (q) => tone(q, fp)), amp = o.amplitude;
-  let nrm = w2.xyz, th = tn.x;
+  let disp = flowed(positionGeometry.xz, displace).toVar(), w = flowed(rest, (q) => surface(q, fp)), tn = flowed(rest, (q) => tone(q, fp)), amp = o.amplitude;
+  let nrm = w.xyz, th = tn.x;
   if (ripples) {
     const { size: L, texel: e } = ripples;
     const at = (p) => {
-      const uv2 = vec2(p.x.div(L).add(0.5), float(0.5).sub(p.y.div(L))).toVar(), e2 = uv2.min(float(1).sub(uv2));
-      return texture(ripples.map, uv2).level(0).r.mul(smoothstep(0, ripples.fade, e2.x.min(e2.y)));
+      const uv = vec2(p.x.div(L).add(0.5), float(0.5).sub(p.y.div(L))).toVar(), e = uv.min(float(1).sub(uv));
+      return texture(ripples.map, uv).level(0).r.mul(smoothstep(0, ripples.fade, e.x.min(e.y)));
     };
     disp = disp.add(vec3(0, at(positionGeometry.xz), 0)).toVar();
     const gx = at(rest.add(vec2(e, 0))).sub(at(rest.sub(vec2(e, 0)))).div(2 * e), gz = at(rest.add(vec2(0, e))).sub(at(rest.sub(vec2(0, e)))).div(2 * e);
-    nrm = vec3(w2.x.sub(gx.mul(w2.y)), w2.y, w2.z.sub(gz.mul(w2.y)));
+    nrm = vec3(w.x.sub(gx.mul(w.y)), w.y, w.z.sub(gz.mul(w.y)));
     th = th.add(at(rest));
   }
   material.positionNode = positionGeometry.add(disp);
@@ -2160,7 +2152,7 @@ function nodeWater(NodeMaterial, T, n, A, B, S2, o, shore, flow, ripples) {
   const h = varying(disp.y);
   let c = mix(color(new Color6(o.deep)), materialColor.rgb, smoothstep(-1.6 * amp, 1.6 * amp, th).mul(0.75).add(0.25));
   if (o.foam != null)
-    c = mix(c, color(new Color6(o.foam)), float(1).sub(smoothstep(0.15, 0.55, w2.w)).mul(0.85));
+    c = mix(c, color(new Color6(o.foam)), float(1).sub(smoothstep(0.15, 0.55, w.w)).mul(0.85));
   if (shore) {
     const p = varying(positionGeometry.xz.add(disp.xz));
     const depth = h.sub(texture(shore.map, vec2(p.x.div(shore.size).add(0.5), float(0.5).sub(p.y.div(shore.size)))).r).toVar();
@@ -2171,8 +2163,8 @@ function nodeWater(NodeMaterial, T, n, A, B, S2, o, shore, flow, ripples) {
     }
   }
   material.colorNode = vec4(c, materialOpacity);
-  material.userData.fxSetTime = (t2) => {
-    phasesAt(t2, n, A, B, S2, flow?.v, ph);
+  material.userData.fxSetTime = (t) => {
+    phasesAt(t, n, A, B, S, flow?.v, ph);
     wave.forEach((u, i) => {
       u.value = ph.W[i];
     });
@@ -2189,7 +2181,7 @@ function nodeWater(NodeMaterial, T, n, A, B, S2, o, shore, flow, ripples) {
   return material;
 }
 import { Vector2 as Vector22, Vector3 as Vector38 } from "three";
-var pick = (v2, number, base) => v2 === undefined || v2 === false || v2 === null ? null : { ...base, ...typeof v2 === "number" ? { [number]: v2 } : typeof v2 === "object" ? v2 : {} };
+var pick = (v, number, base) => v === undefined || v === false || v === null ? null : { ...base, ...typeof v === "number" ? { [number]: v } : typeof v === "object" ? v : {} };
 var GRADE = `
 uniform sampler2D tDiffuse; uniform float contrast, saturation, brightness, vignette; uniform vec3 tint; varying vec2 vUv;
 void main() {
@@ -2217,17 +2209,17 @@ var composerPass = (name) => {
   });
 };
 var LOADERS = { cube: "LUTCubeLoader", "3dl": "LUT3dlLoader" };
-async function lutOf(v2, loader) {
-  if (v2?.isData3DTexture)
-    return { texture: v2, size: v2.image.width };
-  if (v2?.texture3D)
-    return { texture: v2.texture3D, size: v2.size };
-  if (typeof v2 !== "string")
+async function lutOf(v, loader) {
+  if (v?.isData3DTexture)
+    return { texture: v, size: v.image.width };
+  if (v?.texture3D)
+    return { texture: v.texture3D, size: v.size };
+  if (typeof v !== "string")
     throw plainError("lut is a .cube, .3dl or LUT image URL, a Data3DTexture or a LUT loader's { texture3D, size }");
-  const name = LOADERS[v2.split(/[?#]/)[0].split(".").pop().toLowerCase()] ?? "LUTImageLoader";
+  const name = LOADERS[v.split(/[?#]/)[0].split(".").pop().toLowerCase()] ?? "LUTImageLoader";
   const L = (await loader(name))[name];
-  const r = await new L().loadAsync(v2).catch((e) => {
-    throw plainError(`lut ${v2} did not load (${e?.message ?? e})`);
+  const r = await new L().loadAsync(v).catch((e) => {
+    throw plainError(`lut ${v} did not load (${e?.message ?? e})`);
   });
   return { texture: r.texture3D, size: r.size };
 }
@@ -2261,7 +2253,7 @@ function post(renderer, scene, camera, options) {
   const pixelate = pick(o.pixelate, "size", { size: 6, normalEdges: 0.3, depthEdges: 0.4 });
   const toon = pick(o.toon, "levels", { levels: 4, edges: true });
   const selected = [...outline?.objects ?? []];
-  const shown = (THREE4, c) => c === false ? new THREE4.Color(0) : new THREE4.Color(c === true ? outline.color : c).convertLinearToSRGB();
+  const shown = (THREE, c) => c === false ? new THREE.Color(0) : new THREE.Color(c === true ? outline.color : c).convertLinearToSRGB();
   let draw = null, dispose = () => {};
   const at = new Vector38;
   const focusDistance = () => typeof p.focus === "number" ? p.focus : camera.getWorldPosition(at).distanceTo(p.focus.getWorldPosition(new Vector38));
@@ -2280,9 +2272,9 @@ function post(renderer, scene, camera, options) {
     passes: {},
     outline: { get objects() {
       return selected;
-    }, set objects(v2) {
+    }, set objects(v) {
       selected.length = 0;
-      selected.push(...v2);
+      selected.push(...v);
     } },
     dispose() {
       draw = null;
@@ -2294,8 +2286,8 @@ function post(renderer, scene, camera, options) {
       throw plainError("input is the page's RenderPipeline or a TSL colour node");
     if (given && pixelate)
       throw plainError("pixelate draws the scene itself, so it cannot follow input");
-    const THREE4 = await webgpu();
-    const [T, B, D, A, M, O, S2, F, P, L, lutTex] = await Promise.all([
+    const THREE = await webgpu();
+    const [T, B, D, A, M, O, S, F, P, L, lutTex] = await Promise.all([
       import("three/tsl"),
       bloom && import("three/addons/tsl/display/BloomNode.js"),
       dof && import("three/addons/tsl/display/DepthOfFieldNode.js"),
@@ -2329,12 +2321,12 @@ function post(renderer, scene, camera, options) {
       color = M.motionBlur(T.convertToTexture(color), scenePass.getTextureNode("velocity").mul(motion * 0.5), T.int(8));
     if (bloom) {
       const exposure = p.passes.exposure = T.uniform(renderer.toneMappingExposure);
-      const shown2 = transformed ? color.rgb : T.toneMapping(renderer.toneMapping, exposure, color.rgb);
-      const lit = T.smoothstep(bloom.threshold, bloom.threshold + 0.01, T.luminance(shown2.rgb));
+      const shown = transformed ? color.rgb : T.toneMapping(renderer.toneMapping, exposure, color.rgb);
+      const lit = T.smoothstep(bloom.threshold, bloom.threshold + 0.01, T.luminance(shown.rgb));
       const n = p.passes.bloom = B.bloom(T.vec4(color.rgb.mul(lit), color.a), bloom.strength, bloom.radius, 0);
       color = T.vec4(color.rgb.add(n.rgb), color.a);
     }
-    const rp = new THREE4.RenderPipeline(renderer);
+    const rp = new THREE.RenderPipeline(renderer);
     if (grade || vignette || toon || lutTex || outline || aa) {
       let out = transformed ? color : T.renderOutput(color);
       if (toon)
@@ -2350,11 +2342,11 @@ function post(renderer, scene, camera, options) {
       }
       if (outline) {
         const n = p.passes.outline = O.outline(scene, camera, { selectedObjects: selected, edgeThickness: T.uniform(outline.thickness) });
-        const visible = p.passes.outlineColor = T.uniform(shown(THREE4, outline.color)), hidden = p.passes.outlineHidden = T.uniform(shown(THREE4, outline.hidden));
+        const visible = p.passes.outlineColor = T.uniform(shown(THREE, outline.color)), hidden = p.passes.outlineHidden = T.uniform(shown(THREE, outline.hidden));
         out = T.vec4(out.rgb.add(n.visibleEdge.mul(visible).add(n.hiddenEdge.mul(hidden)).mul(3)), out.a);
       }
       if (aa)
-        out = p.passes.aa = aa === "smaa" ? S2.smaa(out) : F.fxaa(out);
+        out = p.passes.aa = aa === "smaa" ? S.smaa(out) : F.fxaa(out);
       rp.outputColorTransform = false;
       rp.outputNode = out;
     } else {
@@ -2375,7 +2367,7 @@ function post(renderer, scene, camera, options) {
   const composer = async () => {
     if (given)
       throw plainError("input needs a WebGPURenderer (on a WebGLRenderer, add passes to fx.passes.composer)");
-    const [{ EffectComposer }, { RenderPass }, { OutputPass }, { ShaderPass }, B, D, A, M, O, S2, F, P, L, lutTex] = await Promise.all([
+    const [{ EffectComposer }, { RenderPass }, { OutputPass }, { ShaderPass }, B, D, A, M, O, S, F, P, L, lutTex] = await Promise.all([
       addon("EffectComposer"),
       addon("RenderPass"),
       addon("OutputPass"),
@@ -2391,7 +2383,7 @@ function post(renderer, scene, camera, options) {
       o.lut && addon("LUTPass"),
       o.lut && lutOf(o.lut, loader)
     ]);
-    const THREE32 = await import("three"), { Color: Color7 } = THREE32;
+    const THREE3 = await import("three"), { Color } = THREE3;
     const size = renderer.getSize(new Vector22), c = new EffectComposer(renderer), gl = renderer.getContext();
     c.renderTarget1.samples = c.renderTarget2.samples = gl.getParameter(gl.SAMPLES);
     if (pixelate) {
@@ -2400,10 +2392,10 @@ function post(renderer, scene, camera, options) {
     } else
       c.addPass(new RenderPass(scene, camera));
     if (ao) {
-      const a2 = p.passes.ao = new A.GTAOPass(scene, camera, size.x, size.y);
-      a2.blendIntensity = ao.intensity;
-      a2.updateGtaoMaterial({ radius: ao.radius });
-      c.addPass(a2);
+      const a = p.passes.ao = new A.GTAOPass(scene, camera, size.x, size.y);
+      a.blendIntensity = ao.intensity;
+      a.updateGtaoMaterial({ radius: ao.radius });
+      c.addPass(a);
     }
     if (dof) {
       const maxblur = 0.01 * dof.blur;
@@ -2412,7 +2404,7 @@ function post(renderer, scene, camera, options) {
     if (motion)
       c.addPass(p.passes.motion = new M.AfterimagePass(Math.min(0.92, 0.6 + 0.15 * motion)));
     if (bloom)
-      c.addPass(p.passes.bloom = shownThreshold(THREE32, new B.UnrealBloomPass(size.clone(), bloom.strength, bloom.radius, bloom.threshold)));
+      c.addPass(p.passes.bloom = shownThreshold(THREE3, new B.UnrealBloomPass(size.clone(), bloom.strength, bloom.radius, bloom.threshold)));
     c.addPass(new OutputPass);
     if (toon)
       c.addPass(p.passes.toon = new ShaderPass({
@@ -2425,7 +2417,7 @@ function post(renderer, scene, camera, options) {
     if (grade || vignette) {
       const g = grade ?? { contrast: 1, saturation: 1, brightness: 0, tint: 16777215 };
       c.addPass(p.passes.grade = new ShaderPass({
-        uniforms: { tDiffuse: { value: null }, contrast: { value: g.contrast }, saturation: { value: g.saturation }, brightness: { value: g.brightness }, tint: { value: new Color7(g.tint) }, vignette: { value: vignette } },
+        uniforms: { tDiffuse: { value: null }, contrast: { value: g.contrast }, saturation: { value: g.saturation }, brightness: { value: g.brightness }, tint: { value: new Color(g.tint) }, vignette: { value: vignette } },
         vertexShader: VERTEX,
         fragmentShader: GRADE
       }));
@@ -2433,12 +2425,12 @@ function post(renderer, scene, camera, options) {
     if (outline) {
       const n = p.passes.outline = new O.OutlinePass(size.clone(), scene, camera, selected);
       n.edgeThickness = outline.thickness;
-      n.visibleEdgeColor.copy(shown(THREE32, outline.color));
-      n.hiddenEdgeColor.copy(shown(THREE32, outline.hidden));
+      n.visibleEdgeColor.copy(shown(THREE3, outline.color));
+      n.hiddenEdgeColor.copy(shown(THREE3, outline.hidden));
       c.addPass(n);
     }
     if (aa)
-      c.addPass(p.passes.aa = aa === "smaa" ? new S2.SMAAPass : new F.FXAAPass);
+      c.addPass(p.passes.aa = aa === "smaa" ? new S.SMAAPass : new F.FXAAPass);
     p.passes.composer = c;
     dispose = () => c.dispose();
     const last = new Vector22, now = new Vector22;
@@ -2469,7 +2461,7 @@ function post(renderer, scene, camera, options) {
   return p;
 }
 var MAPPINGS = { Linear: "LINEAR", Reinhard: "REINHARD", Cineon: "CINEON", ACESFilmic: "ACES_FILMIC", AgX: "AGX", Neutral: "NEUTRAL" };
-function shownThreshold(THREE4, pass) {
+function shownThreshold(THREE, pass) {
   const m = pass.materialHighPassFilter, define = (n) => `${MAPPINGS[n]}_TONE_MAPPING`;
   m.toneMapped = false;
   m.uniforms.toneMappingExposure = { value: 1 };
@@ -2490,19 +2482,19 @@ ${m.fragmentShader.replace("luminance( texel.xyz )", "luminance( shown( texel.rg
       return;
     last = renderer.toneMapping;
     m.defines = {};
-    const n = Object.keys(MAPPINGS).find((n2) => THREE4[`${n2}ToneMapping`] === last);
+    const n = Object.keys(MAPPINGS).find((n) => THREE[`${n}ToneMapping`] === last);
     if (n)
       m.defines[define(n)] = "";
     m.needsUpdate = true;
   };
   return pass;
 }
-function toonNode(T, color, t2) {
-  const tex2 = T.convertToTexture(color), levels = T.float(t2.levels);
-  const c = tex2.sample(T.screenUV), v2 = T.max(T.max(c.r, c.g), c.b);
-  let g = c.rgb.mul(T.min(T.floor(v2.mul(levels)).add(1), levels).div(levels)).div(T.max(v2, 0.0001));
-  if (t2.edges) {
-    const l = (x, y) => T.luminance(tex2.sample(T.screenUV.add(T.vec2(x, y).div(T.screenSize))).rgb);
+function toonNode(T, color, t) {
+  const tex = T.convertToTexture(color), levels = T.float(t.levels);
+  const c = tex.sample(T.screenUV), v = T.max(T.max(c.r, c.g), c.b);
+  let g = c.rgb.mul(T.min(T.floor(v.mul(levels)).add(1), levels).div(levels)).div(T.max(v, 0.0001));
+  if (t.edges) {
+    const l = (x, y) => T.luminance(tex.sample(T.screenUV.add(T.vec2(x, y).div(T.screenSize))).rgb);
     const gx = l(1, 1).add(l(1, 0).mul(2)).add(l(1, -1)).sub(l(-1, 1)).sub(l(-1, 0).mul(2)).sub(l(-1, -1));
     const gy = l(1, 1).add(l(0, 1).mul(2)).add(l(-1, 1)).sub(l(1, -1)).sub(l(0, -1).mul(2)).sub(l(-1, -1));
     g = g.mul(T.float(1).sub(T.smoothstep(0.15, 0.3, T.vec2(gx, gy).length())));
@@ -2525,36 +2517,36 @@ import {
   Vector3 as Vector39
 } from "three";
 var PI2 = Math.PI;
-var lerp2 = (a2, b2, t2) => a2 + (b2 - a2) * t2;
+var lerp2 = (a, b, t) => a + (b - a) * t;
 function sow({ on, density = 4, seed = 1, minHeight = -Infinity, maxHeight = Infinity, maxSlope = 90, avoid, scale = [0.7, 1.3], ...o } = {}) {
   const [x0, z0, x1, z1] = o.area ?? on?.area ?? [-10, -10, 10, 10], r = tex.rng(seed), out = [], cos = Math.cos(maxSlope * PI2 / 180);
   const n = Math.round(Math.max(0, density) * Math.abs((x1 - x0) * (z1 - z0))), T = 8 * PI2 / 180;
   for (let i = 0;i < n; i++) {
-    const x = lerp2(x0, x1, r()), z = lerp2(z0, z1, r()), ry = r() * 2 * PI2, s2 = lerp2(scale[0], scale[1], r()), rx = (r() * 2 - 1) * T, rz = (r() * 2 - 1) * T;
+    const x = lerp2(x0, x1, r()), z = lerp2(z0, z1, r()), ry = r() * 2 * PI2, s = lerp2(scale[0], scale[1], r()), rx = (r() * 2 - 1) * T, rz = (r() * 2 - 1) * T;
     const y = on ? on.heightAt(x, z) : 0;
     if (y < minHeight || y > maxHeight || on && maxSlope < 90 && on.normalAt(x, z).y < cos || avoid?.(x, z))
       continue;
-    out.push({ x, y, z, ry, s: s2, rx, rz, sx: 1, sz: 1 });
+    out.push({ x, y, z, ry, s, rx, rz, sx: 1, sz: 1 });
   }
   return out;
 }
 function crown(n, { at = [0, 4, 0], radius = [2, 1.5, 2], seed = 1, scale = [0.7, 1.2], shape = "round" } = {}) {
   const r = tex.rng(seed), out = [];
   if (shape === "cone") {
-    const H = 2 * radius[1], y0 = at[1] - radius[1], tiers = Math.max(4, Math.round(H * 1.5)), up2 = new Vector39, out_ = new Vector39, side = new Vector39;
+    const H = 2 * radius[1], y0 = at[1] - radius[1], tiers = Math.max(4, Math.round(H * 1.5)), up = new Vector39, out_ = new Vector39, side = new Vector39;
     const M = new Matrix43, q = new Quaternion3, E = new Euler2;
     for (let i = 0;i < n; i++) {
-      const h = Math.min(0.97, (Math.floor((1 - Math.sqrt(r())) * tiers) + r() * 0.7) / tiers), a2 = r() * 2 * PI2, d = (1 - h) * (0.3 + 0.7 * Math.sqrt(r()));
+      const h = Math.min(0.97, (Math.floor((1 - Math.sqrt(r())) * tiers) + r() * 0.7) / tiers), a = r() * 2 * PI2, d = (1 - h) * (0.3 + 0.7 * Math.sqrt(r()));
       const droop = 0.25 + 0.3 * r(), y = Math.max(y0, y0 + h * H - droop * d * Math.max(radius[0], radius[2]) * 0.5);
-      out_.set(Math.cos(a2), -droop, Math.sin(a2)).normalize();
-      side.set(-Math.sin(a2), 0, Math.cos(a2));
-      up2.crossVectors(side, out_);
-      q.setFromRotationMatrix(M.makeBasis(side, out_, up2));
+      out_.set(Math.cos(a), -droop, Math.sin(a)).normalize();
+      side.set(-Math.sin(a), 0, Math.cos(a));
+      up.crossVectors(side, out_);
+      q.setFromRotationMatrix(M.makeBasis(side, out_, up));
       E.setFromQuaternion(q);
       out.push({
-        x: at[0] + Math.cos(a2) * radius[0] * d,
+        x: at[0] + Math.cos(a) * radius[0] * d,
         y,
-        z: at[2] + Math.sin(a2) * radius[2] * d,
+        z: at[2] + Math.sin(a) * radius[2] * d,
         rx: E.x,
         ry: E.y,
         rz: E.z,
@@ -2566,11 +2558,11 @@ function crown(n, { at = [0, 4, 0], radius = [2, 1.5, 2], seed = 1, scale = [0.7
     return out;
   }
   for (let i = 0;i < n; i++) {
-    const u = r() * 2 - 1, a2 = r() * 2 * PI2, k = Math.sqrt(1 - u * u), d = 0.55 + 0.45 * Math.cbrt(r());
+    const u = r() * 2 - 1, a = r() * 2 * PI2, k = Math.sqrt(1 - u * u), d = 0.55 + 0.45 * Math.cbrt(r());
     out.push({
-      x: at[0] + Math.cos(a2) * k * radius[0] * d,
+      x: at[0] + Math.cos(a) * k * radius[0] * d,
       y: at[1] + u * radius[1] * d,
-      z: at[2] + Math.sin(a2) * k * radius[2] * d,
+      z: at[2] + Math.sin(a) * k * radius[2] * d,
       rx: (r() - 0.5) * PI2,
       ry: r() * 2 * PI2,
       rz: (r() - 0.5) * PI2,
@@ -2587,78 +2579,78 @@ var KINDS = {
   needles: { size: [0.7, 0.9], color: 1981218, tip: 5077566, strength: 0.03, speed: 1.2, backlight: 0.5, fade: null }
 };
 function cardTexture(kind, seed, base, top) {
-  const c = document.createElement("canvas"), S2 = 128;
-  c.width = c.height = S2;
-  const x = c.getContext("2d"), r = tex.rng(seed + 17), css2 = (col) => `#${col.getHexString()}`;
+  const c = document.createElement("canvas"), S = 128;
+  c.width = c.height = S;
+  const x = c.getContext("2d"), r = tex.rng(seed + 17), css = (col) => `#${col.getHexString()}`;
   if (kind === "grass") {
-    const g = x.createLinearGradient(0, S2, 0, 0);
-    g.addColorStop(0, css2(base));
-    g.addColorStop(1, css2(top));
+    const g = x.createLinearGradient(0, S, 0, 0);
+    g.addColorStop(0, css(base));
+    g.addColorStop(1, css(top));
     x.fillStyle = g;
     for (let i = 0;i < 9; i++) {
-      const bx = S2 * (0.1 + 0.8 * r()), w2 = S2 * (0.03 + 0.03 * r()), h = S2 * (0.55 + 0.45 * r()), lean = (r() - 0.5) * S2 * 0.35;
+      const bx = S * (0.1 + 0.8 * r()), w = S * (0.03 + 0.03 * r()), h = S * (0.55 + 0.45 * r()), lean = (r() - 0.5) * S * 0.35;
       x.beginPath();
-      x.moveTo(bx - w2, S2);
-      x.quadraticCurveTo(bx + lean * 0.3, S2 - h * 0.5, bx + lean, S2 - h);
-      x.quadraticCurveTo(bx + lean * 0.3 + w2 * 0.3, S2 - h * 0.5, bx + w2, S2);
+      x.moveTo(bx - w, S);
+      x.quadraticCurveTo(bx + lean * 0.3, S - h * 0.5, bx + lean, S - h);
+      x.quadraticCurveTo(bx + lean * 0.3 + w * 0.3, S - h * 0.5, bx + w, S);
       x.fill();
     }
   } else if (kind === "needles") {
     x.lineCap = "round";
     const twig = (x0, y0, x1, y1, n, l) => {
-      x.strokeStyle = css2(base);
-      x.lineWidth = S2 * 0.025;
+      x.strokeStyle = css(base);
+      x.lineWidth = S * 0.025;
       x.beginPath();
       x.moveTo(x0, y0);
       x.lineTo(x1, y1);
       x.stroke();
       const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy), ux = dx / len, uy = dy / len;
-      x.lineWidth = S2 * 0.012;
+      x.lineWidth = S * 0.012;
       for (let i = 0;i < n; i++)
         for (const side of [-1, 1]) {
-          const t3 = (i + r() * 0.5) / n, px = x0 + dx * t3, py = y0 + dy * t3, k = l * (1 - 0.5 * t3) * (0.8 + 0.4 * r()), c2 = Math.cos(0.9 * side), sn = Math.sin(0.9 * side);
-          x.strokeStyle = css2(base.clone().lerp(top, 0.3 + 0.7 * r()));
+          const t = (i + r() * 0.5) / n, px = x0 + dx * t, py = y0 + dy * t, k = l * (1 - 0.5 * t) * (0.8 + 0.4 * r()), c = Math.cos(0.9 * side), sn = Math.sin(0.9 * side);
+          x.strokeStyle = css(base.clone().lerp(top, 0.3 + 0.7 * r()));
           x.beginPath();
           x.moveTo(px, py);
-          x.lineTo(px + (ux * c2 - uy * sn) * k, py + (ux * sn + uy * c2) * k);
+          x.lineTo(px + (ux * c - uy * sn) * k, py + (ux * sn + uy * c) * k);
           x.stroke();
         }
     };
-    twig(S2 * 0.5, S2 * 0.98, S2 * 0.5, S2 * 0.04, 16, S2 * 0.2);
+    twig(S * 0.5, S * 0.98, S * 0.5, S * 0.04, 16, S * 0.2);
     for (let i = 0;i < 4; i++) {
-      const y = S2 * (0.75 - 0.15 * i), sd = i % 2 ? 1 : -1;
-      twig(S2 * 0.5, y, S2 * (0.5 + sd * 0.32), y - S2 * 0.22, 7, S2 * 0.12);
+      const y = S * (0.75 - 0.15 * i), sd = i % 2 ? 1 : -1;
+      twig(S * 0.5, y, S * (0.5 + sd * 0.32), y - S * 0.22, 7, S * 0.12);
     }
   } else {
     for (let i = 0;i < 5; i++) {
-      const cx = S2 * (0.25 + 0.5 * r()), cy = S2 * (0.25 + 0.5 * r()), a2 = r() * PI2, l = S2 * (0.16 + 0.1 * r());
-      x.fillStyle = css2(base.clone().lerp(top, r()));
+      const cx = S * (0.25 + 0.5 * r()), cy = S * (0.25 + 0.5 * r()), a = r() * PI2, l = S * (0.16 + 0.1 * r());
+      x.fillStyle = css(base.clone().lerp(top, r()));
       x.beginPath();
-      x.ellipse(cx, cy, l, l * 0.45, a2, 0, 2 * PI2);
+      x.ellipse(cx, cy, l, l * 0.45, a, 0, 2 * PI2);
       x.fill();
     }
   }
-  const t2 = new CanvasTexture3(c);
-  t2.colorSpace = SRGBColorSpace3;
-  return t2;
+  const t = new CanvasTexture3(c);
+  t.colorSpace = SRGBColorSpace3;
+  return t;
 }
-function cardGeometry(kind, [w2, h]) {
+function cardGeometry(kind, [w, h]) {
   let g;
   if (kind === "grass") {
-    const a2 = new PlaneGeometry5(w2, h, 1, 3).translate(0, h / 2, 0), b2 = a2.clone().rotateY(PI2 / 2), n0 = a2.attributes.position.count;
+    const a = new PlaneGeometry5(w, h, 1, 3).translate(0, h / 2, 0), b = a.clone().rotateY(PI2 / 2), n0 = a.attributes.position.count;
     g = new THREE4.BufferGeometry;
     for (const k of ["position", "normal", "uv"]) {
-      const x = a2.attributes[k], y = b2.attributes[k], d = new Float32Array(x.array.length * 2);
+      const x = a.attributes[k], y = b.attributes[k], d = new Float32Array(x.array.length * 2);
       d.set(x.array);
       d.set(y.array, x.array.length);
       g.setAttribute(k, new THREE4.BufferAttribute(d, x.itemSize));
     }
-    g.setIndex([...a2.index.array, ...Array.from(b2.index.array, (i) => i + n0)]);
+    g.setIndex([...a.index.array, ...Array.from(b.index.array, (i) => i + n0)]);
     const n = g.attributes.normal;
     for (let i = 0;i < n.count; i++)
       n.setXYZ(i, 0, 1, 0);
   } else
-    g = new PlaneGeometry5(w2, h);
+    g = new PlaneGeometry5(w, h);
   const p = g.attributes.position, bend = new Float32Array(p.count);
   for (let i = 0;i < p.count; i++)
     bend[i] = kind === "grass" ? (p.getY(i) / h) ** 2 : 1;
@@ -2687,10 +2679,10 @@ function foliage(options = {}) {
   material.color.set(16777215);
   if (o.material?.color !== undefined)
     material.color.set(o.material.color);
-  const mesh = new InstancedMesh2(geometry, material, points.length), M = new Matrix43, q = new Quaternion3, E = new Euler2, v2 = new Vector39, sc = new Vector39;
+  const mesh = new InstancedMesh2(geometry, material, points.length), M = new Matrix43, q = new Quaternion3, E = new Euler2, v = new Vector39, sc = new Vector39;
   const at = new Float32Array(points.length * 4);
   points.forEach((p, i) => {
-    mesh.setMatrixAt(i, M.compose(v2.set(p.x, p.y, p.z), q.setFromEuler(E.set(p.rx ?? 0, p.ry, p.rz ?? 0)), sc.set(p.s * (p.sx ?? 1), p.s, p.s * (p.sz ?? 1))));
+    mesh.setMatrixAt(i, M.compose(v.set(p.x, p.y, p.z), q.setFromEuler(E.set(p.rx ?? 0, p.ry, p.rz ?? 0)), sc.set(p.s * (p.sx ?? 1), p.s, p.s * (p.sz ?? 1))));
     at.set([p.x, p.y, p.z, r()], i * 4);
   });
   geometry.setAttribute("folBase", new InstancedBufferAttribute(at, 4));
@@ -2711,23 +2703,23 @@ function foliage(options = {}) {
       u.sun.value.set(...sun).normalize();
     else {
       sun.getWorldPosition(light);
-      const t2 = sun.target;
-      t2 ? t2.getWorldPosition(target) : target.set(0, 0, 0);
+      const t = sun.target;
+      t ? t.getWorldPosition(target) : target.set(0, 0, 0);
       u.sun.value.copy(light.sub(target)).normalize();
       if (sun.color)
         u.sunColor.value.copy(sun.color);
     }
   };
   readSun();
-  mesh.update = (t2) => {
-    mesh.time = t2;
-    u.time.value = t2;
+  mesh.update = (t) => {
+    mesh.time = t;
+    u.time.value = t;
     readSun();
   };
-  mesh.sway = (x, z, t2 = mesh.time) => {
-    const wx = x + mesh.position.x, wz = z + mesh.position.z, ts = t2 * o.speed;
-    const s2 = o.strength * (0.55 + 0.35 * Math.sin(ts * 1.7 - (wx * wind.x + wz * wind.y) * 0.4 + phase.x) + 0.1 * Math.sin(ts * 4.3 + (-wx * wind.y + wz * wind.x) * 0.9 + phase.y));
-    return [wind.x * s2, wind.y * s2];
+  mesh.sway = (x, z, t = mesh.time) => {
+    const wx = x + mesh.position.x, wz = z + mesh.position.z, ts = t * o.speed;
+    const s = o.strength * (0.55 + 0.35 * Math.sin(ts * 1.7 - (wx * wind.x + wz * wind.y) * 0.4 + phase.x) + 0.1 * Math.sin(ts * 4.3 + (-wx * wind.y + wz * wind.x) * 0.9 + phase.y));
+    return [wind.x * s, wind.y * s];
   };
   mesh.thin = (share) => {
     mesh.count = Math.round(points.length * Math.min(1, Math.max(0, share)));
@@ -2735,11 +2727,11 @@ function foliage(options = {}) {
   return mesh;
 }
 function glslFoliage(params, values) {
-  const u = Object.fromEntries(Object.entries(values).map(([k, v2]) => [k, { value: v2 }]));
+  const u = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, { value: v }]));
   const material = new MeshStandardMaterial3(params);
   material.onBeforeCompile = (shader) => {
-    for (const [k, v2] of Object.entries(u))
-      shader.uniforms[`uFol_${k}`] = v2;
+    for (const [k, v] of Object.entries(u))
+      shader.uniforms[`uFol_${k}`] = v;
     shader.vertexShader = `attribute float folBend;
 attribute vec4 folBase;
 uniform float uFol_time, uFol_strength, uFol_speed;
@@ -2771,46 +2763,46 @@ ${shader.fragmentShader}`.replace("#include <normal_fragment_begin>", `#include 
   return { u, material };
 }
 function nodeFoliage(NodeMaterial, T, params, values) {
-  const u = Object.fromEntries(Object.entries(values).map(([k2, v2]) => [k2, T.uniform(v2)]));
+  const u = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, T.uniform(v)]));
   const material = new NodeMaterial(params);
   const at = T.attribute("folBase", "vec4"), bend = T.attribute("folBend", "float");
   const bw = T.modelWorldMatrix.mul(T.vec4(at.xyz, 1)).xyz;
   const k = T.float(1).sub(T.smoothstep(u.fade.x, u.fade.y, bw.distance(T.cameraPosition))).mul(1.2).sub(at.w).mul(5).clamp(0, 1);
-  const along2 = bw.xz.dot(u.wind), across = bw.xz.dot(T.vec2(u.wind.y.negate(), u.wind.x)), ts = u.time.mul(u.speed);
-  const s2 = u.strength.mul(T.float(0.55).add(T.sin(ts.mul(1.7).sub(along2.mul(0.4)).add(u.phase.x)).mul(0.35)).add(T.sin(ts.mul(4.3).add(across.mul(0.9)).add(u.phase.y)).mul(0.1)));
+  const along = bw.xz.dot(u.wind), across = bw.xz.dot(T.vec2(u.wind.y.negate(), u.wind.x)), ts = u.time.mul(u.speed);
+  const s = u.strength.mul(T.float(0.55).add(T.sin(ts.mul(1.7).sub(along.mul(0.4)).add(u.phase.x)).mul(0.35)).add(T.sin(ts.mul(4.3).add(across.mul(0.9)).add(u.phase.y)).mul(0.1)));
   const p = at.xyz.add(T.positionLocal.sub(at.xyz).mul(k));
-  material.positionNode = p.add(T.vec3(u.wind.x, 0, u.wind.y).mul(s2.mul(bend).mul(k)));
+  material.positionNode = p.add(T.vec3(u.wind.x, 0, u.wind.y).mul(s.mul(bend).mul(k)));
   material.normalNode = T.normalViewGeometry;
   material.emissiveNode = T.diffuseColor.rgb.mul(u.sunColor).mul(u.back).mul(T.pow(T.max(T.positionWorld.sub(T.cameraPosition).normalize().dot(u.sun), 0), 4));
   return { u, material };
 }
 export {
-  water,
-  uv,
-  unrealScript,
-  trail,
-  trace,
-  tex,
-  stage,
-  sow,
-  shapesOf,
-  shake,
-  sfx,
-  ringArea,
-  post,
-  place,
-  picture,
-  instances,
-  heightsOf,
-  heightfield,
-  handoff,
-  foliage,
-  field2 as field,
-  crown,
-  contours,
-  burst,
-  bake,
-  Trail,
+  BURST_PRESETS,
   Burst,
-  BURST_PRESETS
+  Trail,
+  bake,
+  burst,
+  contours,
+  crown,
+  field2 as field,
+  foliage,
+  handoff,
+  heightfield,
+  heightsOf,
+  instances,
+  picture,
+  place,
+  post,
+  ringArea,
+  sfx,
+  shake,
+  shapesOf,
+  sow,
+  stage,
+  tex,
+  trace,
+  trail,
+  unrealScript,
+  uv,
+  water
 };

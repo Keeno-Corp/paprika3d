@@ -1,0 +1,6 @@
+{
+  "name": "Paprika3D.Bridge.Editor",
+  "rootNamespace": "Paprika3D",
+  "references": ["Paprika3D.Bridge"],
+  "includePlatforms": ["Editor"]
+}

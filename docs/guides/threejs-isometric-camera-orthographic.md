@@ -1,8 +1,8 @@
 ---
-title: three.js isometric camera with an OrthographicCamera that fits any screen, keeps the scene off the near plane and puts the mouse on the right tile
+title: three.js isometric camera: OrthographicCamera, resize and picking
 phrase: three.js isometric camera
 description: How to set up a three.js isometric or top-down view with an OrthographicCamera (the diagonal for true isometric or 2:1 tiles, a frustum that fits a wide screen and a portrait phone, near and far around the scene's depth, setFromCamera for the mouse), and three faults caught in the paprika3d plugin's replies: a phone that cuts the town's sides, a near plane that slices the front corner, and the perspective unproject recipe that puts the mouse on the wrong tile.
-meta: three.js isometric camera: OrthographicCamera on the diagonal, a frustum for any aspect, near and far, and mouse to tile with setFromCamera.
+meta: "three.js isometric camera setup: OrthographicCamera on the diagonal, a frustum that resizes for any aspect, near/far that never clip, and mouse to tile."
 intent: isometric-top-down-camera
 queries:
   - "Setting up a 2D view in Three.js"
@@ -15,7 +15,7 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# three.js isometric camera with an OrthographicCamera that fits any screen, keeps the scene off the near plane and puts the mouse on the right tile
+# three.js isometric camera: OrthographicCamera, resize and picking
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
 
 
@@ -338,10 +338,10 @@ On screen (2):
 ground 1.4% [508, 554, 771, 645] 12 × 12 units
 house_front 0.76% [587, 462, 692, 564]
 Never visible: none
-Left the view (an earlier look saw them): town: 4 parts (behind the camera)
+Left the view (an earlier look saw them): town: 4 parts (past the far plane (camera.far = 30))
 ```
 
-Nothing covers `house_front` in the first: the near plane removed it, and `look` blames the ground behind it. The four parts in the second are in front of the camera, past `far`, and `look` calls them behind the camera. Both are `look` faults; until they are fixed, read a part that is "behind" something with nothing in front of it, or "behind the camera" on a camera facing it, as a near or far plane, and run the depth `eval`.
+In the second look, `look` labels the four parts beyond `far` directly as `past the far plane (camera.far = 30)` (and labels parts completely before `near` as `cut by the near plane`), while the depth `eval` gives the exact `nearest` and `farthest` camera-space distances to set `near` and `far` from.
 
 ## Fault 3: the perspective unproject recipe
 
@@ -422,7 +422,7 @@ At `(20, 20, 20)` a tile is 66.6 by 38.4 pixels, true isometric. At a height of 
 
 ## What paprika3d does not do
 
-It does not pick the frustum's size, the camera's direction or the tile shape: it reports what the page's camera shows at each size and where the page's pick lands, and the designer chooses. Its mouse steps are the events Chrome sends at the pixel given; a phone's touch on the same page is an `interact` `touch` step, not shown here. Its depth check is the `eval` above, run by the agent: `look` has no line of its own for the near or far plane, and names a part they cut away as covered or behind the camera, as shown in fault 2.
+It does not pick the frustum's size, the camera's direction or the tile shape: it reports what the page's camera shows at each size and where the page's pick lands, and the designer chooses. Its mouse steps are the events Chrome sends at the pixel given; a phone's touch on the same page is an `interact` `touch` step, not shown here. While `Never visible` and `Left the view` label parts that lie `past the far plane` or `cut by the near plane`, the depth `eval` above gives the exact `nearest` and `farthest` bounds to choose new plane values from.
 
 ## Without paprika3d
 

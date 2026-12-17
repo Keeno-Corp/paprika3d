@@ -97,7 +97,7 @@ export function createState<S extends Shape>(shape: S, { seed = 1 }: { seed?: nu
   const lists: { order: Int32Array; length(): number; restored(n: number): void }[] = [];
 
   // A store for one table and the view class over its columns.
-  const table = (sh: Shape | Item, capacity: number, path: string) => {
+  const table = (sh: Shape | Item, capacity: number) => {
     const fields = Object.entries(sh).filter(([, d]) => typeof d !== "object") as [string, number | boolean][];
     const st = createStore({ capacity, components: { v: Object.fromEntries(fields.map(([k, d]) => [k, (typeof d === "boolean" ? "bool" : "f32") as FieldType])) } });
     stores.push(st);
@@ -124,14 +124,14 @@ export function createState<S extends Shape>(shape: S, { seed = 1 }: { seed?: nu
   };
 
   const object = (sh: Shape, path: string) => {
-    const { st, V } = table(sh, 1, path);
+    const { st, V } = table(sh, 1);
     st.spawn();
     return node(sh, path, new V(0));
   };
 
   const makeList = ({ capacity, item }: ListShape, path: string) => {
     for (const k in item) if (k.startsWith("$") || RESERVED.has(k)) throw new Error(`${path}[].${k} is a reserved name; rename that field`);
-    const { st, V } = table(item, capacity, path);
+    const { st, V } = table(item, capacity);
     const order = new Int32Array(capacity), views: (InstanceType<typeof V> | undefined)[] = new Array(capacity);
     let n = 0;
     const l: List<Item> = {

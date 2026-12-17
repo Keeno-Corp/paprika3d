@@ -1,0 +1,6 @@
+# Touch, scaling and lifecycle
+
+- Set `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">`. Keep touch controls and text inside CSS `env(safe-area-inset-*)` padding; the decorative background can extend to the edge. Verify both orientations you support, a narrow phone, and a tablet. Respect text scaling and reduced motion.
+- Keep a logical board size and letterbox it with Phaser Scale FIT + CENTER_BOTH (or an equivalent Pixi layout); don't stretch the drawing buffer. Refit on container resize, even when the game clock is paused, and let the engine map browser input into logical coordinates. Use a separate layout intentionally if the same board would make targets too small in one orientation.
+- Use pointer controls for mouse and touch and supply keyboard equivalents. Restrict `touch-action: none` to the play surface. Clear held actions on pointer cancel, scene shutdown and app backgrounding. Use sufficiently large targets and do not depend on hover, drag precision or a physical keyboard on phones.
+- Unlock audio after a user gesture. Pause when the app backgrounds and reset transient input/timing on resume; don't simulate all missed time. Test Android back navigation and handling of interruptions in a real WebView. Browser touch emulation isn't a substitute for an installed build.

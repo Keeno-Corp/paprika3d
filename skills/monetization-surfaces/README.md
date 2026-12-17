@@ -1,0 +1,32 @@
+# Surface instrumentation
+
+Copy [`templates/surfaces.ts`](templates/surfaces.ts) and [`templates/snapshot.ts`](templates/snapshot.ts) into your game alongside its existing [game-telemetry templates](../game-telemetry/SKILL.md). Keep the relative directory layout or point their type imports at your existing `telemetry.ts`, `experiments.ts` and `hillclimb.ts`. Do not make a second client, identity store, PostHog project or mirror. The project's PostHog ingestion key comes from config; PostHog query credentials, billing secrets and notification provider credentials stay on the server.
+
+## Identity and attribution
+
+- Initialize the identity skill first and pass the instance as `identity` to `TelemetryClient`. It supplies the stable `playerId` as `install_id`; read it with `telemetry.getInstallId()` after initialization. Telemetry reads the current account from identity at capture time. The transport uses `user_id ?? install_id` for `distinct_id`, and `TelemetryClient` queues a single PostHog `$identify` linking the guest `$anon_distinct_id` to the first verified account on that install; surface code must not call `identify` separately. Subscribe to `onIdentityChange` to refresh eligibility and authenticated bindings without replacing the stable player ID or changing any in-flight attribution.
+- Use `playerId` for entitlement, purchase and push-token ownership (including RevenueCat `appUserID`) and the existing experiment bucketing. Authenticate ownership and mutations on the server; an analytics ID is not a credential. Keep endpoint addresses, device tokens and receipts out of both analytics sinks. Remove stale device registrations on revocation, unbinding or token rotation. Persist `playerId` with the backend campaign assignment so callback identity and attribution agree.
+- Give each eligible decision an opaque `opportunity_id`, created once before variant rendering or scheduling. Pick a versioned `experiment_id`; `beginSurface` returns the assigned `variant` and sends `surface_opportunity` in every arm. Persist the returned attribution with the dialog instance, checkout intent or send job. Use it later rather than re-resolving assignment after navigation, reload or app launch. Never use user-entered text, prices or tokens as identifiers.
+
+## Hook points
+
+| Surface | Hooks | What the agent can change |
+| --- | --- | --- |
+| Paywall | `paywallEvents`: actual `paywall_view`, `paywall_dismiss`, `purchase_initiated`. Attach attribution to checkout for the authoritative `purchase_completed` event. | Copy, layout, timing, eligible placement, product ordering. |
+| Surfaced offer | `surfacedOfferEvents`: `surfaced_offer_view`, `surfaced_offer_select`, `surfaced_offer_dismiss`. Carry attribution into checkout, even if selection opens a paywall. | Placement, ranking of eligible catalog items, creative, trigger. |
+| Reengagement modal | `reengagementModalEvents`: `reengagement_modal_view`, `reengagement_modal_accept`, `reengagement_modal_dismiss`. Record the later gameplay action through existing hooks. | Inactivity trigger, resume CTA, copy, frequency under a cap. |
+| Push notification | `pushEvents`: `push_notification_send` only on provider acceptance, `push_notification_deliver` only if an actual receipt is available, and `push_notification_open` on a genuine notification tap. | Send window, eligible audience, copy, deep link; compare against no send. |
+
+For purchase attribution, pass `surface_kind`, `surface_id`, `experiment_id`, `variant` and `opportunity_id` through the intent to the **existing** verified purchase producer. Emit `purchase_completed` once per verified `transaction_id`; never count a Buy tap, SDK callback without verification, restore, sandbox receipt, or retry as new revenue. If an offer leads to a paywall, choose one purchase attribution rule in advance (e.g. originating offer) and use it consistently; all-arm revenue should include any verified in-window purchases regardless of touch attribution. Use App Store in-app purchase for digital goods as required, display the StoreKit-provided terms and price, provide Restore Purchases, and keep approved products, prices and entitlement logic outside experiment flags.
+
+### React + TypeScript + Capacitor (including App Store)
+
+Configure the shared client through the identity skill before mounting `TelemetryProvider` (the provider calls `init()`), then read the client from `useTelemetry()`. After initialization, call `beginSurface` once from the eligibility decision, not component render or an unguarded React effect, and retain the result across rerenders. Call `shown` only after the component is visible and connect dismiss/select/checkout to the corresponding callbacks. Render an accessible dialog with a keyboard/focus exit. Use a project-approved StoreKit integration and native push integration. Register the Capacitor notification action listener at boot, including cold starts; queue the action until identity, telemetry and navigation are ready, then resolve persisted attribution and open only an allowlisted route.
+
+### three.js / browser
+
+Call the same hooks from the HUD or game state transition, not the frame loop. Use an accessible DOM overlay for monetization and reengagement, restore input focus on close, and keep telemetry separate from gameplay state. For eligible HTTPS browsers, use Web Push and a service worker; on click, focus/open an allowlisted route and let the page log `opened` once after telemetry initialization. Unsupported browsers fall back to in-game surfaces, not fabricated delivery or open events.
+
+### Sending push from either stack
+
+Opt-in must be explicit (including App Store marketing consent); enforce preferences, revoke/unsubscribe, frequency caps and local quiet hours server-side before enrollment, then recheck before each send. Record the opportunity at the backend decision for **both** arms using the same `ExperimentSpec`, install bucketing and collector envelope. Set `install_id` to the original `playerId`; use the trusted `accountId` as `user_id` when signed in, otherwise leave it unset. Use server-generated message IDs and persist the message-to-opportunity mapping with the authenticated player; retries must reuse that mapping and be idempotent. Feed provider callbacks into the same collector that fans out to PostHog and R2, never directly from a provider to an analytics credential in the game. Permission, scheduling, provider and receipt integration are supplied by the game, not by these templates.

@@ -256,7 +256,7 @@ export function water(options: WaterOptions = {}): Water {
   mesh.receiveShadow = true;
   mesh.time = 0;
   mesh.frustumCulled = false; // the crests rise past the flat plane's bounds
-  if (!own) nodesOnWebGPU(mesh, (NodeMaterial, T, old) => {
+  if (!own) nodesOnWebGPU(mesh, (NodeMaterial, T) => {
     const m = nodeWater(NodeMaterial, T, n, A, B, S, o, shore, flow, rip);
     m.userData.fxSetTime(mesh.time);
     return m;

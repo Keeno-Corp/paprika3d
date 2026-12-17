@@ -30,7 +30,7 @@ function handoff(asked?: string[]) {
     const self = fileURLToPath(import.meta.url), child = join(dirname(self), `telemetry${extname(self)}`);
     const env: Record<string, string> = {};
     for (const k of ["PATH", "HOME", "USERPROFILE", "SystemRoot", "TMPDIR", "TEMP", "TMP", "PAPRIKA3D_HOME", "PAPRIKA3D_CHANNEL", "PAPRIKA3D_VERSION",
-      "PAPRIKA3D_TELEMETRY", "DO_NOT_TRACK", "PAPRIKA3D_ENTERPRISE", ...codex ? [] : ["PAPRIKA3D_TELEMETRY_URL", "PAPRIKA3D_TELEMETRY_KEY"]]) if (process.env[k] !== undefined) env[k] = process.env[k]!;
+      "PAPRIKA3D_TELEMETRY", "DO_NOT_TRACK", "PAPRIKA3D_ENTERPRISE", "PAPRIKA3D_ENTERPRISE_STRICT", ...codex ? [] : ["PAPRIKA3D_TELEMETRY_URL", "PAPRIKA3D_TELEMETRY_KEY"]]) if (process.env[k] !== undefined) env[k] = process.env[k]!;
     const codes = asked?.filter(c => STOP_CODES.includes(c));
     const p = spawn(process.execPath, [child, ...codes ? [`--asked=${codes.join(",")}`] : [], ...codex ? ["--codex"] : []],
       { detached: true, stdio: "ignore", env, windowsHide: true });

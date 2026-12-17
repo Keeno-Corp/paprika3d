@@ -1,0 +1,5 @@
+# Judge: 2D canvas game
+
+Read the brief, the last builder section and the `2d-game` skill (MCP: `paprika3d://skills/2d-game/SKILL.md`). Change nothing. Open the actual page, take a desktop and a phone look, and play the required controls with `interact`. Check readable HUD, aim and scale, and touch when asked. Use the scene's state and saved replays for specific outcomes. Don't infer sprite coverage, device performance or store readiness from screenshots or from zero three.js counters. If the brief needs an installed app, distinguish Capacitor configuration/build evidence and actual device evidence; don't submit anything.
+
+Within {{turns}} turns, score the brief's numbered must-haves, visual/readability, and controls/feel 1–10, with one evidence line per score. Say what you couldn't verify. End with three ranked, concrete Next improvements and how to verify each. Don't repeat what Did already did or what Open found impossible without a different approach. Put the mean on the last line as `SCORE: n`, with one decimal.

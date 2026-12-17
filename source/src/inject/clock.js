@@ -6,7 +6,7 @@
 // order on virtual time, one per real macrotask so the game's loads can interleave, but never past BOOT_MS of
 // virtual time; later timers wait for a step. So react-three-fiber's debounced canvas measure and React's Suspense
 // retries can finish, and a timer loop runs the same number of times on every load. No animation frame runs during boot.
-// The harness polls endBoot(): boot ends once window.__game exists, or once a renderer or WebGL canvas exists, the game has asked for a
+// The harness polls endBoot(): boot ends once window.__game exists, or once a renderer or canvas context exists, the game has asked for a
 // frame or drawn one, and the page has stayed idle (no boot timer, WebAssembly compile or request pending) across two
 // polls; frame 0 then starts at FRAME0.
 // Code that compiles WebAssembly in a worker reports it with __clock.compiling(+1) and (-1), since the wrapper here
@@ -417,13 +417,13 @@
     drawing(delta) { drawing += delta; },
     /** Ends boot when the game is ready and returns "booted"; otherwise returns "idle" or "busy". Ready means
         window.__game exists, or `quiet` (the harness saw "idle" on its last poll and has no request in flight)
-        and a renderer or a WebGL canvas exists with no boot timer left inside BOOT_MS and no WebAssembly compiling, and the game has
+        and a renderer or canvas context exists with no boot timer left inside BOOT_MS and no WebAssembly compiling, and the game has
         asked for a frame or drawn one, unless `late` (the harness has seen it quiet with neither for 3 s): a game still
         decoding its models (image decode, glTF parse) shows no request or timer, and booting then answered `open`
         with no __game and no frame (AA-3D colosseum). "unframed" is idle with no frame asked for or drawn. One call, so
         nothing the page schedules can slip between the check and the end of boot. */
     endBoot(quiet, late) {
-      const h = window.__harness, idle = !!(h?.renderers.length || h?.gl.size) && compiling === 0 && !bootPending(), framed = frames.size > 0 || h.views.size > 0;
+      const h = window.__harness, idle = !!(h?.renderers.length || h?.rawCanvas()) && compiling === 0 && !bootPending(), framed = frames.size > 0 || h.views.size > 0;
       if (window.__game || (quiet && idle && (framed || late))) { booted(); return "booted"; }
       return idle ? framed ? "idle" : "unframed" : "busy";
     },

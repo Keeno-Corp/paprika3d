@@ -1,0 +1,11 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "0.1.0",
+  "FriendlyName": "paprika3d bridge",
+  "Description": "Lets paprika3d's tools play and check the game in Play In Editor: a paused fixed-step clock stepped frame by frame, frame capture and the game's own state. Listens on 127.0.0.1 only.",
+  "Category": "Testing",
+  "CanContainContent": true,
+  "EnabledByDefault": true,
+  "Plugins": [{ "Name": "PythonScriptPlugin", "Enabled": true }]
+}

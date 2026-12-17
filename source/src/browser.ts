@@ -89,6 +89,7 @@ export function linuxChromeArgs(env: NodeJS.ProcessEnv = process.env, hasDri: bo
 export function chromeArgs(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, hasDri?: boolean): string[] {
   const base = [`--window-size=${VIEWPORT.width},${VIEWPORT.height}`, "--disable-frame-rate-limit"];
   if (platform === "linux") return [...base, ...linuxChromeArgs(env, hasDri ?? existsSync("/dev/dri"))];
+  if (platform === "win32" && env.PAPRIKA3D_GPU !== "1") return [...base, "--enable-unsafe-swiftshader", ...extraChromeArgs(env)];
   return [...base, ...extraChromeArgs(env)];
 }
 
@@ -417,11 +418,33 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 /** A page call's error when the document it ran in went away under it: the page navigated (its own location.replace or
     reload, a link, a dev server's live reload) or its session was swapped. */
 export const NAV_LOST = /Execution context was destroyed|Cannot find context with specified id|Not attached to an active page|detached Frame/;
+/** Fresh headless Chrome on Windows intermittently aborts the initial goto before hitting localhost. */
+export const NAV_ABORTED = /net::ERR_ABORTED/;
+
+export async function navigateWithRetry(go: () => Promise<unknown>, onRetry: () => void, wait: (ms: number) => Promise<unknown> = sleep): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try { await go(); return; }
+    catch (e) {
+      const message = String((e as Error)?.message);
+      if (NAV_ABORTED.test(message) && attempt < 2) {
+        await wait(150);
+        onRetry();
+        continue;
+      }
+      if (NAV_LOST.test(message) && attempt === 0) {
+        await wait(500);
+        onRetry();
+        continue;
+      }
+      throw e;
+    }
+  }
+}
 
 /** Polls from the server (5 ms, backing off to 50) until clock.js's endBoot() ends boot, so nothing moves until a step: at once when
-    window.__game exists, or when a renderer or WebGL canvas exists, the game has asked for a frame or drawn one (or stayed quiet without
+    window.__game exists, or when a renderer or canvas context exists, the game has asked for a frame or drawn one (or stayed quiet without
     either for 3 s), and the page stayed idle with no request in flight across two polls.
-    After 10 s (`readyWait`: longer on a busy host) a page with a renderer or WebGL canvas is booted anyway (a request that never ends, like a long poll); one without throws. */
+    After 10 s (`readyWait`: longer on a busy host) a page with a renderer or canvas context is booted anyway (a request that never ends, like a long poll); one without throws. */
 /** How long `ready` waits for a page, and what its failure says of the host: 10 s, stretched by the load per core (4x at
     most) as `guarded()`'s bound is. On a host still busy after long software-rendered runs a page that only loaded
     slowly failed every saved check with "game not ready after 10 s" and nothing named the load (public #361). */
@@ -460,12 +483,12 @@ async function ready(
     const activeCompile = (opts.progress?.compiles ?? 0) > 0 || (opts.progress?.wasm ?? 0) > 0;
     const deadline = Math.min(hardEnd, lastProgress + baseMs * (activeCompile ? 2 : 1));
     if (now > deadline) {
-      if (await page.evaluate("!!(window.__harness?.renderers.length || window.__harness?.gl.size) && (__clock.booted(), true)").catch(() => false)) return;
+      if (await page.evaluate("!!(window.__harness?.renderers.length || window.__harness?.rawCanvas()) && (__clock.booted(), true)").catch(() => false)) return;
       // hooks/after-batch.ts matches "game not ready" (after cli.ts's prefix) to stay silent while no game is open
       // what the page itself says (ocean-noniv: "WebGPU is not available in this browser."), so a page that needs what headless has not is not read as broken (#44)
       const says = String(await page.evaluate("(document.body?.innerText ?? '').trim().slice(0, 300)").catch(() => "")).replace(/\s+/g, " ");
       const waitedS = Math.round((now - start) / 1000);
-      throw new Error(`game not ready after ${waitedS} s: no window.__game, three.js renderer or WebGL canvas on ${page.url()}${busy}${says ? `\nThe page shows: "${says}"` : ""}${errors.length ? `\n${errors.join("\n")}` : ""}`);
+      throw new Error(`game not ready after ${waitedS} s: no window.__game, three.js renderer or canvas context on ${page.url()}${busy}${says ? `\nThe page shows: "${says}"` : ""}${errors.length ? `\n${errors.join("\n")}` : ""}`);
     }
     if (quiet) continue; // the poll that ends boot follows at once
     await sleep(idle ? Math.max(1, Math.min(wait, idleSince + 50 - Date.now())) : wait); // idle: wake when it turns quiet
@@ -864,7 +887,7 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
       // the page's session can be swapped under a reload the page started itself (a location.reload() from `eval`):
       // `perf`'s reload then failed with "Not attached to an active page" twice in an AA-3D atlantis cell, and the
       // same call run again worked
-      try { await go(); }
+      try { await navigateWithRetry(go, () => requests.clear()); }
       catch (e) {
         const message = String((e as Error)?.message);
         // a request that never ends (a long poll, a server that never answers) holds the load event, not boot: ready()
@@ -875,10 +898,7 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
           const held = [...requests].map(r => (r as { url(): string }).url()).slice(0, 3);
           errors.push(`The page's load event never fired: ${held.length ? `requests never answered (${held.join(", ")})` : "a request never answered"} held it for ${message.match(/\d+ ms/)?.[0] ?? "30 s"}, so the harness opened the page without it`);
         } else {
-          if (!NAV_LOST.test(message)) throw e;
-          await sleep(500);
-          requests.clear();
-          await go();
+          throw e;
         }
       }
       await ready(page, errors, requests, readyOpts());

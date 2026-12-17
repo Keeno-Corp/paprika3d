@@ -216,7 +216,7 @@ The counts are the result. The single mesh sends every tree in one draw call, 28
 ## What paprika3d does not do
 
 - `Never visible` flags a stale bounding sphere but does not print the sphere's center or radius; use the `eval` in step 3 to inspect the numbers directly.
-- Unnamed meshes with no named ancestor are left out of `On screen` and `Never visible`; give the mesh or a parent group a `name`.
+- Unnamed meshes with no named ancestor appear in `On screen` under their three.js type (such as `Mesh` or `InstancedMesh`) and are left out of `Never visible`; give the mesh or a parent group a `name`.
 - It does not cull for you or split a mesh into chunks. The page does that in its own code.
 - `perf`'s cost table (`costs: true`) counts every visible object with no frustum culling, so it lists all 900 trees either way; the first line and the variant lines are the frame as drawn.
 

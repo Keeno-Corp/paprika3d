@@ -27,8 +27,6 @@ export function phaseResponse(poses: number[][]): { frames: number; speed: numbe
   return at < 0 ? null : { frames: at + 1, speed };
 }
 
-export const framesTo90 = (poses: number[][]): number | null => phaseResponse(poses)?.frames ?? null;
-
 /** Contact can delay one change of direction; only a slow start or two slow changes warrant a warning. */
 export function responseTimes(phases: number[][][]) {
   const [start, reverse, turn] = phases.map(phaseResponse);

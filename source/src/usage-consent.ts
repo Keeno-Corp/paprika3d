@@ -2,11 +2,11 @@ import { randomBytes } from "node:crypto";
 import { lstat, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { isEnterprise } from "./enterprise.ts";
+import { isStrict } from "./enterprise.ts";
 import { isOff, locked, postStatus, readOwn } from "./telemetry.ts";
 import { dateUTC, detailBit, empty, family, masks, validSummary, version, type Flags, type Summary } from "./public-usage.ts";
 
-export const rollout = process.env.PAPRIKA3D_CHANNEL === "stable" && process.env.PAPRIKA3D_PUBLIC_USAGE === "1" && !isEnterprise();
+export const rollout = process.env.PAPRIKA3D_CHANNEL === "stable" && process.env.PAPRIKA3D_PUBLIC_USAGE === "1" && !isStrict();
 const release = process.env.PAPRIKA3D_VERSION ?? "";
 const host = process.env.PAPRIKA3D_TELEMETRY_URL;
 const allowed = () => rollout && !isOff() && !!host && !!process.env.PAPRIKA3D_TELEMETRY_KEY && version.test(release);
@@ -79,7 +79,7 @@ export async function usageCommand(args: string[]) {
     for (const mode of ["basic", "diagnostics"] as const)
       console.log(mode, JSON.stringify(snapshot(example, { ...blank(mode), day, first: day, token: "0".repeat(32) }, "other")));
     console.log("Flags in bit order:", JSON.stringify(masks));
-    console.log("Basic counts tools, replies, failures, time bands (1 s and 10 s), page technology and images. Diagnostics adds the details flags. No arguments, pictures or project names. A daily keyed hash of your IP limits uploads. After midnight UTC the next valid submission or authorized aggregate read removes prior tokens and network counters and deletes totals older than 90 days. Idle periods delay cleanup. Downgrading or disabling cannot retract previously merged flags.");
+    console.log("Basic counts tools, replies, failures, fixed error categories, open/look retries, time bands (1 s and 10 s), page technology and images. Diagnostics adds the remaining details flags. No arguments, pictures or project names. A daily keyed hash of your IP limits uploads. After midnight UTC the next valid submission or authorized aggregate read removes prior tokens and network counters and deletes totals older than 90 days. Idle periods delay cleanup. Downgrading or disabling cannot retract previously merged flags.");
     if (action === "preview") return;
     if (!allowed() || !process.stdin.isTTY || !process.stdout.isTTY) throw new Error("Sharing requires an interactive terminal and telemetry enabled.");
     const { createInterface } = await import("node:readline/promises");

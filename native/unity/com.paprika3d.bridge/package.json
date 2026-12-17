@@ -1,0 +1,8 @@
+{
+  "name": "com.paprika3d.bridge",
+  "version": "0.1.0",
+  "displayName": "paprika3d bridge",
+  "unity": "6000.0",
+  "description": "Lets paprika3d's tools play and check the game in Play mode: a paused fixed 60 Hz clock stepped frame by frame, key input, frame capture and the game's own state. Listens on 127.0.0.1 only.",
+  "license": "Apache-2.0"
+}

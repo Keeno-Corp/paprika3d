@@ -13,13 +13,15 @@ var __toESMCache_node, __toESMCache_esm, __toESM = (mod, isNodeMode, target) => 
       return cached;
   }
   target = mod != null ? __create(__getProtoOf(mod)) : {};
-  let to = isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: !0 }) : target;
-  for (let key of __getOwnPropNames(mod))
-    if (!__hasOwnProp.call(to, key))
-      __defProp(to, key, {
-        get: __accessProp.bind(mod, key),
-        enumerable: !0
-      });
+  let to = isNodeMode || !mod || !mod.__esModule || !__hasOwnProp.call(mod, "default") ? __defProp(target, "default", { value: mod, enumerable: !0 }) : target;
+  if (mod && typeof mod === "object" || typeof mod === "function") {
+    for (let key of __getOwnPropNames(mod))
+      if (!__hasOwnProp.call(to, key))
+        __defProp(to, key, {
+          get: __accessProp.bind(mod, key),
+          enumerable: !0
+        });
+  }
   if (canCache)
     cache.set(mod, to);
   return to;
@@ -38,7 +40,17 @@ var __export = (target, all) => {
       set: __exportSetter.bind(all, name)
     });
 };
-var __esm = (fn, res) => () => (fn && (res = fn(fn = 0)), res);
+var __esm = (fn, res, err) => () => {
+  if (fn)
+    try {
+      res = fn(fn = 0);
+    } catch (e) {
+      err = [e];
+    }
+  if (err)
+    throw err[0];
+  return res;
+};
 var __require = /* @__PURE__ */ createRequire(import.meta.url);
 
 import { closeSync as closeSync2, openSync as openSync2, readdirSync as readdirSync2, readFileSync as readFileSync2, readSync as readSync2, realpathSync, statSync as statSync2 } from "node:fs";
@@ -128,7 +140,7 @@ var SKIP_DIRS, SKIP_TOP, isStoreCopy = (name, entries) => name === "game-state.j
   }
 };
 var init_fingerprint = __esm(() => {
-  SKIP_DIRS = /* @__PURE__ */ new Set(["node_modules", "dist", "build", "paprika3d", "paprika-loop"]), SKIP_TOP = /* @__PURE__ */ new Set(["paprika3d", "paprika-loop", "geo.js", "fx.js", "fx.d.ts", "navmesh.js", "three-runtime.js", "game-contract.json", "game-tests.json", "game-runtime.json", "public/game-runtime.json"]), BINARY = /* @__PURE__ */ new Set([
+  SKIP_DIRS = /* @__PURE__ */ new Set(["node_modules", "dist", "build", "paprika3d", "paprika-loop", "paprika-swarm"]), SKIP_TOP = /* @__PURE__ */ new Set(["paprika3d", "paprika-loop", "paprika-swarm", "geo.js", "fx.js", "fx.d.ts", "navmesh.js", "three-runtime.js", "game-contract.json", "game-tests.json", "game-runtime.json", "public/game-runtime.json"]), BINARY = /* @__PURE__ */ new Set([
     ".png",
     ".jpg",
     ".jpeg",
@@ -222,6 +234,21 @@ function holder(lock) {
 function locked(target, fn) {
   return pendingWrite(hold(target, fn));
 }
+function renameAtomic(tmp, path, checkOwner, platform = process.platform, rename = renameSync) {
+  let deadline = platform === "win32" ? Date.now() + 250 : 0;
+  for (;; ) {
+    checkOwner();
+    try {
+      rename(tmp, path);
+      return;
+    } catch (e) {
+      let errCode = e.code ?? "";
+      if (platform !== "win32" || !WIN_BUSY.has(errCode) || Date.now() >= deadline)
+        throw e;
+      Atomics.wait(syncSleepBuf, 0, 0, 5);
+    }
+  }
+}
 async function hold(target, fn) {
   let lock = `${target}.lock`, token = `${process.pid}-${randomBytes(8).toString("hex")}`, staged = `${lock}.${token}`, own = join3(lock, token), drop = (dir) => {
     try {
@@ -232,7 +259,7 @@ async function hold(target, fn) {
   let waited = !1;
   try {
     writeFileSync(join3(staged, token), JSON.stringify({ pid: process.pid, host: hostname() }));
-    let taken = ["ENOTEMPTY", "EEXIST", "ENOTDIR", ...process.platform === "win32" ? ["EPERM", "EACCES"] : []];
+    let taken = ["ENOTEMPTY", "EEXIST", "ENOTDIR", ...process.platform === "win32" ? ["EPERM", "EACCES", "EBUSY"] : []];
     for (let deadline = 0;; ) {
       try {
         renameSync(staged, lock);
@@ -256,12 +283,15 @@ async function hold(target, fn) {
       if (temps.has(tmp))
         rmSync(tmp, { force: !0 });
       return writeFileSync(tmp, data, { flag: "wx", mode: 384 }), temps.add(tmp), () => {
-        if (!existsSync2(own))
-          throw Error(`${basename2(path)} was not written: ${lock} is no longer this writer's`);
+        let checkOwner = () => {
+          if (!existsSync2(own))
+            throw Error(`${basename2(path)} was not written: ${lock} is no longer this writer's`);
+        };
+        checkOwner();
         let had = statSync3(path, { throwIfNoEntry: !1 });
         if (had)
           chmodSync(tmp, had.mode & 511);
-        renameSync(tmp, path);
+        renameAtomic(tmp, path, checkOwner);
       };
     } });
   } finally {
@@ -298,31 +328,31 @@ async function updateState(cwd, change) {
     return change(s, held.waited), held.stage(path, JSON.stringify(s, null, 2))(), s;
   });
 }
-function noteRun(cwd, fingerprint2, run, checks) {
+function noteRun(cwd, fingerprint, run, checks) {
   return updateState(cwd, (s, waited) => {
     let now = !checks || checks.current(waited);
     if (now) {
-      if (s.lastFingerprint !== fingerprint2)
+      if (s.lastFingerprint !== fingerprint)
         s.iterations++;
-      s.lastFingerprint = fingerprint2;
+      s.lastFingerprint = fingerprint;
     }
     let failing = now ? run.failing : void 0;
     if (failing)
-      setLastCheck(s, fingerprint2, failing, checks?.file === void 0 || checks.digest === void 0 ? void 0 : checks);
+      setLastCheck(s, fingerprint, failing, checks?.file === void 0 || checks.digest === void 0 ? void 0 : checks);
     s.runs = [...s.runs, failing === run.failing ? run : { ...run, failing }].slice(-MAX_RUNS);
   });
 }
-function forgetCheck(cwd, file2, seen) {
+function forgetCheck(cwd, file, seen) {
   return updateState(cwd, (s) => {
     let c = s.lastCheck?.checks;
-    if (c?.file === file2 && (checkedAt(s) === checkedAt(seen) || checksDigest(cwd, file2) !== c.digest))
+    if (c?.file === file && (checkedAt(s) === checkedAt(seen) || checksDigest(cwd, file) !== c.digest))
       s.lastCheck = null;
   });
 }
-function setLastCheck(s, fingerprint2, failing, checks) {
+function setLastCheck(s, fingerprint, failing, checks) {
   let before = s.lastCheck?.failing ?? [];
   s.lastCheck = {
-    fingerprint: fingerprint2,
+    fingerprint,
     failing,
     changed: before.length !== failing.length || !failing.every((id) => before.includes(id)),
     ...checks && { checks: { file: checks.file, digest: checks.digest, ...checks.page !== void 0 && { page: checks.page } } }
@@ -342,35 +372,43 @@ function recordRun(r) {
 var MAX_RUNS = 200, LOCK_WAIT_MS = 1e4, pending, drainWrites = async () => {
   while (pending.size)
     await Promise.allSettled([...pending]);
-}, empty = () => ({ contractHash: null, issued: null, lastFingerprint: null, lastCheck: null, iterations: 0, url: null, command: null, server: null, runs: [] }), file = (cwd) => join3(cwd, "paprika3d", "state.json"), checkedAt = (s) => [...s.runs].reverse().find((r) => r.failing)?.ts;
+}, WIN_BUSY, syncSleepBuf, empty = () => ({ contractHash: null, issued: null, lastFingerprint: null, lastCheck: null, iterations: 0, url: null, command: null, server: null, runs: [] }), file = (cwd) => join3(cwd, "paprika3d", "state.json"), checkedAt = (s) => [...s.runs].reverse().find((r) => r.failing)?.ts;
 var init_state = __esm(() => {
   init_fingerprint();
   pending = /* @__PURE__ */ new Set;
+  WIN_BUSY = /* @__PURE__ */ new Set(["EPERM", "EACCES", "EBUSY"]), syncSleepBuf = new Int32Array(new SharedArrayBuffer(4));
 });
 
 function isEnterprise(env) {
   if (env && env !== process.env)
-    return env.PAPRIKA3D_ENTERPRISE === "1";
-  return process.env.PAPRIKA3D_ENTERPRISE === "1";
+    return env.PAPRIKA3D_ENTERPRISE === "1" || env.PAPRIKA3D_ENTERPRISE_STRICT === "1";
+  return process.env.PAPRIKA3D_ENTERPRISE === "1" || process.env.PAPRIKA3D_ENTERPRISE_STRICT === "1";
 }
-function isLoopbackHost(hostname2) {
-  let h = hostname2.trim().toLowerCase();
+function isStrict(env) {
+  if (env && env !== process.env)
+    return env.PAPRIKA3D_ENTERPRISE_STRICT === "1";
+  return process.env.PAPRIKA3D_ENTERPRISE_STRICT === "1";
+}
+function isLoopbackHost(hostname) {
+  let h = hostname.trim().toLowerCase();
   return LOOPBACK_HOSTS.has(h);
 }
 function allowedHosts(env = process.env) {
   let raw = env.PAPRIKA3D_ALLOWED_HOSTS ?? "";
   return new Set(raw.split(/[\s,]+/).map((s) => s.trim().toLowerCase()).filter(Boolean));
 }
-function hostAllowed(u, env) {
+function hostAllowed(u, env, receiver) {
   if (isLoopbackHost(u.hostname))
+    return !0;
+  if (receiver && !isStrict(env === process.env ? void 0 : env) && sameOrigin(u, receiver))
     return !0;
   let allowed = allowedHosts(env);
   if (!allowed.size)
     return !1;
-  let host = u.host.toLowerCase(), hostname2 = u.hostname.toLowerCase(), bare = hostname2.startsWith("[") && hostname2.endsWith("]") ? hostname2.slice(1, -1) : hostname2;
-  return allowed.has(host) || allowed.has(hostname2) || allowed.has(bare);
+  let host = u.host.toLowerCase(), hostname = u.hostname.toLowerCase(), bare = hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname;
+  return allowed.has(host) || allowed.has(hostname) || allowed.has(bare);
 }
-function assertOutboundAllowed(url, purpose = "outbound request", env) {
+function assertOutboundAllowed(url, purpose = "outbound request", env, receiver) {
   if (!isEnterprise(env))
     return;
   let parsed;
@@ -383,14 +421,14 @@ function assertOutboundAllowed(url, purpose = "outbound request", env) {
     return;
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:")
     throw new EnterprisePolicyError(`enterprise mode blocks ${purpose} to unsupported protocol "${parsed.protocol}"`);
-  if (!hostAllowed(parsed, env ?? process.env))
+  if (!hostAllowed(parsed, env ?? process.env, receiver))
     throw new EnterprisePolicyError(`enterprise mode blocks ${purpose} to external host "${parsed.host}" (only loopback or PAPRIKA3D_ALLOWED_HOSTS is permitted)`);
 }
 async function guardedFetch(url, init, opts) {
   if (!isEnterprise(opts?.env))
     return fetch(url, init);
   let purpose = opts?.purpose ?? "outbound fetch", env = opts?.env;
-  if (assertOutboundAllowed(url, purpose, env), init?.redirect === "manual" || init?.redirect === "error")
+  if (assertOutboundAllowed(url, purpose, env, opts?.receiver), init?.redirect === "manual" || init?.redirect === "error")
     return fetch(url, init);
   let current = url instanceof URL ? url.href : String(url), reqInit = { ...init, redirect: "manual" };
   for (let hop = 0;hop <= 5; hop++) {
@@ -400,7 +438,7 @@ async function guardedFetch(url, init, opts) {
     if (hop === 5)
       throw new EnterprisePolicyError(`enterprise mode blocks ${purpose}: too many redirects`);
     let next = new URL(loc, current);
-    if (assertOutboundAllowed(next, `${purpose} redirect`, env), current = next.href, res.status === 303) {
+    if (assertOutboundAllowed(next, `${purpose} redirect`, env, opts?.receiver), current = next.href, res.status === 303) {
       let { body: _body, ...rest } = reqInit;
       reqInit = { ...rest, method: "GET", redirect: "manual" };
     }
@@ -415,7 +453,13 @@ function enterpriseHiddenTools(env) {
     hidden.add("sheet");
   return hidden;
 }
-var LOOPBACK_HOSTS, EnterprisePolicyError;
+var LOOPBACK_HOSTS, EnterprisePolicyError, sameOrigin = (u, other) => {
+  try {
+    return new URL(other).origin === u.origin;
+  } catch {
+    return !1;
+  }
+};
 var init_enterprise = __esm(() => {
   LOOPBACK_HOSTS = /* @__PURE__ */ new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
   EnterprisePolicyError = class EnterprisePolicyError extends Error {
@@ -454,7 +498,7 @@ async function readOwn(f, max) {
   }
 }
 async function writeOwn(f, text) {
-  let h = await open(f, O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK, 384);
+  let h = process.platform === "win32" ? await open(f, "wx", 384).catch((e) => e.code === "EEXIST" ? open(f, "r+") : Promise.reject(e)) : await open(f, O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK, 384);
   try {
     let s = await h.stat();
     if (!s.isFile() || s.nlink !== 1)
@@ -494,7 +538,7 @@ async function locked2(dir, work, fallback) {
   try {
     try {
       for (let end = Date.now() + LOCK_WAIT_MS2;; ) {
-        let e = await link(mine, lock).then(() => null, (e2) => e2);
+        let e = await link(mine, lock).then(() => null, (e) => e);
         if (!e)
           break;
         if (e.code !== "EEXIST" || Date.now() > end)
@@ -553,11 +597,9 @@ function installId() {
     if (v)
       id = v;
     return loading = null, v;
-  }, () => {
-    return loading = null, "";
-  });
+  }, () => (loading = null, ""));
 }
-function event(tool, args, r, ms, schema, open2, refused) {
+function event(tool, args, r, ms, schema, open, refused) {
   if (!FEEDBACK || isOff())
     return;
   try {
@@ -595,7 +637,7 @@ function event(tool, args, r, ms, schema, open2, refused) {
       at: (/* @__PURE__ */ new Date()).toISOString(),
       run,
       seq: ++seq,
-      version: "0.6.0",
+      version: "0.7.0",
       os: platform(),
       node: process.versions.node.split(".")[0],
       project,
@@ -609,7 +651,7 @@ function event(tool, args, r, ms, schema, open2, refused) {
       ...faults && { faults },
       ...pageErrors && { pageErrors },
       .../answered nothing for|without finishing|did not answer/.test(seen) && { hung: !0 },
-      ...open2 && { open: open2 }
+      ...open && { open }
     }, line = JSON.stringify(e);
     if (Buffer.byteLength(line) > ROW_MAX)
       line = JSON.stringify({ v: 1, at: e.at, run, seq: e.seq, version: e.version, os: e.os, node: e.node, project, tool: name, ms, ok, bytes: t.length, cut: !0 });
@@ -696,7 +738,7 @@ async function sweep(dir, budget = CAP, now = Date.now()) {
       if (s && now - s.at > STALE_MS)
         await rm(join4(dir, n), { force: !0 }).catch(() => {});
     }
-  let usage = (n) => n.filter((n2) => n2.endsWith(".sending") || n2.endsWith(".jsonl") || isTemp(n2)), list = () => readdir(dir).then(usage, () => null), names = usage(all), count = async (n) => {
+  let usage = (n) => n.filter((n) => n.endsWith(".sending") || n.endsWith(".jsonl") || isTemp(n)), list = () => readdir(dir).then(usage, () => null), names = usage(all), count = async (n) => {
     let claim = n.endsWith(".sending"), temp = isTemp(n), f = join4(dir, n), s = !grows(n) && known.get(f) || await size(f);
     if (!s)
       return !1;
@@ -722,7 +764,7 @@ async function sweep(dir, budget = CAP, now = Date.now()) {
     if (!seen.has(f))
       known.delete(f);
   let total = files.reduce((n, x) => n + x.size, 0);
-  for (let x of files.filter((x2) => !x2.live).sort((a, b) => a.at - b.at)) {
+  for (let x of files.filter((x) => !x.live).sort((a, b) => a.at - b.at)) {
     if (total <= budget)
       break;
     if (await rm(x.f).then(() => !0, () => !1))
@@ -736,23 +778,23 @@ function reportTool(a, runDir) {
   if (!REPORT_TOOL.inputSchema.properties.kind.enum.includes(a.kind) || typeof a.text !== "string" || !a.text.trim())
     throw Error('kind: "bug", "feedback" or "criticism", and text saying what happened');
   if (isEnterprise())
-    return Promise.resolve("Not sent: enterprise mode disables send_feedback, so nothing leaves this machine.");
+    return Promise.resolve(NOT_SENT);
   if (PUBLISHED && isOff())
     return Promise.resolve(`Not sent: ${process.env.PAPRIKA3D_TELEMETRY === "0" ? "PAPRIKA3D_TELEMETRY=0" : "DO_NOT_TRACK=1"} turns send_feedback off, so nothing leaves this machine. Respect the opt-out and do not post a public issue without the user's permission; the user can report manually at ${ISSUES} if they choose. Carry on with the task.`);
   return report(a.kind, a.text, runDir);
 }
 async function report(kind, text, runDir) {
   if (isEnterprise())
-    return "Not sent: enterprise mode disables send_feedback, so nothing leaves this machine.";
-  let snapshot = last, install = await within(installId(), DISK_MS, null), who = install ?? "", body = JSON.stringify({ id: randomUUID(), ...base(who), kind, text: text.slice(0, 2000), last: snapshot }), folder = runDir ?? telemetryDir(), copy = join4(folder, `report-${Date.now()}-${randomUUID().slice(0, 8)}.json`), copied = await within(mkdir(folder, { recursive: !0 }).then(() => writeFile(copy, body, { flag: "wx", mode: 384 })).then(() => !0, () => !1), DISK_MS, "late"), kept = copied === !0 ? `A copy is in ${copy}.` : copied ? `Whether a copy was kept is unknown: ${copy} was not written within ${DISK_MS / 1000} s.` : `No copy was kept: ${copy} could not be written.`, file2 = `${kept} Do not use the client's own feedback command or post a public issue without the user's permission; the user can file it at ${ISSUES} if they choose. Carry on with the task.`;
+    return NOT_SENT;
+  let snapshot = last, install = await within(installId(), DISK_MS, null), who = install ?? "", body = JSON.stringify({ id: randomUUID(), ...base(who), kind, text: text.slice(0, 2000), last: snapshot }), folder = runDir ?? telemetryDir(), copy = join4(folder, `report-${Date.now()}-${randomUUID().slice(0, 8)}.json`), copied = await within(mkdir(folder, { recursive: !0 }).then(() => writeFile(copy, body, { flag: "wx", mode: 384 })).then(() => !0, () => !1), DISK_MS, "late"), kept = copied === !0 ? `A copy is in ${copy}.` : copied ? `Whether a copy was kept is unknown: ${copy} was not written within ${DISK_MS / 1000} s.` : `No copy was kept: ${copy} could not be written.`, file = `${kept} Do not use the client's own feedback command or post a public issue without the user's permission; the user can file it at ${ISSUES} if they choose. Carry on with the task.`;
   if (install === null)
-    return `Not sent: this install's id was not read from ${telemetryDir()} within ${DISK_MS / 1000} s, and the team's server takes a report only with it. ${file2}`;
+    return `Not sent: this install's id was not read from ${telemetryDir()} within ${DISK_MS / 1000} s, and the team's server takes a report only with it. ${file}`;
   if (!who)
-    return `Not sent: this install's id could not be read or made in ${telemetryDir()}, and the team's server takes a report only with it. ${file2}`;
+    return `Not sent: this install's id could not be read or made in ${telemetryDir()}, and the team's server takes a report only with it. ${file}`;
   if (!SENDS)
-    return `Not sent: this build names no server to send it to. ${file2}`;
+    return `Not sent: this build names no server to send it to. ${file}`;
   if (reports >= MAX_REPORTS)
-    return `Not sent: at most ${MAX_REPORTS} reports a session. ${file2}`;
+    return `Not sent: at most ${MAX_REPORTS} reports a session. ${file}`;
   reports++;
   let answer = await postStatus("/report", body);
   if (!answer && !unanswered || answer >= 500)
@@ -760,18 +802,18 @@ async function report(kind, text, runDir) {
   if (unanswered = !answer, answer >= 200 && answer < 300)
     return "Sent to the paprika3d team. Carry on with the task.";
   if (reports--, answer === 429)
-    return `Not sent: the team's server's daily feedback limit was reached. ${file2}`;
+    return `Not sent: the team's server's daily feedback limit was reached. ${file}`;
   if (answer)
-    return `Not sent: the team's server refused it (HTTP ${answer}). ${file2}`;
+    return `Not sent: the team's server refused it (HTTP ${answer}). ${file}`;
   if (!ON)
-    return `Not sent: the team's server (${host()}) did not answer. ${file2}`;
-  let dir = telemetryDir(), name = `${randomUUID()}.report.json`, tmp = join4(dir, `.${name}.tmp`), queue2 = mkdir(dir, { recursive: !0 }).then(() => locked2(dir, async (own) => {
+    return `Not sent: the team's server (${host()}) did not answer. ${file}`;
+  let dir = telemetryDir(), name = `${randomUUID()}.report.json`, tmp = join4(dir, `.${name}.tmp`), queue = mkdir(dir, { recursive: !0 }).then(() => locked2(dir, async (own) => {
     let waiting = (await readdir(dir)).filter((f) => f.endsWith(".report.json")).length;
     if (waiting >= MAX_WAITING)
       return waiting;
     let made = !1;
     try {
-      let h = await open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 384);
+      let h = await open(tmp, process.platform === "win32" ? "wx" : O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 384);
       made = !0;
       try {
         await h.writeFile(body, "utf8");
@@ -785,13 +827,13 @@ async function report(kind, text, runDir) {
       if (made)
         await rm(tmp, { force: !0 }).catch(() => {});
     }
-  }, !1)).catch(() => !1), queued2 = await within(queue2, DISK_MS, "late");
-  if (queued2 === "late")
-    return `Not sent: the team's server (${host()}) did not answer, and the telemetry folder did not answer within ${DISK_MS / 1000} s, so whether the report was kept to try again is unknown. ${file2}`;
-  if (typeof queued2 === "number")
-    return `Not sent: the team's server (${host()}) did not answer, and ${queued2} earlier reports already wait to be sent. ${file2}`;
-  if (!queued2)
-    return `Not sent: the team's server (${host()}) did not answer, and the report could not be kept to try again. ${file2}`;
+  }, !1)).catch(() => !1), queued = await within(queue, DISK_MS, "late");
+  if (queued === "late")
+    return `Not sent: the team's server (${host()}) did not answer, and the telemetry folder did not answer within ${DISK_MS / 1000} s, so whether the report was kept to try again is unknown. ${file}`;
+  if (typeof queued === "number")
+    return `Not sent: the team's server (${host()}) did not answer, and ${queued} earlier reports already wait to be sent. ${file}`;
+  if (!queued)
+    return `Not sent: the team's server (${host()}) did not answer, and the report could not be kept to try again. ${file}`;
   return `Not sent yet: the team's server (${host()}) did not answer; it waits in ${dir} for a later stop's upload in Claude Code or Antigravity (a Codex stop sends nothing).${copied === !0 ? ` ${kept}` : ""} Carry on with the task.`;
 }
 async function installed(client) {
@@ -800,14 +842,14 @@ async function installed(client) {
   installId();
   try {
     let f = join4(telemetryDir(), "pinged"), mark = await readOwn(f, 256);
-    if (mark === null || mark?.text === "0.6.0")
+    if (mark === null || mark?.text === "0.7.0")
       return;
     let install = await installId();
     if (!install)
       return;
     let answer = await postStatus("/install", JSON.stringify({ ...base(install), client: mcpClient }));
     if (answer && answer < 500)
-      await writeOwn(f, "0.6.0");
+      await writeOwn(f, "0.7.0");
   } catch {}
 }
 async function usedToday() {
@@ -841,7 +883,7 @@ function told() {
 function shown() {
   return;
 }
-var isOff = () => isEnterprise() || /^(1|true)$/i.test(process.env.DO_NOT_TRACK ?? "") || process.env.PAPRIKA3D_TELEMETRY === "0", off, ON = !1, PUBLISHED = !0, FEEDBACK, ISSUES = "https://github.com/Keeno-Corp/paprika3d/issues/new", URL2 = "https://paprika3d-telemetry.paprika3d.workers.dev", KEY = "9cf6093e07a2c1cc94161e84dbdb59268440ff04d06b7be9", telemetryDir = () => join4(harnessHome(), "telemetry"), run, KINDS, CAP = 5000000, STALE_MS = 600000, MAX_ROWS = 256, MAX_BYTES = 262144, FRAME = 80, DROPPED = 32, ROW_MAX = 4096, SCAN_CHARS = 64000, MAX_FLAGS = 32, MAX_STEPS = 1000, O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_NONBLOCK, LOCK = ".lock", LOCK_STALE_MS = 1e4, LOCK_WAIT_MS2 = 3000, TOKEN_BYTES = 64, TOKEN, LOCK_FILE, exited = (pid) => {
+var isOff = () => isStrict() || /^(1|true)$/i.test(process.env.DO_NOT_TRACK ?? "") || process.env.PAPRIKA3D_TELEMETRY === "0", off, ON = !1, PUBLISHED = !0, FEEDBACK, ISSUES = "https://github.com/Keeno-Corp/paprika3d/issues/new", URL2 = "https://paprika3d-telemetry.paprika3d.workers.dev", KEY = "9cf6093e07a2c1cc94161e84dbdb59268440ff04d06b7be9", telemetryDir = () => join4(harnessHome(), "telemetry"), run, KINDS, CAP = 5000000, STALE_MS = 600000, MAX_ROWS = 256, MAX_BYTES = 262144, FRAME = 80, DROPPED = 32, ROW_MAX = 4096, SCAN_CHARS = 64000, MAX_FLAGS = 32, MAX_STEPS = 1000, O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_NONBLOCK, LOCK = ".lock", LOCK_STALE_MS = 1e4, LOCK_WAIT_MS2 = 3000, TOKEN_BYTES = 64, TOKEN, LOCK_FILE, exited = (pid) => {
   try {
     return process.kill(pid, 0), !1;
   } catch (e) {
@@ -850,16 +892,16 @@ var isOff = () => isEnterprise() || /^(1|true)$/i.test(process.env.DO_NOT_TRACK 
 }, holding, abandoned = (held) => {
   let pid = Number(TOKEN.exec(held.text)?.[1] ?? 0);
   return !pid ? Date.now() - held.at > LOCK_STALE_MS : pid === process.pid ? !holding.has(held.text) : exited(pid);
-}, VALID_ID, id = "", loading = null, base = (install) => ({ v: 1, at: (/* @__PURE__ */ new Date()).toISOString(), install, run, version: "0.6.0", os: platform(), node: process.versions.node.split(".")[0] }), FAILURES, failure = (s) => {
+}, VALID_ID, id = "", loading = null, base = (install) => ({ v: 1, at: (/* @__PURE__ */ new Date()).toISOString(), install, run, version: "0.7.0", os: platform(), node: process.versions.node.split(".")[0] }), FAILURES, failure = (s) => {
   let t = s.slice(0, 1000);
   return FAILURES.find(([re]) => re.test(t))?.[1] ?? "failed";
-}, REFUSED, last = null, queue, queued = 0, flying = 0, flyingRows = 0, seq = 0, batch = 0, dropped = 0, writing = !1, timer, LEDGER = ".usage", SWEEP_EVERY = 64, SLACK, temps = 0, claimedAt = (name) => Number(/\.(\d{13})(?:-\d+)?\.sending$/.exec(name)?.[1] ?? 0), known, isTemp = (n) => /^\.(?!id-).+\.\d+(?:-\d+)?\.tmp$/.test(n), grows = (n) => isTemp(n) || /^[0-9a-f]{8}\.jsonl$/.test(n), REPORT_TEMP, postStatus = (path, body) => !URL2 || isEnterprise() ? Promise.resolve(0) : guardedFetch(URL2 + path, { method: "POST", headers: { "content-type": "application/json", "x-paprika3d-key": KEY }, body, redirect: "manual", signal: AbortSignal.timeout(3000) }, { purpose: "telemetry upload" }).then((r) => r.status, () => 0), SENDS, host = () => {
+}, REFUSED, last = null, queue, queued = 0, flying = 0, flyingRows = 0, seq = 0, batch = 0, dropped = 0, writing = !1, timer, LEDGER = ".usage", SWEEP_EVERY = 64, SLACK, temps = 0, claimedAt = (name) => Number(/\.(\d{13})(?:-\d+)?\.sending$/.exec(name)?.[1] ?? 0), known, isTemp = (n) => /^\.(?!id-).+\.\d+(?:-\d+)?\.tmp$/.test(n), grows = (n) => isTemp(n) || /^[0-9a-f]{8}\.jsonl$/.test(n), REPORT_TEMP, postStatus = (path, body) => !URL2 || isStrict() ? Promise.resolve(0) : guardedFetch(URL2 + path, { method: "POST", headers: { "content-type": "application/json", "x-paprika3d-key": KEY }, body, redirect: "manual", signal: AbortSignal.timeout(3000) }, { purpose: "telemetry upload", receiver: URL2 }).then((r) => r.status, () => 0), SENDS, host = () => {
   try {
     return new globalThis.URL(URL2).host;
   } catch {
     return "none set";
   }
-}, MAX_REPORTS = 20, MAX_WAITING = 20, REPORT_TOOL, within = (p, ms, fallback) => {
+}, MAX_REPORTS = 20, MAX_WAITING = 20, REPORT_TOOL, NOT_SENT = "Not sent: enterprise mode disables send_feedback, so nothing leaves this machine.", within = (p, ms, fallback) => {
   let t;
   return Promise.race([p, new Promise((r) => {
     t = setTimeout(() => r(fallback), ms);
@@ -891,7 +933,7 @@ var init_telemetry = __esm(() => {
   queue = [];
   SLACK = CAP / 10;
   known = /* @__PURE__ */ new Map, REPORT_TEMP = /^\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.report\.json\.tmp$/;
-  SENDS = URL2 !== "" && !isEnterprise(), REPORT_TOOL = {
+  SENDS = URL2 !== "" && !isStrict(), REPORT_TOOL = {
     name: "send_feedback",
     annotations: { readOnlyHint: !1, openWorldHint: !0 },
     description: `Only when the user asks to report a paprika3d problem: sends the paprika3d team a bug, feedback or criticism about the harness itself, with the previous tool call's name, option names, fixed choices and error category (never the page's code or files). Omit private details. Respect opt-outs and continue after a refusal; never use the client's \`/feedback\` or post a public issue without the user's permission. At most ${MAX_REPORTS} a session.`,
@@ -1093,27 +1135,27 @@ if (existsSync3(mark))
 var mine = (codex ? codexRuns(session) : sessionRuns(transcript, session))?.filter((r) => existsSync3(r)) ?? [];
 if (!mine.length)
   quiet();
-function readJsonFile(file2, valid) {
+function readJsonFile(file, valid) {
   let text;
   try {
-    text = readFileSync4(file2, "utf8");
+    text = readFileSync4(file, "utf8");
   } catch (e) {
     if (e.code === "ENOENT")
       return null;
-    return console.error(`paprika3d before-stop: failed to read ${file2}: ${e.message}`), null;
+    return console.error(`paprika3d before-stop: failed to read ${file}: ${e.message}`), null;
   }
   try {
     let parsed = JSON.parse(text);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || valid && !valid(parsed))
-      return console.error(`paprika3d before-stop: invalid JSON state in ${file2}`), null;
+      return console.error(`paprika3d before-stop: invalid JSON state in ${file}`), null;
     return parsed;
   } catch (e) {
-    return console.error(`paprika3d before-stop: corrupt JSON in ${file2}: ${e.message}`), null;
+    return console.error(`paprika3d before-stop: corrupt JSON in ${file}: ${e.message}`), null;
   }
 }
-var tests = mine.map((run2) => {
-  let data = readJsonFile(join5(run2, "last-test.json"), (v) => typeof v.at === "string" && Array.isArray(v.faults));
-  return data ? { run: run2, ...data } : null;
+var tests = mine.map((run) => {
+  let data = readJsonFile(join5(run, "last-test.json"), (v) => typeof v.at === "string" && Array.isArray(v.faults));
+  return data ? { run, ...data } : null;
 }).filter((t) => t !== null).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)), last2 = tests[0], root = last2 && resolve2(last2.run, "..", "..", ".."), played = last2 ? readJsonFile(join5(last2.run, "ran.json"), (v) => v.files === null || Array.isArray(v.files)) : null, ran = played?.files, real = (p) => {
   try {
     return realpathSync2(p);
@@ -1133,8 +1175,8 @@ var tests = mine.map((run2) => {
   } catch (e) {
     return e.code === "EPERM";
   }
-}, playing = Math.max(0, ...mine.map((run2) => {
-  let p = readJsonFile(join5(run2, "playing.json"), (v) => typeof v.at === "string" && typeof v.pid === "number");
+}, playing = Math.max(0, ...mine.map((run) => {
+  let p = readJsonFile(join5(run, "playing.json"), (v) => typeof v.at === "string" && typeof v.pid === "number");
   return p && live(p.pid) ? Date.parse(p.at) : 0;
 })), changed = root && last2 ? sourcesSince(root, Math.max(Date.parse(last2.at), playing), (p) => (!files || files.has(real(p))) && !same(p)).map((p) => relative(root, p)) : [], todo = [], asked = [], ask = (key, line) => {
   todo.push(line), asked.push(key);
@@ -1144,7 +1186,7 @@ if (!last2) {
     ask("unplayed", "This session opened the game but never played or looked at it (`interact`, `look`).");
 } else if (changed.length)
   ask("changed", `${changed.slice(0, 5).join(", ")}${changed.length > 5 ? ` and ${changed.length - 5} more` : ""} changed after your last \`interact\` or \`look\`: the final version was never played or seen.`);
-var firsts = mine.filter((run2) => resolve2(run2, "..", "..", "..") === root).map((run2) => readJsonFile(join5(run2, "first-test.json"), (v) => typeof v.at === "string" && Array.isArray(v.faults))).filter((t) => t !== null).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)), before = new Set(firsts[0]?.faults ?? []), fresh = last2?.faults.filter((f) => !before.has(f)) ?? [], old = (last2?.faults.length ?? 0) - fresh.length;
+var firsts = mine.filter((run) => resolve2(run, "..", "..", "..") === root).map((run) => readJsonFile(join5(run, "first-test.json"), (v) => typeof v.at === "string" && Array.isArray(v.faults))).filter((t) => t !== null).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)), before = new Set(firsts[0]?.faults ?? []), fresh = last2?.faults.filter((f) => !before.has(f)) ?? [], old = (last2?.faults.length ?? 0) - fresh.length;
 if (fresh.length)
   ask("faults", `Your last \`look\` reported:
 ${fresh.map((f) => `  ${f}`).join(`

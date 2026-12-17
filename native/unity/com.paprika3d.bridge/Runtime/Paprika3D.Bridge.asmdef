@@ -1,0 +1,7 @@
+{
+  "name": "Paprika3D.Bridge",
+  "rootNamespace": "Paprika3D",
+  "references": ["Unity.InputSystem"],
+  "versionDefines": [{ "name": "com.unity.inputsystem", "expression": "1.0.0", "define": "PAPRIKA_INPUT_SYSTEM" }],
+  "autoReferenced": true
+}

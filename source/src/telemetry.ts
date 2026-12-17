@@ -6,7 +6,7 @@
 // (`installed()`), and one per UTC day on which a tool ran, to tell used installs from unused ones (`usedToday()`,
 // 2026-11-12). Names, counts and the schema's own enum values only: never an argument's value, code, a path, page text
 // or a picture. On only when the build names its channel, so a source checkout, the bench arms and the tests send
-// nothing; DO_NOT_TRACK=1 or PAPRIKA3D_TELEMETRY=0 turns both off. Nothing here throws, and no reply waits on its disk:
+// nothing; DO_NOT_TRACK=1, PAPRIKA3D_TELEMETRY=0 or enterprise strict security (PAPRIKA3D_ENTERPRISE_STRICT=1) turns both off. Nothing here throws, and no reply waits on its disk:
 // the install id, the notice's mark and the event batches are read and written in the background, so a telemetry folder
 // that is stuck, full or refused costs observations, never a call.
 import { createHash, randomUUID } from "node:crypto";
@@ -15,9 +15,9 @@ import { link, lstat, mkdir, open, readdir, rename, rm, writeFile, type FileHand
 import { platform } from "node:os";
 import { join, resolve } from "node:path";
 import { harnessHome } from "./state.ts";
-import { guardedFetch, isEnterprise } from "./enterprise.ts";
+import { guardedFetch, isEnterprise, isStrict } from "./enterprise.ts";
 
-export const isOff = () => isEnterprise() || /^(1|true)$/i.test(process.env.DO_NOT_TRACK ?? "") || process.env.PAPRIKA3D_TELEMETRY === "0";
+export const isOff = () => isStrict() || /^(1|true)$/i.test(process.env.DO_NOT_TRACK ?? "") || process.env.PAPRIKA3D_TELEMETRY === "0";
 const off = isOff();
 export const ON = process.env.PAPRIKA3D_CHANNEL === "dev" && !off;
 /** `send_feedback`: both builds. */
@@ -76,7 +76,10 @@ export async function readOwn(f: string, max: number): Promise<Own | null | unde
     without following a link or waiting on a pipe: what is there and is not a regular file with no other name (a pipe, a
     folder, a link) is refused before a byte is written. Throws when refused or failed. */
 async function writeOwn(f: string, text: string) {
-  const h = await open(f, O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK, 0o600);
+  // Bun 1.3.10 on Windows ignores numeric O_CREAT in node:fs/promises open() (returning ENOENT); "wx" then "r+" avoids truncating before stat()
+  const h = process.platform === "win32"
+    ? await open(f, "wx", 0o600).catch((e: NodeJS.ErrnoException) => e.code === "EEXIST" ? open(f, "r+") : Promise.reject(e))
+    : await open(f, O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK, 0o600);
   try {
     const s = await h.stat();
     if (!s.isFile() || s.nlink !== 1) throw new Error("not a private regular file");
@@ -382,11 +385,11 @@ export async function settle(ms = 5_000): Promise<void> {
 
 /** The Worker's status for a POST within 3 s, or 0 when it did not answer. Never follows a redirect: fetch would resend
     the x-paprika3d-key header to wherever the Location points (a 3xx counts as not sent). */
-export const postStatus = (path: string, body: string): Promise<number> => !URL || isEnterprise() ? Promise.resolve(0)
-  : guardedFetch(URL + path, { method: "POST", headers: { "content-type": "application/json", "x-paprika3d-key": KEY }, body, redirect: "manual", signal: AbortSignal.timeout(3_000) }, { purpose: "telemetry upload" }).then(r => r.status, () => 0);
+export const postStatus = (path: string, body: string): Promise<number> => !URL || isStrict() ? Promise.resolve(0)
+  : guardedFetch(URL + path, { method: "POST", headers: { "content-type": "application/json", "x-paprika3d-key": KEY }, body, redirect: "manual", signal: AbortSignal.timeout(3_000) }, { purpose: "telemetry upload", receiver: URL }).then(r => r.status, () => 0);
 export const post = (path: string, body: string) => postStatus(path, body).then(s => s >= 200 && s < 300);
 /** Whether there is a Worker to send to: a build or shell with no URL keeps everything local. */
-export const SENDS = URL !== "" && !isEnterprise();
+export const SENDS = URL !== "" && !isStrict();
 const host = () => { try { return new globalThis.URL(URL).host; } catch { return "none set"; } };
 
 const MAX_REPORTS = 20; // the Worker's REPORTS_A_DAY for one client, so a session is not the tighter limit
@@ -395,11 +398,12 @@ export const MAX_WAITING = 20;
 export const REPORT_TOOL = { name: "send_feedback", annotations: { readOnlyHint: false, openWorldHint: true }, description: `Only when the user asks to report a paprika3d problem: sends the paprika3d team a bug, feedback or criticism about the harness itself, with the previous tool call's name, option names, fixed choices and error category (never the page's code or files). Omit private details. Respect opt-outs and continue after a refusal; never use the client's \`/feedback\` or post a public issue without the user's permission. At most ${MAX_REPORTS} a session.`,
   inputSchema: { type: "object", properties: { kind: { type: "string", enum: ["bug", "feedback", "criticism"] }, text: { type: "string", description: "What happened and what you expected, in a few sentences (2,000 characters at most)." } }, required: ["kind", "text"] } };
 
+const NOT_SENT = "Not sent: enterprise mode disables send_feedback, so nothing leaves this machine.";
 /** `send_feedback`'s handler; a wrong kind or no text throws, as the other tools' bad arguments do. */
 export function reportTool(a: Record<string, any>, runDir?: string): Promise<string> {
   if (a.text === undefined && typeof a.message === "string") a = { ...a, text: a.message }; // the name agents guess first
   if (!REPORT_TOOL.inputSchema.properties.kind.enum.includes(a.kind) || typeof a.text !== "string" || !a.text.trim()) throw new Error('kind: "bug", "feedback" or "criticism", and text saying what happened');
-  if (isEnterprise()) return Promise.resolve("Not sent: enterprise mode disables send_feedback, so nothing leaves this machine.");
+  if (isEnterprise()) return Promise.resolve(NOT_SENT);
   // listed with telemetry off too, so a report the docs promise is refused in words, never lost
   if (PUBLISHED && isOff()) return Promise.resolve(`Not sent: ${process.env.PAPRIKA3D_TELEMETRY === "0" ? "PAPRIKA3D_TELEMETRY=0" : "DO_NOT_TRACK=1"} turns send_feedback off, so nothing leaves this machine. Respect the opt-out and do not post a public issue without the user's permission; the user can report manually at ${ISSUES} if they choose. Carry on with the task.`);
   return report(a.kind, a.text, runDir);
@@ -417,7 +421,7 @@ const DISK_MS = 2_000; // a report's own copy and its place in the queue: a stuc
     unknown, since it may still finish. At most two tries of 3 s each, and one once a try in this
     session went unanswered, so a stalled Worker costs each report a bounded wait. */
 export async function report(kind: string, text: string, runDir?: string): Promise<string> {
-  if (isEnterprise()) return "Not sent: enterprise mode disables send_feedback, so nothing leaves this machine.";
+  if (isEnterprise()) return NOT_SENT;
   const snapshot = last; // the call before this one, as it stood when the report was asked for
   // a disk step that does not answer in DISK_MS (null, "late") may still finish: it is said to be unknown, never done or failed
   const install = await within<string | null>(installId(), DISK_MS, null), who = install ?? "";
@@ -455,7 +459,7 @@ export async function report(kind: string, text: string, runDir?: string): Promi
     // exclusive open refuses and is then left
     let made = false;
     try {
-      const h = await open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600);
+      const h = await open(tmp, process.platform === "win32" ? "wx" : O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600);
       made = true;
       try { await h.writeFile(body, "utf8"); } catch (e) { await h.close().catch(() => {}); throw e; }
       await h.close();

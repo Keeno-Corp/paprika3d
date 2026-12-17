@@ -131,7 +131,7 @@ export const tex = {
     const lines = text.split("\n"), lh = rows / lines.length;
     cols ||= Math.max(...lines.map(l => l.length)) * 6;
     // drawn 8x larger and shrunk to one pixel per dot: text drawn at 8 px is unreadable
-    const [b, bx] = canvas(cols * 8, rows * 8), [s, sx] = canvas(cols, rows);
+    const [b, bx] = canvas(cols * 8, rows * 8), [, sx] = canvas(cols, rows);
     bx.font = `bold ${lh * 8}px monospace`; bx.textAlign = "center"; bx.fillStyle = "#fff";
     lines.forEach((l, k) => bx.fillText(l, cols * 4, (k + 0.86) * lh * 8)); // alphabetic baseline: capitals and digits centred
     sx.drawImage(b, 0, 0, cols, rows);

@@ -1,0 +1,7 @@
+# Builder: 2D canvas game
+
+Read the brief and last judge's evidence. Read the `2d-game` skill (or the MCP resource `paprika3d://skills/2d-game/SKILL.md`) and the references relevant to this iteration. Base changes on the brief and what is already in the project. Use React + TypeScript and Phaser for a new game; preserve a working PixiJS engine. Keep art, UI, controls and mobile layout coherent. Never publish.
+
+Make the first version playable and visually complete. After that, choose the highest-impact improvement still missing, not a change already in Did or Open. For each change, define the intended player-visible result first, then check it in a live render. Reuse the last replay for comparable before/after evidence; don't rely on a build alone. Open the game in the harness, look at it on desktop and phone, replay the named controls on the paused clock, and save deterministic state checks. Touch on the actual board, not just through a debug action. Check timing and size budgets when relevant, and distinguish browser evidence from installed-app evidence. When distribution is in scope, prepare the Capacitor wrapper and report which targets were actually built and tested; do not upload.
+
+Leave Did, Saw (screenshots and play results), Next and Open in the iteration section. Include the dev command, URL and replay needed by the next session. Don't report a test or device you didn't check.
