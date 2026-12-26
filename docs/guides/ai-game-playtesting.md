@@ -41,6 +41,8 @@ To test a three.js game with an AI coding agent, have it open the game in a real
 
 ## What the agent tests, and what it does not
 
+For the FPS-sweep workflow Gameprobe also offers, pass `sweep: [30, 60, 120]` to paprika3d's `interact` with a bounded sequence and an `expect` assertion. Each rate starts from a page reload and gets a separate pass/fail. This tests a virtual time step, not how fast the GPU draws. For state-driven input, a `control` step can hold a key only while a condition in `observe()` holds; add `watch` to summarize how state changes frame by frame.
+
 A person playtesting a game reports two kinds of thing: "I could not get past level 3" and "level 3 was boring". The first is a fact about the game's rules and its level data, and an agent can find it the same way every time: hold the keys a player would hold, stop when the level ends or when a time limit runs out, and look at where the player was when it stopped. The second is taste. paprika3d does not judge whether a level is fun, too easy or too long, and nothing on this page claims it does; that stays with the people who play it.
 
 What the agent gets in place of eyes and hands:

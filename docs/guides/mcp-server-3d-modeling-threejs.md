@@ -18,6 +18,18 @@ reviewed: 2026-11-09
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
 
 
+To install it (it needs Google Chrome and Node 20.11 or later), in Claude Code:
+
+```bash
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+```
+
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=mcp3d)):
+
+```bash
+npx -y paprika3d serve
+```
+
 ## What a modelling MCP server gives an agent
 
 The Blender MCP made the pattern familiar: an MCP server connects a coding agent to a running Blender, the agent sends Python, Blender runs it, and the agent asks for the scene's objects and a screenshot of the viewport. The model stays in Blender between requests, so the agent builds it a step at a time and looks after each step.

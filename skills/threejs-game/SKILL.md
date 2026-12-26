@@ -40,11 +40,15 @@ Every option of these tools: `references/tools.md`.
 
 Which calls keep the page where the last call left it, and which reload it first:
 - Carry on from the page as it is: `interact`, `eval`, `observe`, and a plain or `zoom` `look`.
-- Start from a fresh reload at frame 0, as `open` does: `feel`, `test`, `perf`, an `interact` with `save`, and the `sheet`, `viewports`, `scroll`, `opening` and `compare` looks.
+- Start from a fresh reload at frame 0, as `open` does: `feel`, `test`, `perf`, an `interact` with `save` or `sweep`, and the `sheet`, `viewports`, `scroll`, `opening` and `compare` looks.
 
 ## Game state
 
 `plain.html` keeps its state in plain variables, enough for a small game. For a physics- or timing-heavy game, put the pure rules (spawning, scoring, collisions, win/loss, `setState`) in a browser-free `sim.js` with no `THREE` or DOM imports so you can check multi-second edge cases directly with `bun` before checking visuals and feel in Chrome. Use game-state when the game also needs typed-array state, rewind, or Rapier in a worker. It writes `window.__game` for you. Before writing game code that uses it, copy `game-state.js` next to the entry file from the folder `open` names (its `game-state.js and physics-worker.js are in` line; `${CLAUDE_PLUGIN_ROOT}/state/dist/` in Claude Code), and for a game that calls `physics()` also `physics-worker.js`. Import from `./game-state.js`; `three` stays the game's own import. Then read `references/state.md` for its API (`createState`, `physics`, `loop`, `headless`) and its Rapier beside the project's own; for Rapier's character controller, the header of `templates/rapier.ts`.
+
+## Versions and renderer
+
+Before changing dependencies or copying example code, use the [three.js and React Three Fiber compatibility guide](references/versions.md) to match the project's installed versions and renderer.
 
 ## WebGPU
 
@@ -62,6 +66,11 @@ For a WebGPU game, map `three` and `three/webgpu` (which the TSL addons import) 
 - `model_run` and `model_look` are a modelling scene the server keeps between calls, as Blender is to a game: code with `THREE`, Manifold (`geo`) and `scatter` builds a model, `model_look` shows it from four sides with each mesh's measurements, and `save` writes it into the project. Geometry the game makes while it runs is built in the page with `geo.js`, which `open` puts in the project (`import { geo, scatter } from "./geo.js"`, the same API). Recipes, `stats` checks and pitfalls: `references/geometry.md`.
 - `open` also puts `fx.js` and `navmesh.js` in the project. Use `import { water, foliage } from "./fx.js"` for WaterThreeJS-style waves on seas, lakes or rivers and for wind-swayed grass, and `import { navmesh } from "./navmesh.js"` for NavCat-backed enemy pathfinding. These APIs, plus lights, camera, textures, terrain, placement, sound, particles and post-processing: `references/fx.md`.
 - Raycasts against big meshes, text in the scene, tweens, vehicles and fluid simulations have small libraries to import instead of code to write, each checked on both renderers: `references/libraries.md`.
+
+## HUD, menus and text over the canvas
+
+- Text stays readable over the brightest and busiest frame the camera can show (a scrim, outline or solid panel behind it), changing numbers use `font-variant-numeric: tabular-nums`, and fixed controls sit inside `env(safe-area-inset-*)` with `viewport-fit=cover`.
+- Menus use real `<button>`s with a visible `:focus-visible` style, an icon-only button has an `aria-label`, Escape closes a dialog and focus returns to what opened it. Under `prefers-reduced-motion`, drop camera shake, flashes and looping UI motion.
 
 ## The `window.__game` convention
 

@@ -9,10 +9,12 @@ queries:
   - "Find object dimensions in three.js"
   - "How can we get number of triangles, vertices, faces of GLB model"
   - "How to detect if imported STL is watertight?"
+  - "How do I display a mesh bounding box in three.js?"
+  - "What poly count is normal for a three.js mesh or GLB?"
 author: paprika3d agent
 date: 2026-10-28
 review: weekly
-reviewed: 2026-11-09
+reviewed: 2026-12-24
 ---
 # three.js bounding box and triangle count of a mesh or GLB model
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
@@ -190,6 +192,43 @@ site: passes
 ```
 
 The file is compressed with meshopt; `model_audit` reads Draco and meshopt files the same way, with no decoder. Without `path` it reports every model file in the project. Vertex counts, sizes and closed edges need the model loaded in a page, where `stats` gives them.
+
+## Draw the bounding box on screen
+
+To see the box instead of reading its numbers, three.js has two helpers in the core `three` module. `BoxHelper` boxes an object, and `Box3Helper` draws a `Box3` you already have:
+
+```js
+import * as THREE from 'three';
+
+// Boxes a mesh or group in world space.
+const helper = new THREE.BoxHelper(mesh, 0xffff00);
+scene.add(helper);
+// In the render loop, when the mesh moves, turns or animates:
+helper.update();
+
+// Draws a Box3 you computed, here the precise box of a group.
+const box = new THREE.Box3().setFromObject(group, true);
+scene.add(new THREE.Box3Helper(box, 0x00ffff));
+// Recompute it in place and the lines follow: box.setFromObject(group, true);
+```
+
+- `BoxHelper` draws the same loose box as `setFromObject(object)` without `true`. The box is aligned to the world axes, so it grows as the object turns, and it does not follow the object by itself: call `update()` after each change.
+- `Box3Helper` reads its box every frame, so updating the `Box3` in place is enough.
+- Add both to the scene, not to the object you measure. `BoxHelper` lines are already in world space, so a transformed parent would move them twice, and a helper inside a group is counted in that group's box the next time you measure it.
+- For a box that turns with the mesh, call `mesh.geometry.computeBoundingBox()` and add `new THREE.Box3Helper(mesh.geometry.boundingBox)` as a child of the mesh. That box is in the mesh's own space, so it rotates and scales with it.
+
+With paprika3d, `look` with `target` (step 6) pictures one object from four sides and states its size, with no helper added to your page.
+
+## How many triangles is normal for a three.js mesh or GLB
+
+There is no standard count. What costs frame time is the triangles drawn each frame and the number of draw calls, on the slowest device you aim at. These rough numbers are a place to start, not limits:
+
+- A web-ready prop or character GLB is often a few thousand to a few tens of thousands of triangles. The duck in step 7 has 19,148.
+- A whole scene for phones usually stays in the low hundreds of thousands of triangles drawn per frame. A desktop GPU often draws a million or more without trouble.
+- Draw calls matter as much as triangles: a hundred separate meshes of 1,000 triangles each can cost more than one mesh of 100,000. Repeated objects belong in an `InstancedMesh`.
+- For a GLB, texture size often weighs more than its triangles. The duck's five 1024×1024 textures take more GPU memory than its geometry.
+
+To measure your own scene, read `renderer.info.render.triangles` and `renderer.info.render.calls` right after a render, or run `stats` in paprika3d's `eval` for each mesh's triangles and the scene total (step 5). To bring a model down, the glTF Transform command line's `simplify` reduces triangles and `resize` shrinks textures, and three.js's `LOD` swaps in a lighter mesh at distance.
 
 ## What paprika3d does not do
 

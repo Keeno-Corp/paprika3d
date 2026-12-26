@@ -9,7 +9,7 @@ Two commands in Claude Code, one line in any other MCP client. In Claude Code, s
 
 ## Usage settings before first use
 
-Starting with **0.6.0**, public MCP builds share basic daily summaries of tool use, outcomes, timing bands, page technology and picture delivery by default (from **0.7.0**, basic summaries also include fixed error categories and `open`/`look` retries). Diagnostics require your confirmation. To turn off both, run `npx -y paprika3d@0.6.0 usage disable` before starting the server once that version is available. Set `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` in the server environment to also disable the separate install and active-day pings and voluntary reports.
+Starting with **0.6.0**, public MCP builds share basic daily summaries of tool use (including daily per-tool call totals), outcomes, timing bands, page technology and picture delivery by default (from **0.7.0**, basic summaries also include fixed error categories and `open`/`look` retries). Diagnostics require your confirmation. To turn off both, run `npx -y paprika3d@0.6.0 usage disable` before starting the server once that version is available. Set `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` in the server environment to also disable the separate install and active-day pings and voluntary reports.
 
 These optional commands use the Node installation you already have.
 
@@ -76,6 +76,14 @@ npx skills add Keeno-Corp/paprika3d
 Among them are `threejs-game` (the method), one skill per task (`threejs-screenshot`, `threejs-visual-regression`, `threejs-play`, `threejs-test`, `threejs-perf`, `threejs-glb-audit`, `threejs-to-unity`, `threejs-to-unreal`), fourteen MIT art-style skills (`papercraft`, `pixel-diorama`, `inkworks`, `psx-lowpoly`, `painterly`, `ghibli-anime`, `pixelcore`, `living-ascii`, `dither-1bit`, `crosshatch-sketch`, `comic-halftone`, `voxel-art`, `moebius-sable`, `claymation`) and six procedural 3D asset-building skills (`ez-tree`, `procedural-buildings`, `procedural-worlds`, `procedural-ik`, `procedural-rocks`, `prop-craft`), plus `game-telemetry` (event hooks, onboarding funnel, PostHog + R2 mirror pipeline and live hillclimbing). `--skill <name>` adds one alone.
 
 Without the skill, the agent needs to be told to open and look at its page (the [tools page](/tools) and the [skill](/skill) say how).
+
+## Status line and live progress
+
+Every MCP client that supports MCP progress notifications receives live phase updates while slow tools (`open`, `look`, `interact`, `perf`, `test`, `feel`, `asset_search`, `sheet`, `model_run`, `model_look`, `unity_export`, `publish`) run. The server also records live activity under `~/.paprika3d/pulse/` so terminal status lines work across all MCP providers without per-client hooks:
+
+- **Claude Code / Antigravity (`statusLine`):** point `statusLine.command` to `npx -y paprika3d statusline` (full status line with `◐ p3d` while a tool runs and a 6 s fade after), or embed `npx -y paprika3d statusline --segment` inside your own status line script.
+- **Codex CLI (`status_line_provider`):** add a `paprika-statusline` MCP entry running `npx -y paprika3d statusline --codex-mcp` and set `tui_extensions_statusline = true` with `status_line_provider = { server = "paprika-statusline", tool = "statusline" }` in `~/.codex/config.toml`.
+- **Other scripts or editors:** run `npx -y paprika3d statusline --json --cwd <dir>` for structured live tool state.
 
 ## Guides by client
 

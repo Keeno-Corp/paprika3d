@@ -23,7 +23,7 @@ Cline's browser tool was `browser_action` in Cline 3: a Puppeteer browser at 900
 cline mcp add paprika --yes -- npx -y paprika3d serve
 ```
 
-The VS Code extensions take the same server in their MCP settings files, shown below for each. paprika3d's `open` runs the page in a headless Chrome on a paused clock, `look` lists what is on screen by name with pixel boxes, and `interact` holds and releases the mouse on exact frames and reports what the game did. The game here is an archery range: a bow drawn by holding the mouse button.
+It needs Google Chrome and Node 20.11 or later. The VS Code extensions take the same server in their MCP settings files, shown below for each; Claude Code, Cursor, Codex and every other client are step by step on the [install page](/install?ref=cline). paprika3d's `open` runs the page in a headless Chrome on a paused clock, `look` lists what is on screen by name with pixel boxes, and `interact` holds and releases the mouse on exact frames and reports what the game did. The game here is an archery range: a bow drawn by holding the mouse button.
 
 ## The browser tool in Cline, Roo Code and Kilo Code
 
@@ -86,7 +86,7 @@ arrow.z (in observe() from frame 1): -0.25 → -9.97 at frame 40; first changed 
 }
 ```
 
-The skills, short instructions on when to call each tool, install with `npx skills add Keeno-Corp/paprika3d`, which asks which agents to install for; each extension's skills page lists the folders it reads.
+The skills, short instructions on when to call each tool, install with `npx skills add Keeno-Corp/paprika3d`, which asks which agents to install for; each extension's skills page lists the folders it reads. Other clients' steps are on the [install page](/install?ref=cline).
 
 ## The game: archery
 

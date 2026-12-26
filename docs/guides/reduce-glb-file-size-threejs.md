@@ -62,7 +62,7 @@ Fix: `model_audit` { path: "models/vase.glb", shrink: { textures: 2048 } } write
 
 models/statue-scan.glb · 16.48 MB · 614,400 triangles · 1 material · no textures · Draco no, meshopt no, KTX2 no
 site: fails, 16.48 MB over 4 MB (the site budget for all assets); 614,400 triangles over 200,000
-Fix: `model_audit` { path: "models/statue-scan.glb", shrink: { textures: 2048 } } writes models/statue-scan-opt.glb with each texture at most 2048 px (WebP; textures: false drops them); then `look` compare against a look saved before (save). This texture-only call keeps every triangle. To simplify the mesh, use `shrink.triangles` or pick a lower-poly model.
+Fix: `model_audit` { path: "models/statue-scan.glb", shrink: { triangles: 149000 } } writes models/statue-scan-opt.glb with about 149,000 triangles; then `look` compare against a look saved before (save).
 
 models/crate-draco.glb · 2 KB · 12 triangles · 1 material · no textures · Draco yes, meshopt no, KTX2 no
 site: passes

@@ -1,7 +1,7 @@
 // Public, multi-harness Paprika Swarm CLI runner and adapter wrapper.
 // Node APIs only: published builds bundle src/ for Node (never Bun.* or import.meta.dir).
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +14,7 @@ import {
 } from "./agent.ts";
 import { isEnterprise } from "./enterprise.ts";
 import { resolveAgent } from "./loop.ts";
+import { MAX_REQUEST_CHARS, newRunId, realish, startRun, swarmsDir } from "./swarm-run.ts";
 import { matchSkills } from "../hooks/route-skills-lib.ts";
 
 export interface SwarmCliArgs {
@@ -21,6 +22,7 @@ export interface SwarmCliArgs {
   title?: string;
   prompt?: string;
   promptFile?: string;
+  request?: string;
   cwd?: string;
   projectDir?: string;
   workers?: number;
@@ -53,6 +55,9 @@ export interface SwarmCliArgs {
   decisionUrl?: string;
   decisionToken?: string;
   allowRemoteDecisionUrl?: boolean;
+  prepareGit?: boolean;
+  waveCheckpointDir?: string;
+  liveDir?: string;
   dryRun?: boolean;
 }
 
@@ -94,6 +99,7 @@ export interface AdapterExecOptions {
   reasoningEffort?: "low" | "medium" | "high" | "xhigh";
   allowUnmetered?: boolean;
   pluginDir?: string;
+  liveDir?: string;
 }
 
 const THIS_FILE = fileURLToPath(import.meta.url);
@@ -231,6 +237,33 @@ export function validateDecisionUrl(raw: string, allowRemote = false): string {
   return raw;
 }
 
+/**
+ * `--prepare-git`: workers build from commits in the project's own git repository, and Paprika Studio has neither
+ * ready. It saves the brief right before it starts a swarm, so a changed `BRIEF.md` is committed, that one file only.
+ * Its games also sit in a folder of a larger repository, so a game with no git of its own gets one with every file in
+ * it. A folder with only a brief and sheets is left for the swarm to scaffold.
+ */
+export function prepareProjectGit(projectDir: string): void {
+  const dir = resolve(projectDir);
+  if (!existsSync(dir)) return;
+  const git = (...args: string[]) => {
+    const r = spawnSync("git", ["-c", "user.name=Paprika Swarm", "-c", "user.email=paprika-swarm@local", ...args], { cwd: dir, encoding: "utf8" });
+    if (r.status !== 0) throw new Error(`paprika3d swarm: git ${args[0]} failed in "${dir}": ${(r.stderr || r.stdout || String(r.error ?? "")).trim()}`);
+    return r.stdout.trim();
+  };
+  if (!existsSync(join(dir, ".git"))) {
+    if (readdirSync(dir).every(name => SAFE_PREPROD_ENTRIES.has(name))) return;
+    git("init", "-b", "main");
+    if (!existsSync(join(dir, ".gitignore"))) writeFileSync(join(dir, ".gitignore"), "node_modules/\npaprika3d/runs/\npaprika3d/state.json\npaprika3d/*.png\npaprika-loop/\npaprika-swarm/\n.mcp.json\n.env*\ngeo.js\nfx.js\nfx.d.ts\nnavmesh.js\n");
+    git("add", "-A");
+    git("commit", "-m", "chore: the game before its first swarm");
+    return;
+  }
+  if (!git("status", "--porcelain", "--", "BRIEF.md")) return;
+  git("add", "--", "BRIEF.md");
+  git("commit", "-m", "chore(brief): update BRIEF.md", "--", "BRIEF.md");
+}
+
 export function preflightProjectDir(projectDir: string, opts: { allowDirty?: boolean } = {}): void {
   const dir = resolve(projectDir);
   if (!existsSync(dir)) return;
@@ -280,6 +313,7 @@ export function buildAdapterOverrideCommand(
   if (opts.reasoningEffort) parts.push("--reasoning-effort", opts.reasoningEffort);
   if (opts.allowUnmetered) parts.push("--allow-unmetered");
   if (opts.pluginDir) parts.push("--plugin-dir", shellQuote(opts.pluginDir));
+  if (opts.liveDir) parts.push("--live-dir", shellQuote(opts.liveDir));
   return parts.join(" ");
 }
 
@@ -393,6 +427,60 @@ function stageAgySwarmGuards(cwd: string, readOnly: boolean): () => void {
   };
 }
 
+/** Newest whole-frame `look` picture under `cwd` since `sinceMs`: the one the critic just judged. */
+function newestLookShot(cwd: string, sinceMs: number): string | null {
+  const runs = join(cwd, "paprika3d", "runs");
+  if (!existsSync(runs)) return null;
+  let best: { path: string; at: number } | null = null;
+  for (const rel of readdirSync(runs, { recursive: true, encoding: "utf8" })) {
+    if (!/(?:^|[\\/])look-[^\\/]*\.png$/.test(rel) || /-(?:ids|zoom|diff)\.png$/.test(rel)) continue;
+    const path = join(runs, rel);
+    const at = statSync(path).mtimeMs;
+    if (at >= sinceMs && (!best || at > best.at)) best = { path, at };
+  }
+  return best?.path ?? null;
+}
+
+/**
+ * `--live-dir`: what a viewer needs while the swarm runs. Each agent writes only its own
+ * `live-workers/<agentId>.json`, so parallel agents never share a file, and a critic leaves the picture it judged at
+ * `screenshots/wave-<n>.png`. Best effort: a failed write never fails the agent.
+ */
+export function trackLiveAgent(liveDir: string, agentId: string, role: "worker" | "critic", cwd: string) {
+  const wave = Number(/^(?:w|critic-)(\d+)/.exec(agentId)?.[1] ?? 0);
+  const name = agentId.replace(/[^A-Za-z0-9_.-]+/g, "-");
+  const startedMs = Date.now();
+  const startedAt = new Date(startedMs).toISOString();
+  const write = (status: "running" | "ok" | "failed", extra: { costUsd?: number; tokens?: number; error?: string | null } = {}) => {
+    try {
+      const dir = join(liveDir, "live-workers");
+      mkdirSync(dir, { recursive: true });
+      const now = new Date().toISOString();
+      const tmp = join(dir, `.${name}.${process.pid}.tmp`);
+      writeFileSync(tmp, JSON.stringify({
+        agentId, role, wave, status, startedAt, updatedAt: now, finishedAt: status === "running" ? null : now,
+        retries: 0, costUsd: extra.costUsd ?? 0, tokens: extra.tokens ?? 0, error: extra.error ?? null,
+      }) + "\n");
+      renameSync(tmp, join(dir, `${name}.json`));
+    } catch {}
+  };
+  write("running");
+  return {
+    end(ok: boolean, extra: { costUsd?: number; tokens?: number; error?: string | null } = {}) {
+      if (role === "critic" && wave > 0) {
+        try {
+          const shot = newestLookShot(cwd, startedMs);
+          if (shot) {
+            mkdirSync(join(liveDir, "screenshots"), { recursive: true });
+            copyFileSync(shot, join(liveDir, "screenshots", `wave-${wave}.png`));
+          }
+        } catch {}
+      }
+      write(ok ? "ok" : "failed", extra);
+    },
+  };
+}
+
 export async function runPublicAdapterExec(argv: string[]): Promise<number> {
   if (isEnterprise()) {
     process.stderr.write(
@@ -430,14 +518,29 @@ export async function runPublicAdapterExec(argv: string[]): Promise<number> {
         : undefined,
     allowUnmetered: argv.includes("--allow-unmetered"),
     pluginDir: val("--plugin-dir"),
+    liveDir: val("--live-dir"),
   };
 
   const cwd = process.cwd();
   const req = buildPublicAdapterRequest(opts, prompt, cwd);
   const adapter = resolveAdapter({ agent: opts.agent as AgentKind });
   const cleanup = opts.agent === "agy" ? stageAgySwarmGuards(cwd, role === "critic") : () => {};
+  const agentId = process.env.SWARM_AGENT_ID;
+  const live = opts.liveDir && agentId ? trackLiveAgent(opts.liveDir, agentId, role, cwd) : null;
+  // The coordinator stops an agent by signalling its whole process group, so the agent CLI gets this too.
+  const onTerm = () => {
+    live?.end(false, { error: "stopped or timed out" });
+    cleanup();
+    process.exit(143);
+  };
+  if (live) process.once("SIGTERM", onTerm);
   try {
     const res = await runAdapterCommand(adapter, req);
+    live?.end(res.ok, {
+      costUsd: typeof res.costUsd === "number" ? res.costUsd : undefined,
+      tokens: typeof res.tokens === "number" ? res.tokens : undefined,
+      error: res.ok ? null : (res.stderr || res.text || "agent failed").trim().slice(0, 240),
+    });
     // Emit one Claude-compatible JSON summary line for paprika_swarm.py's parser.
     // Never coerce "unknown" cost to 0: omit total_cost_usd when unmetered.
     const payload: Record<string, unknown> = {
@@ -455,7 +558,11 @@ export async function runPublicAdapterExec(argv: string[]): Promise<number> {
     process.stdout.write(JSON.stringify(payload) + "\n");
     if (res.stderr) process.stderr.write(res.stderr);
     return res.ok ? 0 : (res.exitCode ?? 1);
+  } catch (e) {
+    live?.end(false, { error: (e as Error).message.slice(0, 240) });
+    throw e;
   } finally {
+    process.off("SIGTERM", onTerm);
     cleanup();
   }
 }
@@ -463,7 +570,7 @@ export async function runPublicAdapterExec(argv: string[]): Promise<number> {
 export async function runSwarmCli(cli: SwarmCliArgs): Promise<{ ok: boolean; text: string; result: SwarmLocalResult }> {
   if (isEnterprise()) {
     throw new Error(
-      "paprika3d swarm is disabled in enterprise builds. Run enterprise and Paprika Studio swarms through the supervised enterprise workflow.",
+      "paprika3d swarm is disabled in enterprise builds. In Paprika Studio, start one from the Swarms screen.",
     );
   }
 
@@ -482,7 +589,12 @@ export async function runSwarmCli(cli: SwarmCliArgs): Promise<{ ok: boolean; tex
     );
   }
 
-  const projectDir = cli.projectDir ? resolve(cli.projectDir) : undefined;
+  const request = cli.request?.trim();
+  if (request && request.length > MAX_REQUEST_CHARS) {
+    throw new Error(`paprika3d swarm: --request is at most ${MAX_REQUEST_CHARS} characters. Put the rest in BRIEF.md.`);
+  }
+
+  const projectDir = cli.projectDir ? realish(cli.projectDir) : undefined;
   const briefPath = projectDir ? join(projectDir, "BRIEF.md") : undefined;
   const lookPath = projectDir ? join(projectDir, "LOOK.md") : undefined;
   const prompt =
@@ -503,8 +615,10 @@ export async function runSwarmCli(cli: SwarmCliArgs): Promise<{ ok: boolean; tex
 
   const coordRoot = resolveCoordinatorRoot(cli.coordinatorDir);
   const scriptPath = join(coordRoot, "scripts", "paprika_swarm_smoke.py");
-  const outDir = resolve(cli.cwd ?? (projectDir ? dirname(projectDir) : "."));
   const slug = cli.preset || (projectDir ? projectDir.split(/[\\/]/).pop() || "custom" : "custom");
+  const runId = newRunId(slug);
+  // A swarm on a project gets a folder of its own, so runs never mix their spend. One from a prompt makes its game here.
+  const outDir = realish(cli.cwd ?? (projectDir ? join(swarmsDir(), runId) : "."));
   const reportPath = join(outDir, `${slug}-swarm-report.json`);
   const promptPath = prompt && !cli.preset && !projectDir ? join(outDir, ".paprika-swarm-prompt.md") : undefined;
   const paprikaBin = resolvePaprikaBin(cli.paprikaBin);
@@ -519,6 +633,7 @@ export async function runSwarmCli(cli: SwarmCliArgs): Promise<{ ok: boolean; tex
 
   const typescriptJs = resolveTypescript5Js(projectDir);
   const model = cli.model ?? (resolvedAgent === "claude" ? "opus" : undefined);
+  const liveDir = cli.liveDir ? resolve(cli.liveDir) : outDir;
   const workerCmd = buildAdapterOverrideCommand(
     {
       role: "worker",
@@ -529,6 +644,7 @@ export async function runSwarmCli(cli: SwarmCliArgs): Promise<{ ok: boolean; tex
       reasoningEffort: cli.reasoningEffort,
       allowUnmetered: cli.allowUnmetered,
       pluginDir: paprikaRoot,
+      liveDir,
     },
     paprikaBin,
   );
@@ -542,6 +658,7 @@ export async function runSwarmCli(cli: SwarmCliArgs): Promise<{ ok: boolean; tex
       reasoningEffort: cli.reasoningEffort,
       allowUnmetered: cli.allowUnmetered,
       pluginDir: paprikaRoot,
+      liveDir,
     },
     paprikaBin,
   );
@@ -591,6 +708,7 @@ export async function runSwarmCli(cli: SwarmCliArgs): Promise<{ ok: boolean; tex
   if (cli.maxWaves !== undefined && cli.maxWaves > 0) command.push("--max-waves", String(cli.maxWaves));
   if (cli.targetScore !== undefined && cli.targetScore > 0) command.push("--target-score", String(cli.targetScore));
   if (cli.plateauWaves !== undefined && cli.plateauWaves > 0) command.push("--plateau-waves", String(cli.plateauWaves));
+  if (cli.waveCheckpointDir) command.push("--wave-checkpoint-dir", resolve(cli.waveCheckpointDir));
   if (matchedSkills.length) command.push("--style-skills", matchedSkills.join(","));
   if (cli.preset) command.push("--preset", cli.preset);
   if (cli.title) command.push("--title", cli.title);
@@ -652,8 +770,36 @@ export async function runSwarmCli(cli: SwarmCliArgs): Promise<{ ok: boolean; tex
       `paprika3d swarm: coordinator script not found at ${scriptPath}. Reinstall paprika3d or set PAPRIKA_SWARM_COORDINATOR.`,
     );
   }
+  const waves = cli.waves ?? 2;
+  const run = await startRun({
+    v: 1,
+    id: runId,
+    projectDir: projectDir ?? join(outDir, `${slug}-swarm`),
+    outDir,
+    request: (request || prompt?.split("\n").map(l => l.replace(/^#+\s*/, "").trim()).find(Boolean) || cli.title || slug).slice(0, 300),
+    agent: resolvedAgent,
+    model: model ?? null,
+    workers: cli.workers ?? 8,
+    limits: {
+      minutes: cli.minutes && cli.minutes > 0 ? cli.minutes : null,
+      maxWaves: cli.maxWaves && cli.maxWaves > 0 ? cli.maxWaves : cli.minutes ? Math.max(waves, 10) : waves,
+      targetScore: cli.targetScore && cli.targetScore > 0 ? cli.targetScore : null,
+      maxUsd: metered ? cli.maxSwarmUsd ?? 25 : null,
+    },
+    metered,
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+    status: "running",
+    message: null,
+  }, request);
   if (projectDir) {
-    preflightProjectDir(projectDir, { allowDirty: Boolean(cli.allowDirty) });
+    try {
+      if (cli.prepareGit) prepareProjectGit(projectDir);
+      preflightProjectDir(projectDir, { allowDirty: Boolean(cli.allowDirty) });
+    } catch (e) {
+      run.discard();
+      throw e;
+    }
   }
 
   console.error(
@@ -673,21 +819,39 @@ export async function runSwarmCli(cli: SwarmCliArgs): Promise<{ ok: boolean; tex
     );
   }
 
-  mkdirSync(outDir, { recursive: true });
   if (promptPath && prompt) writeFileSync(promptPath, prompt + "\n");
+  rmSync(reportPath, { force: true });
 
-  const proc = spawnSync(command[0]!, command.slice(1), {
-    cwd: dirname(coordRoot),
-    env,
-    stdio: "inherit",
+  const child = spawn(command[0]!, command.slice(1), { cwd: dirname(coordRoot), env, stdio: ["inherit", "inherit", "pipe"] });
+  let stopped = false, tail = "";
+  child.stderr.on("data", (chunk: Buffer) => {
+    process.stderr.write(chunk);
+    tail = (tail + chunk.toString()).slice(-4000);
   });
-  const ok = proc.status === 0;
+  // The coordinator ends its agents on SIGTERM, then itself. A second signal changes nothing.
+  const stop = () => { stopped = true; child.kill("SIGTERM"); };
+  const signals = ["SIGINT", "SIGTERM"] as const;
+  for (const signal of signals) process.on(signal, stop);
+  const unwatch = run.watch(stop);
+  const status = await new Promise<number>(done => {
+    child.on("error", e => { tail = e.message; done(1); });
+    child.on("close", code => done(code ?? 1));
+    child.on("exit", code => setTimeout(done, 500, code ?? 1)); // a process it left behind may hold stderr open
+  });
+  unwatch();
+  for (const signal of signals) process.off(signal, stop);
+  const ok = status === 0;
+  // The exit status also fails a run in which no wave merged, though it ended by its own limits.
+  const exported = ok || (() => {
+    try { return (JSON.parse(readFileSync(reportPath, "utf8")) as { export_ok?: boolean }).export_ok === true; } catch { return false; }
+  })();
+  run.finish(stopped ? "stopped" : exported ? "succeeded" : "failed", stopped || exported ? null : (tail.trim().split("\n").at(-1) ?? "").slice(0, 300) || null);
   const result: SwarmLocalResult = {
     runner: "local",
     ok,
     outDir,
     reportPath,
-    summary: `local Paprika Swarm exited with status ${proc.status ?? 1} in ${outDir}`,
+    summary: `local Paprika Swarm exited with status ${status} in ${outDir}`,
   };
   return { ok, text: JSON.stringify(result, null, 2), result };
 }

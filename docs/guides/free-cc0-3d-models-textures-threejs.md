@@ -307,7 +307,7 @@ Measured with `eval` on the opened page, its size is `[0.51,0.65,0.51]`: the sta
 - **It does not check a licence for you beyond copying it.** The licence on each line is the one the source gave; a CC BY model that copies a brand or another artist's work is still a problem for the page that uses it. Open the source page in the credit line before relying on a model.
 - **It does not put the credits on the page.** `CREDITS.md` holds the text; showing it to visitors (a credits page, a footer link) is the site's job.
 - **It does not work offline.** `asset_search` reaches the hosted library at `assets.keeno.dev` over the network, which logs model searches, picks and rejections with the agent's name.
-- **It does not make a model lighter.** A pick arrives as the library stored it; `model_audit` with `shrink` caps texture sizes, and a lower-poly hit is the answer to a high triangle count.
+- **It does not make a model lighter.** A pick arrives as the library stored it; `model_audit` with `shrink` caps texture sizes and cuts triangles, and a lower-poly hit keeps its shape better than a heavy cut.
 
 ## Pitfalls
 

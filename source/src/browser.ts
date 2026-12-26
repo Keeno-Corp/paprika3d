@@ -379,7 +379,7 @@ export interface Game {
   strayNavs: number;
   /** What the page told the server while its main thread may be too busy for a ping (a CDP binding, heard mid-task): when
       it last stepped a frame, advanced a harness phase, or started/ended a compile, plus active GPU/Wasm compile counts. */
-  progress?: { at: number; compiles: number; wasm?: number; phase?: string };
+  progress?: { at: number; compiles: number; wasm?: number; phase?: string; slowestMs?: number };
   /** Shader/pipeline compile summary recorded on the latest open or reload (count, total ms, slowest entries). */
   compiles?: { count: number; totalMs: number; slowest: { label: string; ms: number }[] };
   /** True once abandon() has been invoked on this game, so gone() triggers reopen even if page.close() raced. */
@@ -610,6 +610,30 @@ const LOCAL = /https?:\/\/(?:localhost|127\.0\.0\.1):\d+[^\s]*/;
 
 // look()'s second copy of three, the only thing a page on another origin may load from the project.
 const THREE_DIR = "/node_modules/three/";
+/** What to do about a 404 under node_modules/three: install three only when it is missing. With three installed the
+    path is what is wrong (examples/fonts left the npm package in 0.185.0, examples/js in r148) and installing again
+    fixes nothing; when the installed three has the file, the server that answered (a deploy, a dev server) lacks it. */
+function threeHint(at: string, ...dirs: string[]): string {
+  let file = at.slice(at.indexOf(THREE_DIR) + THREE_DIR.length).replace(/[?#].*$/, ""), under = "";
+  try { file = decodeURIComponent(file); } catch {} // a stray % in the URL: the error line still gets written
+  // a nested page's ./node_modules/three: the folder the URL names, when it is not the project's own
+  try { under = decodeURIComponent(new URL(at).pathname.split(THREE_DIR)[0]!.replace(/^\//, "")); } catch {}
+  for (const dir of new Set(dirs)) {
+    const three = join(dir, "node_modules/three"), pkg = join(three, "package.json");
+    if (!existsSync(pkg)) continue;
+    let version = "";
+    try { version = String(JSON.parse(readFileSync(pkg, "utf8")).version ?? ""); } catch {}
+    const installed = `the installed three${version && ` ${version}`}`;
+    let has = false;
+    try { has = !!file && !relative(three, join(three, file)).startsWith("..") && statSync(join(three, file)).isFile(); } catch {}
+    if (!has) return ` (no such file in ${installed}: the path is wrong, not the install)`;
+    let nested = false; // a folder of the project, not the path a deploy is mounted at
+    try { nested = !!under && !relative(dir, join(dir, under)).startsWith("..") && statSync(join(dir, under)).isDirectory(); } catch {}
+    return nested ? ` (${installed} has this file in the project's node_modules/three, not in ${under}/node_modules/three)`
+      : ` (${installed} has this file: the server that answered does not serve it)`;
+  }
+  return " (run bun add three in cwd)";
+}
 // Optional local mirror served when PAPRIKA3D_THREE_DIR points outside root (offline / enterprise mode).
 const THREE_MIRROR = "/__paprika3d_three__/";
 
@@ -842,9 +866,11 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
       const at = m.type() === "error" && !/^WebSocket connection to .* failed: Page entered Back-Forward Cache/.test(m.text()) ? m.location().url ?? "" : "/favicon.ico";
       // a failed load's location is the resource itself; name it, relative to the page, since the text alone names no file
       if (!at.endsWith("/favicon.ico") && !harnessLoads.has(at) && ![...harnessLoads].some(u => m.text().includes(u))) errors.push(m.text() + (/^Failed to load resource/.test(m.text()) && at
-        ? ` ${at.replace(page.url().replace(/[^/]*([?#].*)?$/, ""), "")}${at.includes("/node_modules/three/") ? " (run bun add three in cwd)" : ""}` : ""));
-      // capped: an old getter read every frame warns every frame, and only boot's are read (`open`)
-      if (m.type() === "warn" && m.text().startsWith("THREE.") && warned.length < 200) warned.push(m.text().slice(0, 300));
+        ? ` ${at.replace(page.url().replace(/[^/]*([?#].*)?$/, ""), "")}${at.includes(THREE_DIR) ? threeHint(at, root, cwd) : ""}` : ""));
+      // capped: an old getter read every frame warns every frame; a kind not yet seen is kept past the cap, since
+      // `look` tells the ones printed after `open` (a first render's) and a per-frame warning had filled it by then
+      const warn = m.type() === "warn" && m.text().startsWith("THREE.") ? m.text().slice(0, 300) : "";
+      if (warn && (warned.length < 200 || warned.length < 400 && !warned.includes(warn))) warned.push(warn);
       for (const a of m.args()) a.dispose().catch(() => {});
     });
 
@@ -865,6 +891,8 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
         if (c) { progress.compiles = Number(c[1]); return; }
         const w = /^w(\d+)$/.exec(e.payload);
         if (w) { progress.wasm = Number(w[1]); return; }
+        const h = /^h(\d+)$/.exec(e.payload);
+        if (h) { progress.slowestMs = Math.max(progress.slowestMs ?? 0, Number(h[1])); return; }
         if (e.payload.startsWith("p:")) progress.phase = e.payload.slice(2);
       });
       watch.on("Runtime.consoleAPICalled", (e: { args?: { objectId?: string }[] }) => {

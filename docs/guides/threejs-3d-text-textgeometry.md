@@ -268,7 +268,7 @@ open {"url": "index.html", "cwd": "<project>"}
 Opened http://127.0.0.1:43111/index.html in 3.2 s, paused at frame 0.
 {"three":"186","scenes":1,"entities":["floor","board","crate"]}
 Errors so far:
-Failed to load resource: the server responded with a status of 404 (Not Found) node_modules/three/examples/fonts/helvetiker_bold.typeface.json (run bun add three in cwd)
+Failed to load resource: the server responded with a status of 404 (Not Found) node_modules/three/examples/fonts/helvetiker_bold.typeface.json (no such file in the installed three 0.186.1: the path is wrong, not the install)
 fetch for "http://127.0.0.1:43111/node_modules/three/examples/fonts/helvetiker_bold.typeface.json" responded with 404: Not Found
 Failed to load: helvetiker_bold.typeface.json (404)
 
@@ -277,7 +277,7 @@ look {}
 look: the game has not drawn a three.js scene after 5 s of stepping frames; if it is still loading or building, step it with `interact` { steps: [{ wait: frames }] } and look again
 ```
 
-The `Failed to load:` line names the file and its 404. The `bun add three` hint does not fit this case: three is installed, and the folder is not in its package. The scene holds the floor, board and crate made before the `await`; the rejected `loadAsync` stopped the module there, so the animation loop never started and nothing is drawn, the "not rendering on screen" of the thread. With `loader.load(url, onLoad)` instead of `await`, the rest of the scene draws and the text never appears.
+The `Failed to load:` line names the file and its 404. The error line above it gives the cause: three is installed, and the folder is not in its package. The scene holds the floor, board and crate made before the `await`; the rejected `loadAsync` stopped the module there, so the animation loop never started and nothing is drawn, the "not rendering on screen" of the thread. With `loader.load(url, onLoad)` instead of `await`, the rest of the scene draws and the text never appears.
 
 The same page on a Vite dev server, with the path `fonts/helvetiker_bold.typeface.json` and no file there:
 

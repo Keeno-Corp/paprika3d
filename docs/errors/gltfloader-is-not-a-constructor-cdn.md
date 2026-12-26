@@ -84,12 +84,12 @@ The two 404s are not in that reply: the scripts came from another origin, and `o
 
 ```text
 Errors so far:
-Failed to load resource: the server responded with a status of 404 (Not Found) node_modules/three/examples/js/loaders/GLTFLoader.js (run bun add three in cwd)
-Failed to load resource: the server responded with a status of 404 (Not Found) node_modules/three/examples/js/controls/OrbitControls.js (run bun add three in cwd)
+Failed to load resource: the server responded with a status of 404 (Not Found) node_modules/three/examples/js/loaders/GLTFLoader.js (no such file in the installed three 0.186.1: the path is wrong, not the install)
+Failed to load resource: the server responded with a status of 404 (Not Found) node_modules/three/examples/js/controls/OrbitControls.js (no such file in the installed three 0.186.1: the path is wrong, not the install)
 THREE.GLTFLoader is not a constructor (index.html:22:16)
 ```
 
-The `run bun add three` hint in those lines does not fit this case: three was installed, and reinstalling it brings no `examples/js/` folder back. The stale-API lines above them are the ones to act on.
+The end of each line says what is wrong: three is installed, and it has no such file, so reinstalling it brings no `examples/js/` folder back. The stale-API lines above them name the tags to change.
 
 ## The fix
 

@@ -34,21 +34,53 @@ from swarm_coordinator.paprika_swarm import (
 )
 
 
+# A git project holding nothing else has no game yet, so it is scaffolded like an empty folder.
+_PREPROD_ENTRIES = {
+    ".git", ".gitignore", ".DS_Store", "BRIEF.md", "LOOK.md", "CHARACTERS.md", "DESIGN.md",
+    "refs", "assets", "paprika3d", "paprika-loop", "paprika-swarm",
+}
+
+
+def _has_game(game_dir: Path) -> bool:
+    return any(entry.name not in _PREPROD_ENTRIES for entry in game_dir.iterdir())
+
+
+def _checkout_final(game_dir: Path, ref: str) -> bool:
+    """Switches to paprika-final. An edit of BRIEF.md the swarm never read stays in the working tree."""
+    def git(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["git", *args], cwd=str(game_dir), capture_output=True, text=True, check=False)
+
+    brief = game_dir / "BRIEF.md"
+    edited = brief.read_bytes() if brief.is_file() and git("status", "--porcelain", "--", "BRIEF.md").stdout.strip() else None
+    if edited is not None:
+        git("checkout", "--", "BRIEF.md")
+    ok = git("checkout", "-B", "paprika-final", ref).returncode == 0
+    if edited is not None and (not brief.is_file() or brief.read_bytes() != edited):
+        brief.write_bytes(edited)
+    return ok
+
+
 def _ensure_three_installed(game_dir: Path) -> None:
+    if not (game_dir / "package.json").is_file():
+        # The page loads three itself, from a CDN or its own copy. Worktrees still link this folder.
+        (game_dir / "node_modules").mkdir(exist_ok=True)
+        return
     if (game_dir / "node_modules" / "three" / "build" / "three.module.js").is_file():
         return
     if shutil.which("bun"):
-        cmd = ["bun", "install"]
+        cmd = ["bun", "install", "--no-save"]
     else:
-        cmd = ["npm", "install", "--no-audit", "--no-fund"]
+        cmd = ["npm", "install", "--no-audit", "--no-fund", "--no-package-lock"]
     res = subprocess.run(cmd, cwd=str(game_dir), capture_output=True, text=True, check=False)
     if res.returncode != 0:
         raise RuntimeError(f"Failed to install three in {game_dir}: {(res.stderr or res.stdout).strip()[:400]}")
 
 
-def _build_symlinked_test_cmd(shared_node_modules: Path, paprika_bin: str, external_contract: Path | None = None) -> str:
+def _build_symlinked_test_cmd(
+    shared_node_modules: Path, paprika_bin: str, external_contract: Path | None = None, require_checks: bool = True,
+) -> str:
     """Ensure `integration-wt` has a symlink to shared `node_modules` before running fail-closed paprika3d check."""
-    base_cmd = build_paprika_test_cmd(paprika_bin=paprika_bin, url="index.html", syntax_check=True, external_contract=external_contract)
+    base_cmd = build_paprika_test_cmd(paprika_bin=paprika_bin, url="index.html", syntax_check=True, external_contract=external_contract, require_checks=require_checks)
     nm = shlex.quote(str(shared_node_modules.resolve()))
     return f"(test -e node_modules || ln -s {nm} node_modules) && {base_cmd}"
 
@@ -177,7 +209,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.resume_spend_log is not None:
         merge_spend_log(args.resume_spend_log, spend_log_path)
     start_wave = args.start_wave if args.start_wave is not None else (state["wave"] + 1 if state else 1)
-    existing_project = args.project_dir is not None and (game_dir / ".git").exists()
+    has_git = args.project_dir is not None and (game_dir / ".git").exists()
+    existing_project = has_git and _has_game(game_dir)
 
     prompt_text = args.prompt.strip()
     if args.prompt_file is not None:
@@ -201,7 +234,9 @@ def main(argv: list[str] | None = None) -> int:
             and not args.builder_mcp and not args.preprod):
         _ensure_three_installed(game_dir)
 
-    test_cmd = _build_symlinked_test_cmd(game_dir / "node_modules", args.paprika_bin, args.external_contract)
+    test_cmd = _build_symlinked_test_cmd(game_dir / "node_modules", args.paprika_bin, args.external_contract,
+        require_checks=not existing_project or any((game_dir / name).is_file() for name in ("game-tests.json", "game-contract.json")),
+    )
     reset_cancellation()
     received_signal: list[int] = []
     prev_handlers: dict[int, Any] = {}
@@ -228,7 +263,7 @@ def main(argv: list[str] | None = None) -> int:
             waves=args.waves,
             structural_recheck=args.structural_recheck,
             start_wave=start_wave,
-            base_ref="HEAD" if existing_project else "main",
+            base_ref="HEAD" if has_git else "main",
             db_path=db_path,
             trace_path=out_dir / f"{run_tag}-traces.jsonl",
             paprika_bin=args.paprika_bin,
@@ -244,6 +279,7 @@ def main(argv: list[str] | None = None) -> int:
             max_429_retries=args.max_429_retries,
             min_workers=args.min_workers,
             wave_checkpoint_dir=args.wave_checkpoint_dir,
+            control_dir=out_dir,
             resumed_critique=state.get("critique"),
             resumed_legacy_best=state.get("legacy_best"),
             resumed_merged=int(state.get("merged", 0)) if args.resume_board_db else 0,
@@ -289,14 +325,7 @@ def main(argv: list[str] | None = None) -> int:
     export_ok = False
     if gate_approved:
         final_ref = best_sha or "swarm/integration"
-        co = subprocess.run(
-            ["git", "checkout", "-B", "paprika-final", str(final_ref)],
-            cwd=str(game_dir),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        export_ok = co.returncode == 0
+        export_ok = _checkout_final(game_dir, str(final_ref))
         if export_ok and args.bundle_out is not None:
             bundle_path = args.bundle_out.resolve()
             bundle_path.parent.mkdir(parents=True, exist_ok=True)

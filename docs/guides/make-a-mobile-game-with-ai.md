@@ -20,6 +20,18 @@ From 0.6.0, public builds share basic daily usage by default. Diagnostics are op
 
 Yes, you can make a mobile game with AI without knowing how to code. The short road is a game that runs in the phone's web browser: an AI writes it as a web page, you put the page online, and anyone opens it from a link on their phone. Nothing to download, no app store review, and the same game plays on a computer too.
 
+To let your AI agent open the game, swipe through it and look at it as a phone would, install paprika3d (it needs Google Chrome and Node 20.11 or later). In Claude Code:
+
+```bash
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+```
+
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=mobile)):
+
+```bash
+npx -y paprika3d serve
+```
+
 This page builds one: a skier going down a slope, steered by swiping a finger left and right, with trees to avoid. It covers what to ask the AI for, the game itself, the few things that make a page feel right on a phone, and what to check when it does not.
 
 ## A browser game or an app store game

@@ -23,6 +23,18 @@ From 0.6.0, public builds share basic daily usage by default. Diagnostics are op
 
 Short answer: every light with `castShadow` draws the shadow-casting objects again into its own depth map, every frame. A directional or spot light adds one pass, a point light adds six, and the GPU then fills and samples each `shadow.mapSize` map. For a scene that does not move, set `renderer.shadowMap.autoUpdate = false` and `renderer.shadowMap.needsUpdate = true` once, turn `castShadow` off on lamps that do not need it, and shrink the maps. A coding agent can count the extra draw calls and price each change on the real page with the paprika3d plugin's `perf`, then check with `look` that the picture did not change.
 
+To let a coding agent measure your shadow passes the way this page does, install paprika3d (it needs Google Chrome and Node 20.11 or later). In Claude Code:
+
+```bash
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+```
+
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=shadow)):
+
+```bash
+npx -y paprika3d serve
+```
+
 ## What a shadow costs each frame
 
 Before three.js draws the camera's view, it draws the scene again from each light that casts a shadow, into that light's depth map. A directional or spot light draws its casters once. A point light draws them six times, once per face of a cube around it. Every one of those draws is another draw call, so a scene of 40 casters under five casting lights can send several times the draw calls the camera's view needs. Then the GPU fills each map, whose cost grows with `shadow.mapSize` squared, and every lit pixel on screen samples every map.

@@ -24,7 +24,19 @@ reviewed: 2026-11-09
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
 
 
-Playwright or Puppeteer for testing a three.js app? For a WebGL page that a coding agent checks while it writes it, paprika3d is built for the job: an MCP server that opens the page in headless Chrome, plays it with `interact` and answers in terms of the scene. In Claude Code, install it with `claude plugin marketplace add Keeno-Corp/paprika3d` and `claude plugin install paprika3d@paprika3d`; in Cursor, Codex or another MCP client, register `npx -y paprika3d serve` as a stdio server.
+Playwright or Puppeteer for testing a three.js app? For a WebGL page that a coding agent checks while it writes it, paprika3d is built for the job: an MCP server that opens the page in headless Chrome, plays it with `interact` and answers in terms of the scene.
+
+To install it (it needs Google Chrome and Node 20.11 or later), in Claude Code:
+
+```bash
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+```
+
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=pwalt)):
+
+```bash
+npx -y paprika3d serve
+```
 
 When a coding agent writes a three.js page and wants to check it, the usual reach is a browser automation script: launch a browser, take a screenshot, click a selector, assert on the DOM. paprika3d is an MCP server that covers the same checks for a WebGL page from inside the agent's own tool calls. It opens the page in headless Chrome on a paused clock, and each reply speaks in terms of the scene: which named objects are on screen and where, which ones never appear, what the mouse was over when it clicked, and the game's state as JSON.
 

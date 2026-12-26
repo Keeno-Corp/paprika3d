@@ -47,6 +47,12 @@ claude plugin install paprika3d@paprika3d
 npm install three
 ```
 
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=fpsdc)):
+
+```bash
+npx -y paprika3d serve
+```
+
 ## A page with too many draw calls
 
 A warehouse floor with 900 crates, each its own `Mesh` sharing one geometry and one material, a shadow-casting sun, and one dense statue. With `?instanced` in the URL, the page draws the crates as one `InstancedMesh` instead.

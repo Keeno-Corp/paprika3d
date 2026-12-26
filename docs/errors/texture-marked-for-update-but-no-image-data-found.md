@@ -87,9 +87,9 @@ observe {}
 {"entities":{"sign":{"type":"Mesh","position":[0,0,0]}},"harness":{"frame":1,"renderer":{"calls":1,"triangles":2,"textures":0,"geometries":1,"programs":2},"scene":{"objects":1,"meshes":1,"lights":0,"cameras":0},"errors":[],"changed":null}}
 ```
 
-The warning is in none of these replies. `open` reports three.js warnings printed while the page sets up, and this one has not happened yet: the page is paused before its first frame. `look` draws that frame, and its reply lists console errors but not warnings. `observe` shows the effect instead of the cause: the sign is drawn (`calls` 1) while `textures` is 0, so the map on it never reached the GPU, and `look` sees the sign as flat grey. The `Lighting` line counts the empty texture as a colour map with no colour space; it is right about the colour space, but the empty image is the bigger problem here.
+The warning is in none of these replies, which are from a build before 0.9.0. `open` reports three.js warnings printed while the page sets up, and this one has not happened yet: the page is paused before its first frame. `look` draws that frame, and since 0.9.0 its reply ends with a `three.js warned:` line for it. `observe` shows the effect instead of the cause: the sign is drawn (`calls` 1) while `textures` is 0, so the map on it never reached the GPU, and `look` sees the sign as flat grey. The `Lighting` line counts the empty texture as a colour map with no colour space; it is right about the colour space, but the empty image is the bigger problem here.
 
-An `eval` that renders makes the warning visible, because its reply lists what the page logged during the code:
+An `eval` that renders shows the warning in any version, because its reply lists what the page logged during the code:
 
 ```text
 eval {"code":"for (let i = 0; i < 3; i++) renderer.render(scene, camera); return renderer.info.memory"}

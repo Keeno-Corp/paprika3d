@@ -73,10 +73,8 @@ MIT licence, adapted for paprika3d; its licence is skills/comic-halftone/LICENSE
 skills/voxel-art follows voxelize-3d-model by pinion05 (https://github.com/pinion05/voxelize-3d-model),
 MIT licence, adapted for paprika3d; its licence is skills/voxel-art/LICENSE.
 
-skills/baseline-ui, skills/component-canvas, skills/create-canvas, skills/create-design-md, skills/device-frames,
-skills/extract-taste, skills/filming-software, skills/fixing-accessibility, skills/fixing-metadata,
-skills/fixing-motion-performance, skills/improve-ui, skills/photographing-software, skills/session-reels and
-skills/ui-skills-root are from skills by Julien Thibeaut (https://github.com/ibelick/skills), MIT licence, adapted for
+skills/extract-taste and skills/photographing-software (with its references/device-frames.md) are from skills by
+Julien Thibeaut (https://github.com/ibelick/skills), MIT licence, adapted for
 paprika3d; each folder carries its LICENSE file.
 
 skills/threejs-game/references/site-hero.md adapts reference techniques and craft guidelines from MotionSites Web Builder

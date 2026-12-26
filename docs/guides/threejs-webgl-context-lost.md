@@ -34,6 +34,28 @@ So the fix has two parts: dispose what a level change removes, and make one rend
 
 paprika3d is a Claude Code plugin and MCP server that opens a three.js page in its own headless Chrome. `observe` returns the renderer's counts of geometries, textures and programs with what changed since the last call, so a leak shows as counts that grow after every level change. `eval` reads `renderer.info.memory` and the number of canvases in the page, and calls three's `forceContextLoss()` and `forceContextRestore()` to check that the page comes back from a lost context. `perf` reports how many megabytes of textures one load puts on the GPU. This is a partial answer: the harness does not have a phone's memory limit, and it cannot make a real context loss from memory pressure. It shows the numbers that lead to one.
 
+## Quick answers: preventDefault, restore, background tabs and the context limit
+
+- **Do I need `event.preventDefault()` in `webglcontextlost`?** Not with three.js. `WebGLRenderer` adds its own `webglcontextlost` listener to its canvas and calls `event.preventDefault()` there (r186, `onContextLost` in `src/renderers/WebGLRenderer.js`), which is what tells the browser the page wants the context back. It logs `THREE.WebGLRenderer: Context Lost.`, and when `webglcontextrestored` fires it sets its state up again and logs `Context Restored.` Your own listener is for your app: stop the loop, show a message, and reload what three cannot upload again.
+- **A handler that survives a loss.** On the renderer's canvas:
+
+  ```js
+  const canvas = renderer.domElement;
+  canvas.addEventListener('webglcontextlost', () => {
+    renderer.setAnimationLoop(null);          // nothing can draw until the restore
+    showMessage('Graphics paused, reloading…');
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    hideMessage();
+    renderer.setAnimationLoop(animate);       // three re-uploads textures that still have their image
+  });
+  ```
+
+  `showMessage`, `hideMessage` and `animate` are your page's own. Textures made from images, canvases and video come back by themselves; data you threw away after upload (an `ImageBitmap` you closed, a typed array you released) has to be loaded again in the restored handler.
+- **"Context lost after some time", or in a background tab.** The browser or the OS takes the context back when the GPU runs short of memory, the driver resets, or the tab sits in the background on a phone or a laptop on battery. You cannot stop it; you can make it rarer by freeing what you no longer draw (the steps below find what that is) and capping texture sizes, and you can make the page survive it with the handler above.
+- **"Too many active WebGL contexts. Oldest context will be lost."** Every `new THREE.WebGLRenderer()`, every `<Canvas>` in React Three Fiber and every library that draws its own WebGL canvas holds one context. Chrome keeps a fixed number alive per page (16 on desktop at the time of writing, fewer on phones) and takes the oldest when another is made. Use one renderer for the page, or call `renderer.dispose()` and then `renderer.forceContextLoss()` when a viewer goes away, as step 5 below does. For many small views, draw them all with one renderer and `setScissor`/`setViewport`, the way the three.js "multiple elements" example does.
+- **Texture or geometry memory leak test.** Read `renderer.info.memory` (geometries and textures) before and after an action repeated ten times: a level change, a route change, a component unmount. A count that grows with each repeat and never comes back down is the leak, and the fix is `dispose()` on what that action removed.
+
 ## Install
 
 paprika3d needs Google Chrome and Node 20.11 or later, and the Claude Code plugin needs Claude Code 2.1.118 or later.

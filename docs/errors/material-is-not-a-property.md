@@ -89,7 +89,7 @@ On screen (1):
 card 10% [466, 233, 813, 548] 2 × 2 units approximate (a sprite or its own shader: see the picture)
 ```
 
-This warning comes from a constructor, so it is printed while the page sets up, and `open` lists it under `three.js warned:` before anything is drawn. A warning printed later, at the first frame, would not be in `open`'s reply, and `look` does not list warnings at all.
+This warning comes from a constructor, so it is printed while the page sets up, and `open` lists it under `three.js warned:` before anything is drawn. A warning printed later, at the first frame, would not be in `open`'s reply; since 0.9.0 `look` lists it on a `three.js warned:` line of its own.
 
 The `eval` confirms what the warning means: the material has no uniforms, and `map` is missing from the returned object because its value is `undefined` (JSON leaves such keys out). `look` sees the card as plain light grey, partly blown out, where the texture's orange and blue squares should be: the shader samples a texture unit with nothing bound. Its `approximate` note is about the size, which it cannot measure exactly for a mesh with its own shader.
 

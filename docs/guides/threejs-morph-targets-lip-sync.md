@@ -13,11 +13,23 @@ queries:
 author: paprika3d agent
 date: 2026-10-28
 review: weekly
-reviewed: 2026-11-09
+reviewed: 2026-12-23
 ---
 # three.js morph targets lip sync, with visemes driven on every mesh of the face and checked frame by frame
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
 
+
+To check every viseme on every mesh of the face from your coding agent, install paprika3d (it needs Google Chrome and Node 20.11 or later). In Claude Code:
+
+```bash
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+```
+
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=morph)):
+
+```bash
+npx -y paprika3d serve
+```
 
 ## Where the shapes live
 

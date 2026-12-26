@@ -65,7 +65,7 @@ export function readUsd(file: string): ModelReport {
   }
   const textures = files ? [...files].filter(([n]) => IMAGE.test(n)).map(([n, b]) => texture(b, n))
     : [...new Set(named)].map(a => { try { return texture(readFileSync(resolve(dirname(file), a)), a); } catch { return { w: 0, h: 0, format: extname(a).slice(1) || "?" }; } });
-  return { path: file, bytes: statSync(file).size, glb: false, triangles, lineOrPointPrims: 0, materials, textures, draco: false, meshopt: false, ktx2: false };
+  return { path: file, bytes: statSync(file).size, glb: false, triangles, lineOrPointPrims: 0, materials, textures, textureBytes: 0, draco: false, meshopt: false, ktx2: false, unsupported: [] };
 }
 
 /** The largest texture inside a .usdz, as perf's imageDim measures one (the side of a square of its area); 0 when none. */

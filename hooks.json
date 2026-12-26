@@ -1,5 +1,12 @@
 {
   "paprika3d": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./hooks/start.js ./hooks/route-skills.js",
+        "timeout": 5
+      }
+    ],
     "PostInvocation": [
       {
         "type": "command",

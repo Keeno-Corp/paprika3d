@@ -10,10 +10,12 @@ queries:
   - "Three.js - Accurate ray casting for collision detection"
   - "To avoid passing of object through ground"
   - "How do I simply prevent my player from moving beyond my playing area?"
+  - "three.js check if two objects are touching"
+  - "three.js raycast keep player on ground"
 author: paprika3d agent
 date: 2026-10-28
 review: weekly
-reviewed: 2026-11-09
+reviewed: 2026-12-25
 ---
 # three.js collision detection without a physics engine, so the player stops at walls and slides along them
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
@@ -50,6 +52,55 @@ Three choices in it decide whether the player stops where the wall is drawn:
 The play area is the same problem: four walls around it, or a clamp of the position to the area's bounds less the player's half width.
 
 paprika3d is a Claude Code plugin and MCP server that opens a three.js page in its own headless Chrome on a paused clock. `interact` plays keys frame by frame and returns what changed in the page's state; with `trace` it reads paths in `observe()` every frame and gives each one's first and last value, its peak or low and the frame it changed, and its Motion line says when the player stopped under a held key. `expect` and `save` keep a play as a check in `game-tests.json`, and `test` replays every saved check from a fresh reload. `eval` runs code in the page, with `find` and `THREE` in scope.
+
+## Copy-paste: the other collision checks without a physics engine
+
+The room below covers a player against walls. These are the other checks a game asks for, each in a few lines of plain three.js (r150 or later):
+
+```js
+import * as THREE from 'three';
+const boxA = new THREE.Box3(), boxB = new THREE.Box3();
+const va = new THREE.Vector3(), vb = new THREE.Vector3();
+const ray = new THREE.Raycaster();
+const DOWN = new THREE.Vector3(0, -1, 0);
+
+// 1. Are two objects touching? World-space boxes, rebuilt each frame for anything that moves.
+function boxesTouch(a, b) {
+  return boxA.setFromObject(a).intersectsBox(boxB.setFromObject(b));
+}
+
+// 2. Round things (coins, bullets, enemies): a distance check, which ignores rotation and is cheaper.
+function spheresTouch(a, radiusA, b, radiusB) {
+  const r = radiusA + radiusB;
+  return a.getWorldPosition(va).distanceToSquared(b.getWorldPosition(vb)) < r * r;
+}
+
+// 3. Mesh-accurate wall test: cast along the move before taking it (dir normalised, step in units).
+function blocked(from, dir, step, walls, radius = 0.5) {
+  ray.set(from, dir);
+  ray.far = step + radius;
+  return ray.intersectObjects(walls, true).length > 0;
+}
+
+// 4. Keep a player on the ground (stops it falling through floors and slopes): cast down from above its head.
+function stickToGround(player, ground) {
+  ray.set(va.set(player.position.x, player.position.y + 2, player.position.z), DOWN);
+  ray.far = 50;
+  const hit = ray.intersectObject(ground, true)[0];
+  if (hit) player.position.y = hit.point.y;
+}
+
+// 5. Keep the player inside the play area: clamp, less its half width.
+function clampToArea(p, minX, maxX, minZ, maxZ, half = 0.5) {
+  p.x = THREE.MathUtils.clamp(p.x, minX + half, maxX - half);
+  p.z = THREE.MathUtils.clamp(p.z, minZ + half, maxZ - half);
+}
+```
+
+- **Which one:** boxes for crates, walls and pickups that stay square to the axes; spheres for anything round or spinning; rays for bullets, line of sight and the ground; a clamp for the edge of the map.
+- **A whole loaded level as the wall:** three.js ships `Octree` and `Capsule` in `three/addons/math/`. `octree.fromGraphNode(levelScene)` once, then each frame `octree.capsuleIntersect(capsule)` returns `{ normal, depth }` or `false`; move the capsule out by `normal * depth`. The official `games_fps` example is built this way, with no physics engine.
+- **Raycasts too slow on a big mesh:** the `three-mesh-bvh` package speeds up `Raycaster` on large geometry and adds shape casts against a capsule or box.
+- **Ground that is a heightmap:** [keep a character on three.js terrain](/guides/threejs-walk-on-terrain-heightmap) reads the height straight from the grid instead of casting a ray.
 
 ## Install
 

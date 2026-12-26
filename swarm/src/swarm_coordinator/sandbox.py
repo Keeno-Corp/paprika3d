@@ -229,6 +229,8 @@ def _git(repo_dir: Path, *args: str, check: bool = False) -> subprocess.Complete
 class SandboxRegistry:
     """Tiny JSON file registry persisted under `<git-common-dir>/swarm-coordinator/sandboxes.json`."""
 
+    _lock = threading.Lock()
+
     def __init__(self, path: Path) -> None:
         self.path = path
 
@@ -251,15 +253,17 @@ class SandboxRegistry:
         tmp.replace(self.path)
 
     def put(self, handle: SandboxHandle) -> None:
-        data = self.load()
-        data[handle.sandbox_id] = handle
-        self.save(data)
+        with self._lock:
+            data = self.load()
+            data[handle.sandbox_id] = handle
+            self.save(data)
 
     def remove(self, sandbox_id: str) -> SandboxHandle | None:
-        data = self.load()
-        removed = data.pop(sandbox_id, None)
-        if removed is not None:
-            self.save(data)
+        with self._lock:
+            data = self.load()
+            removed = data.pop(sandbox_id, None)
+            if removed is not None:
+                self.save(data)
         return removed
 
 

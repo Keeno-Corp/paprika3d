@@ -181,26 +181,30 @@ export const AFTER_STOP = "window.__harness?.stopEval?.(), window.__clock.paused
 
 export async function sceneEdit(game: Game, edit: Record<string, unknown>): Promise<string> {
   const { op, target, name, property, value } = edit;
-  if (op !== "set" && op !== "list" && op !== "undo") throw new Error("edit.op: use set, list, or undo");
-  const fields = op === "set" ? ["op", "target", "name", "property", "value"] : ["op"];
+  if (op !== "set" && op !== "list" && op !== "undo" && op !== "inspect") throw new Error("edit.op: use set, list, undo, or inspect");
+  const fields = op === "set" ? ["op", "target", "name", "property", "value"] : op === "inspect" ? ["op", "name"] : ["op"];
   if (Object.keys(edit).some(k => !fields.includes(k))) throw new Error(`edit: ${op} takes ${fields.join(", ")}`);
   const options = target === "camera" ? ["position", "fov", "zoom"] : target === "light" ? ["position", "intensity", "color"]
-    : target === "material" ? ["color", "roughness", "metalness"] : [];
+    : target === "material" ? ["color", "roughness", "metalness", "emissive", "emissiveIntensity", "opacity", "transparent"] : [];
+  const isColor = property === "color" || property === "emissive";
+  const flag = property === "transparent";
+  if (op === "inspect" && (typeof name !== "string" || !name)) throw new Error("edit.name: give the mesh name");
   if (op === "set") {
     if (!options.length) throw new Error("edit.target: use camera, light, or material");
     if (target === "camera" ? name !== undefined : typeof name !== "string" || !name)
       throw new Error("edit.name: give the light or mesh name; omit for the active camera");
     if (typeof property !== "string" || !options.includes(property)) throw new Error(`edit.property: ${options.join(", ")}`);
     if (property === "position" ? !(Array.isArray(value) && value.length === 3 && value.every(Number.isFinite))
-      : property === "color" ? !(typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value))
+      : isColor ? !(typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value))
+      : flag ? typeof value !== "boolean"
       : typeof value !== "number" || !Number.isFinite(value) || value < 0 ||
-        (property === "roughness" || property === "metalness") && value > 1 ||
+        (property === "roughness" || property === "metalness" || property === "opacity") && value > 1 ||
         (property === "zoom" || property === "fov") && value === 0 || property === "fov" && value >= 180)
-      throw new Error(`edit.value: invalid ${property}; use a finite value in range, a three-number position, or a #rrggbb color`);
+      throw new Error(`edit.value: invalid ${property}; use a boolean for transparent, a finite value in range, a three-number position, or a #rrggbb color`);
   }
   return game.queue(async () => {
-    if (op === "set" && !await game.page.evaluate("!!__harness.main()?.[1].screen")) await game.page.evaluate(FIRST);
-    return await game.page.evaluate(({ op, target, name, property: key, value }: any) => {
+    if ((op === "set" || op === "inspect") && !await game.page.evaluate("!!__harness.main()?.[1].screen")) await game.page.evaluate(FIRST);
+    return await game.page.evaluate(({ op, target, name, property: key, value, isColor: color, flag }: any) => {
       const h = (window as any).__harness;
       const entries = h.sceneEdits ??= [] as { line: string; undo: () => void }[];
       if (op === "list") return entries.length ? entries.map((e: { line: string }) => e.line).join("\n") : "No pending scene edits.";
@@ -210,7 +214,6 @@ export async function sceneEdit(game: Game, edit: Record<string, unknown>): Prom
         entry.undo(); entries.pop();
         return `Undid ${entry.line}`;
       }
-      if (entries.length >= 20) throw new Error("edit: journal holds 20 edits; undo or reload before adding more");
       const scene = h.mainScene();
       let object: any;
       if (target === "camera") object = h.views.get(scene)?.camera;
@@ -220,28 +223,47 @@ export async function sceneEdit(game: Game, edit: Record<string, unknown>): Prom
         const match = matches[0];
         object = target === "light" ? match.isLight && match : match.isMesh && match.material?.isMaterial && match.material;
       }
+      if (op === "inspect") {
+        if (!object) throw new Error("edit: inspect needs a mesh with one material");
+        const { type, opacity, transparent, alphaTest } = object;
+        const lines = [`${JSON.stringify(name)}: ${type}, opacity ${opacity}, transparent ${transparent}, alphaTest ${alphaTest}`];
+        if (opacity < 1 && !transparent) lines.push("Opacity blending is off: enable transparent for a fade, or use alphaTest for cutouts.");
+        for (const slot of ["map", "emissiveMap", "normalMap", "roughnessMap", "metalnessMap", "aoMap", "alphaMap"]) {
+          const t = object[slot];
+          if (!t?.isTexture) continue;
+          const { width, height } = t.image ?? {}, space = t.colorSpace;
+          const data = slot !== "map" && slot !== "emissiveMap";
+          const hint = data && space ? "; data map: use NoColorSpace"
+            : !data && !space ? "; for color art encoded as sRGB, use SRGBColorSpace" : "";
+          lines.push(`${slot}: ${width && height ? `${width}×${height}` : "size unknown"}, ${space || "NoColorSpace"}${hint}`);
+        }
+        return lines.length === 1 ? `${lines[0]}\nNo supported texture maps assigned.` : lines.join("\n");
+      }
+      if (entries.length >= 20) throw new Error("edit: journal holds 20 edits; undo or reload before adding more");
       const current = object?.[key];
-      const vector = key === "position", color = key === "color";
-      if (vector ? !current?.isVector3 : color ? !current?.isColor : typeof current !== "number")
+      const vector = key === "position";
+      if (vector ? !current?.isVector3 : color ? !current?.isColor : typeof current !== (flag ? "boolean" : "number"))
         throw new Error(`edit: ${target} has no supported ${key}`);
       const before = vector || color ? current.clone() : current;
       const print = (v: any) => JSON.stringify(vector ? v.toArray() : color ? `#${v.getHexString()}` : v);
       const expr = target === "camera" ? "camera" : `scene.getObjectByName(${JSON.stringify(name)})${target === "material" ? ".material" : ""}`;
-      const prefix = target === "camera" && !vector ? ` ${expr}.updateProjectionMatrix();` : "";
+      const invalidate = flag && before !== value;
+      const suffix = target === "camera" && !vector ? ` ${expr}.updateProjectionMatrix();`
+        : invalidate ? ` ${expr}.needsUpdate = true;` : "";
       const code = vector ? `${expr}.${key}.set(${value.join(", ")});` : color ? `${expr}.${key}.set(${JSON.stringify(value)});` : `${expr}.${key} = ${value};`;
-      const update = () => { if (prefix) object.updateProjectionMatrix(); };
+      const update = () => { if (invalidate) object.needsUpdate = true; else if (suffix) object.updateProjectionMatrix(); };
       if (vector) current.fromArray(value);
       else if (color) current.set(value);
       else object[key] = value;
       update();
-      const line = `${expr}.${key}: ${print(before)} → ${print(object[key])}; ${code}${prefix}`;
+      const line = `${expr}.${key}: ${print(before)} → ${print(object[key])}; ${code}${suffix}`;
       entries.push({ line, undo: () => {
         if (vector || color) object[key].copy(before);
         else object[key] = before;
         update();
       } });
       return line;
-    }, { op, target, name, property, value }) as string;
+    }, { op, target, name, property, value, isColor, flag }) as string;
   });
 }
 

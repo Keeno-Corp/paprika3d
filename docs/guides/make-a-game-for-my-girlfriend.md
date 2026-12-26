@@ -20,6 +20,18 @@ From 0.6.0, public builds share basic daily usage by default. Diagnostics are op
 
 A game made as a gift works because of what is in it, not how much of it there is. Your girlfriend, boyfriend or friend will play it once or twice, probably on their phone or laptop, and what they will remember is their name, a photo of a day you shared and the message at the end. So the plan is small: one personal idea, a few minutes of play, and an ending that says what you want to say. You do not need to know how to code. An AI coding agent (an assistant such as Claude Code that writes and edits the files in a project folder for you) can write the whole game from a description, and this page gives you a working one to start from.
 
+To let the agent play the game itself before you send it (it needs Google Chrome and Node 20.11 or later), in Claude Code:
+
+```bash
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+```
+
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=gf)):
+
+```bash
+npx -y paprika3d serve
+```
+
 ## Pick one personal idea
 
 Choose a game they can finish in five minutes, with one thing to do, built around something that is yours together. A few that work:
@@ -298,6 +310,8 @@ These replies were captured on 2026-10-31 on a machine with no graphics card, wh
 claude plugin marketplace add Keeno-Corp/paprika3d
 claude plugin install paprika3d@paprika3d
 ```
+
+In another MCP client, run `npx -y paprika3d serve` as a stdio server; the [install page](/install?ref=gf) has each client's steps.
 
 ## Sending it
 

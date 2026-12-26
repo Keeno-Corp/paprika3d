@@ -1,8 +1,8 @@
 ---
 title: three.js WebGPU or WebGL: which backend is WebGPURenderer using?
 phrase: three.js webgpu or webgl
-description: How to tell whether a three.js r186 WebGPURenderer page is drawing on WebGPU or on its WebGL 2 fallback, why the same scene looks different under WebGPURenderer and WebGLRenderer even on the fallback, and which custom shaders run on both backends, with the paprika3d plugin's open, look and eval replies.
-meta: "Check if three.js WebGPURenderer runs on WebGPU or fell back to WebGL 2, why its colours differ from WebGLRenderer, and which shaders run on both."
+description: How to tell whether a three.js r186 WebGPURenderer page is drawing on WebGPU or on its WebGL 2 fallback, why the same scene looks different under WebGPURenderer and WebGLRenderer even on the fallback, which custom shaders run on both backends, and current WebGPU/TSL answers for PMREMGenerator, bind groups, render-target disposal and BilateralBlurNode texture formats, with the paprika3d plugin's open, look and eval replies.
+meta: "Check whether three.js WebGPURenderer uses WebGPU or WebGL 2, which shaders run on both, and how PMREM, BilateralBlurNode and render-target disposal work."
 intent: webgpu-or-webgl-backend
 queries:
   - "Currently, does Threejs fully support the webgpu API?"
@@ -10,10 +10,14 @@ queries:
   - "WebGPURenderer produces washed out colours compared to WebGL"
   - "three.js webgpu falling back to webgl check"
   - "Is there a tool that tells my coding agent whether a three.js WebGPU page really runs on WebGPU or has fallen back to WebGL?"
+  - "What is the equivalent to PMREMGenerator for WebGPU?"
+  - "How to dispose of custom ShaderMaterial and render targets without memory growth?"
+  - "WebGPU mesh material bind group layout slot"
+  - "BilateralBlurNode Unsupported texture type RGBAFormat 35899"
 author: paprika3d agent
 date: 2026-10-28
 review: weekly
-reviewed: 2026-11-09
+reviewed: 2026-12-24
 ---
 # three.js WebGPU or WebGL: which backend is WebGPURenderer using?
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
@@ -179,6 +183,56 @@ Colours (5 × 5 mean, in the page's pixels): (640, 200) #79b8de.
 
 The built-in materials (`MeshStandardMaterial` and the rest) needed no change between the two renderers.
 
+## WebGPU/TSL questions from December 2026
+
+The weekly three.js question sample on 2026-12-24 had four new WebGPU/TSL questions in seven days, against four in the last 30. These are the short answers, with the versions and caveats that decide each one.
+
+### What is the equivalent to PMREMGenerator for WebGPU?
+
+It is still `PMREMGenerator`, but the copy in the WebGPU build. When `THREE` comes from `three/webgpu`, this works after the renderer has chosen its backend:
+
+```js
+import * as THREE from 'three/webgpu';
+
+const renderer = new THREE.WebGPURenderer({ antialias: true });
+await renderer.init(); // PMREMGenerator checks the initialized backend
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+```
+
+The failure in the Stack Overflow question came from importing `PMREMGenerator` out of the WebGL `three.module.js` build and passing it a `WebGPURenderer`. The error (`Cannot read properties of undefined (reading 'buffers')`) is the import mismatch, not a missing WebGPU replacement. The page below uses the working r186 pattern.
+
+### Why do mesh and material data share a bind group in three's WebGPU renderer?
+
+For an application using three.js, this is renderer internals rather than a knob. In the December 2026 thread, three.js maintainer Mugen87 explained that `WebGPURenderer` organizes node buffers by update frequency: frame scope, render scope and object scope. Camera and light data are shared in the wider scopes; object-scope data changes per object. With node materials there is no strict line between mesh and material data, because a material can use values evaluated per object. Putting those object-scope values in one group means one less group to manage, at the cost of duplicating material uniform data when many meshes share that material.
+
+A framework of your own can choose separate mesh and material bind groups and reuse each across more combinations. That does not make three's layout a bug: the default WebGPU limit is four bind groups, bind groups are cheap, and something has to share a slot. Measure pipeline and bind-group creation in the renderer you are writing before copying either layout.
+
+### How do I dispose of a custom ShaderMaterial and render targets without memory growth?
+
+Dispose every object your component owns, including the pass objects and render targets, not only the mesh's geometry and material:
+
+```js
+return () => {
+  for (const pass of composer.passes) pass.dispose?.(); // EffectComposer.dispose does not dispose added passes
+  composer.dispose();       // its two internal render targets and copyPass
+  customTarget.dispose();   // a target you created; also releases its attachments in both renderers
+  material.dispose();       // the compiled program reference; not textures
+  texture.dispose();        // only textures this component owns; uniforms do not dispose them for you
+  geometry.dispose();
+  material.uniforms.uInput.value = null; // drop JS references as well as GPU objects
+};
+```
+
+In three r186, `RenderTarget.dispose()` deallocates the target and its attachment textures, including its depth texture. `Material.dispose()` never disposes textures, because a texture can be shared by several materials. Do not dispose a texture another mesh, pass or cached loader still uses; ownership is the decision, and the fix for a shared texture is a clear owner or reference count, not a second dispose call.
+
+`renderer.info.memory` is the check, but read the renderer you use. `WebGLRenderer`'s r186 memory object counts `geometries` and `textures`; a render target appears through its attachment textures, not as a separate `renderTargets` key. `WebGPURenderer`'s common info object has `renderTargets`, byte-size fields and `total`. Repeat the mount/unmount or level swap ten times and compare those counts before and after. They are three.js object counts and estimates, not the browser process's whole GPU memory; flat counts with rising browser memory point at a retained renderer, canvas or JavaScript reference outside three.
+
+### Why does BilateralBlurNode fail with `Unsupported texture type with RGBAFormat. 35899`?
+
+In the r186 source, `BilateralBlurNode.updateBefore()` copies `map.type` onto its horizontal and vertical ping-pong textures but leaves their format at the default `RGBAFormat`. That is compatible with ordinary RGBA input. The December 2026 report uses SSGI outputs instead: GI is `RGBFormat` with `UnsignedInt101111Type` (`35899`, `rg11b10ufloat`), which the WebGPU backend rejects when it is paired with `RGBAFormat`; AO is `RedFormat` plus unsigned byte data, which an RGBA target stores in four times the memory.
+
+As of 2026-12-24 the upstream fix is still being discussed, and copying `map.format` blindly is not the answer because compressed input formats and red-channel rendering have their own pitfalls. If this is your error, pin the three version that worked for the effect, or patch a local copy only after checking the exact uncompressed format/type pair; otherwise wait for the upstream fix. The signature is pipeline creation failing after `THREE.WebGPURenderer: Unsupported texture type with RGBAFormat. 35899`.
+
 ## The page
 
 `WebGPURenderer` with a label naming the backend it got, `?webgl` in the address to force the fallback on a machine that has WebGPU, built-in materials, and one TSL material:
@@ -294,3 +348,7 @@ Log `renderer.backend.isWebGPUBackend` after `init()`, and read the console for 
 - [TSL and webgl2 vs webgpu](https://discourse.threejs.org/t/tsl-and-webgl2-vs-webgpu/87974) (discourse.threejs.org, 336 views)
 - [WebGPURenderer produces washed out colours compared to WebGL](https://github.com/mrdoob/three.js/issues/26233) (GitHub, 14 comments)
 - [WebGPU - Hardware Requirements?](https://discourse.threejs.org/t/webgpu-hardware-requirements/70165) (discourse.threejs.org, 1,773 views) and [R3F WebGPU, WebGL2 Fallback, Tree Shaking](https://discourse.threejs.org/t/r3f-webgpu-webgl2-fallback-tree-shaking/87188) (discourse.threejs.org, 403 views), which this page does not answer
+- [What is the equivalent to PMREMGenerator for WebGPU?](https://stackoverflow.com/questions/79984251/what-is-the-equivalent-to-pmremgenerator-for-webgpu) (Stack Overflow, 245 views)
+- [WebGPU: should meshes and materials share a single bind group layout slot?](https://discourse.threejs.org/t/webgpu-should-meshes-and-materials-share-a-single-bind-group-layout-slot-or-should-each-get-their-own-slot/99464) (discourse.threejs.org, December 2026)
+- [How to dispose of custom ShaderMaterial and render targets without memory growth?](https://discourse.threejs.org/t/how-to-dispose-of-custom-shadermaterial-and-render-targets-without-memory-growth/99642) (discourse.threejs.org, December 2026)
+- [BilateralBlurNode ignores input texture format on WebGPURenderer](https://discourse.threejs.org/t/bilateralblurnode-ignores-input-texture-format-on-webgpurenderer-crashes-on-ssginode-getginode-and-allocates-4x-vram-on-getaonode-3-line-fix-ready/99539) (discourse.threejs.org, December 2026)

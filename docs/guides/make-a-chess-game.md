@@ -22,6 +22,40 @@ The board and pieces of a chess game are the small part. The large part is the r
 
 Some words used below. **three.js** is a JavaScript library that draws 3D scenes in a web page. A **library** is code someone else wrote that your page loads and calls. The **import map** is a short block in the page that tells the browser where to find each library by name. **FEN** is the one-line text that chess software uses to write down a whole position, such as `4k3/P7/8/8/8/8/8/4K3 w - - 0 1`. Moves are written in the usual chess notation: `e4` is a pawn to e4, `Bxg4` a bishop taking on g4, `a8=Q+` a pawn reaching a8, becoming a queen and giving check.
 
+## Copy-paste: import chess.js into a three.js page
+
+chess.js 1.x has a **named** export, `Chess`, and no default export. How you load it depends on whether the page has a build step:
+
+```html
+<!-- No build step (plain index.html): an import map gives the bare names a URL -->
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
+  "chess.js": "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm"
+} }
+</script>
+<script type="module">
+  import * as THREE from 'three';
+  import { Chess } from 'chess.js';
+  const chess = new Chess();
+  console.log(chess.moves());   // the 20 legal first moves
+</script>
+```
+
+```js
+// With Vite, webpack or another bundler: npm install three chess.js, then
+import * as THREE from 'three';
+import { Chess } from 'chess.js';   // the bundler picks dist/esm/chess.js
+
+// Node with require (CommonJS): main is dist/cjs/chess.js
+const { Chess } = require('chess.js');
+```
+
+- `Failed to resolve module specifier "chess.js"` means a plain page imported the bare name with no import map entry for it; add the `"chess.js"` line above.
+- `does not provide an export named 'default'` means `import Chess from 'chess.js'`; use the braces, `import { Chess } from 'chess.js'`.
+- Code written for chess.js 0.x uses snake_case (`in_check()`, `game_over()`) and gets `null` back from an illegal move. In 1.x the names are camelCase (`inCheck()`, `isGameOver()`, `isCheckmate()`) and `move()` throws on an illegal move, so wrap a move typed by a player in `try`/`catch`.
+- Pin the version in the URL (`chess.js@1.4.0`): an unpinned CDN link moves to a new major version under you.
+
 ## three.js draws, chess.js decides
 
 Keep the two jobs apart and the game stays small:

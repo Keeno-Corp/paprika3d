@@ -103,7 +103,7 @@ On screen (1):
 crate 8.6% [490, 260, 789, 569]
 ```
 
-`open` replies before the first frame, so the upload has not been tried and neither line has been printed. `eval` draws the first frame before running its code, lists the two warnings from that frame, and answers whether the extension exists: it does not. Had `look` been called first instead, it would have drawn that frame and listed neither line, since its reply carries console errors and not warnings, and a texture that failed once is not tried again until it is flagged for update.
+`open` replies before the first frame, so the upload has not been tried and neither line has been printed. `eval` draws the first frame before running its code, lists the two warnings from that frame, and answers whether the extension exists: it does not. Had `look` been called first instead, it would have drawn that frame, and since 0.9.0 it lists both on `three.js warned:` lines. A texture that failed once is not tried again until it is flagged for update, so a later `eval` lists neither.
 
 `look` shows the crate as flat grey, the colour of a material whose map holds nothing. Its `Lighting` line is about the texture's colour space, a separate point that would matter once the texture uploads.
 

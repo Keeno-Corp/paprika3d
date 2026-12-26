@@ -76,7 +76,7 @@ warn: THREE.WebGLShadowMap: PCFSoftShadowMap has been removed. Using PCFShadowMa
 
 Setting the type prints nothing; the check runs when shadows are first drawn, which is after `open` has replied. The `eval` draws the first frame before its code runs, and lists the warning from that frame.
 
-Called in the other order, `look` and then `eval`, the same page gave no warning anywhere:
+Called in the other order, `look` and then `eval`, the same page gave no warning anywhere on a build before 0.9.0:
 
 ```text
 look {}
@@ -91,7 +91,7 @@ eval {"code":"return [renderer.shadowMap.type, THREE.PCFShadowMap, THREE.PCFSoft
 [1,1,2]
 ```
 
-`look` drew the first frame, so the warning was printed during it, and its reply lists console errors and not warnings. By the time of the `eval` the type had already been switched: `renderer.shadowMap.type` is 1, the value of `PCFShadowMap`, though the page set 2. That reading is a way to spot the old setting after the fact.
+`look` drew the first frame, so the warning was printed during it; since 0.9.0 `look` lists it on a `three.js warned:` line. By the time of the `eval` the type had already been switched: `renderer.shadowMap.type` is 1, the value of `PCFShadowMap`, though the page set 2. That reading is a way to spot the old setting after the fact.
 
 ## The fix
 

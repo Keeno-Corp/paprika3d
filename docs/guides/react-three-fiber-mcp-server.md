@@ -30,6 +30,8 @@ When a React Three Fiber model is not showing, or a Next.js page shows a black c
 
 ## What an R3F MCP server has to do
 
+Like version-aware skills such as Motionstack's, the paprika3d `threejs-game` skill checks the project's installed versions before suggesting APIs. Its `references/versions.md` pairs React 18 with Fiber 8 and React 19 with Fiber 9, explains how to check exact peer ranges, and distinguishes WebGL from WebGPU initialization. It is a compatibility guide, not a dependency updater.
+
 An R3F app is JSX that React turns into a three.js scene graph, drawn into one `<canvas>`. Reading the component tree tells an agent what it meant to draw; it says nothing about what came out. Did the mesh mount, is it inside the camera's view, did the gem get collected when the player reached it? Answering that takes three things at once: the app running under its real bundler, a picture of the frame, and the scene graph React built, read at that same frame.
 
 paprika3d runs the dev server, loads the page in its own headless Chrome with WebGL, and reads the three.js objects R3F created. Because `requestAnimationFrame` and `performance.now` are driven by its clock, `useFrame` advances when the agent asks for frames and stays put otherwise.

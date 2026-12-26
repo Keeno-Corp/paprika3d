@@ -298,7 +298,7 @@ What these tools do not show on this host: a page that removes its screen on the
 - It does not configure your host or CDN: compression and cache headers are the server's. The timings here are from the harness's local server; `publish` puts a project on a paprika3d.app site of its own, which this guide did not time.
 - It does not test on a real phone or a real network. The presets are Chrome's throttling of this host's connection.
 - It does not stream a model in parts or load a low-resolution version first. That is code in the page: a small GLB shown first and the full one swapped in when it arrives.
-- `shrink` resizes textures and nothing else; geometry compression and fewer triangles are steps outside paprika3d.
+- `shrink` caps texture sizes, cuts triangles and drops named nodes; it does not add Draco or meshopt compression, which is a step outside paprika3d.
 
 ## Pitfalls
 

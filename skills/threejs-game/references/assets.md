@@ -5,7 +5,7 @@
 ```
 models/chair.glb · 6.1 MB · 48,210 triangles · 3 materials · textures: 4096×4096 png, 1024×1024 jpeg · Draco no, meshopt no, KTX2 no
 shopify: fails, 6.1 MB over about 4 MB; 4096×4096 texture over 2048
-Fix: `model_audit` { cwd: "/path/to/project", path: "models/chair.glb", shrink: { textures: 2048 } } writes models/chair-opt.glb with each texture at most 2048 px (WebP; textures: false drops them); then `look` compare against a look saved before (save).
+Fix: `model_audit` { path: "models/chair.glb", shrink: { textures: 2048 } } writes models/chair-opt.glb with each texture at most 2048 px (WebP; textures: false drops them); then `look` compare against a look saved before (save).
 ```
 
 - Triangles come from the accessor counts in the JSON: indices (or positions) / 3 for triangle lists, count - 2 for strips and fans, none for points and lines (counted apart). Each mesh counts once per node that uses it in the default scene.

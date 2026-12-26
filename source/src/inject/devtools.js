@@ -437,7 +437,8 @@
   };
   // What a pointer at x, y (page pixels) is over in the scene: the nearest shown object the main view's camera sees there,
   // by its own name or its nearest named parent's, picked by the runtime layer's Raycaster, else one from `url` (look's three).
-  h.pick = async (x, y, url) => {
+  // With `within`, whether that object is one named `within` or inside one (hover on a group's name).
+  h.pick = async (x, y, url, within) => {
     const [scene, v] = h.main() ?? [];
     if (!v?.screen) return null; // before the game's first frame the only view is stage's bake: "an unnamed Mesh"
     const T = scene && (window.__threeRuntime?.THREE ?? await import(url).catch(() => null));
@@ -446,6 +447,7 @@
     ray.setFromCamera({ x: (x - b.left) / b.width * 2 - 1, y: 1 - (y - b.top) / b.height * 2 }, v.camera);
     const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
     const hit = ray.intersectObject(scene).find(i => shown(i.object));
+    if (within !== undefined) { for (let a = hit?.object; a; a = a.parent) if (a.name === within) return true; return false; }
     if (!hit) return "nothing in the scene";
     let o = hit.object, d = +hit.distance.toFixed(1);
     while (!o.name && o.parent && o.parent !== scene) o = o.parent;
@@ -483,6 +485,29 @@
         return { key: tag(e), what: label(e), over: +over.toFixed(2), clicks: +clicks.toFixed(2), opacity: +opacity(e).toFixed(2),
           background: alpha(s.backgroundColor) > 0.05 ? s.backgroundColor : s.backgroundImage !== "none" ? "an image" : s.backdropFilter !== "none" ? `backdrop-filter ${s.backdropFilter}` : null };
       });
+  };
+  // The boxes (layout pixels: left, top, right, bottom) of the page elements painted over the canvas, whatever their size,
+  // for look's Surface sample: the ID image names the object behind a footer or a HUD label, while the screenshot's
+  // pixels there are the element's (#388). An element counts when it paints (a background, a border, an image, text of
+  // its own) and sits above the canvas at the middle of where their boxes meet.
+  h.occluders = () => {
+    const c = h.canvas();
+    if (!c?.isConnected) return [];
+    const b = c.getBoundingClientRect(), out = [];
+    forced(() => {
+      for (const e of document.querySelectorAll("body *")) {
+        if (e === c || e.contains(c) || c.contains(e) || ["SCRIPT", "STYLE"].includes(e.tagName) || !e.getClientRects().length) continue;
+        const q = e.getBoundingClientRect(), x0 = Math.max(q.left, b.left), y0 = Math.max(q.top, b.top), x1 = Math.min(q.right, b.right), y1 = Math.min(q.bottom, b.bottom);
+        if (x1 <= x0 || y1 <= y0) continue;
+        const s = getComputedStyle(e);
+        if (s.visibility !== "visible" || opacity(e) <= 0.05) continue;
+        if (!shows(e) && !["Top", "Right", "Bottom", "Left"].some(k => parseFloat(s[`border${k}Width`]) && alpha(s[`border${k}Color`]) > 0.05) && ![...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())
+          && !["::before", "::after"].some(p => !["none", "normal"].includes(getComputedStyle(e, p).content))) continue;
+        const stack = document.elementsFromPoint((x0 + x1) / 2, (y0 + y1) / 2), i = stack.indexOf(e), k = stack.indexOf(c);
+        if (i >= 0 && (k < 0 || i < k)) out.push([x0, y0, x1, y1]);
+      }
+    });
+    return out;
   };
   // Whether a page element may show over the canvas inside `b` (page pixels: left, top, right, bottom), for measureVisual:
   // every element whose own box meets it and that is painted above the canvas at the middle of where they meet, whether or

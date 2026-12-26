@@ -19,6 +19,33 @@ reviewed: 2026-11-09
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
 
 
+## Copy-paste CDN import map (jsDelivr or unpkg)
+
+For a page with no bundler and no `node_modules`, this is the whole map. Pin the same release in both entries; `three/addons/` points at `examples/jsm/`, not at an `addons` folder:
+
+```html
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+</script>
+```
+
+- **unpkg:** the same two entries with `https://unpkg.com/three@0.186.1/build/three.module.js` and `https://unpkg.com/three@0.186.1/examples/jsm/`.
+- **An older release (r160, r128):** change the version in both URLs, for example `three@0.160.0`, and keep the two entries on the same release so the core and the addons match.
+- **A physics library:** add its own entry, for example `"cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"`.
+- **Latest:** an unversioned URL (`three/build/three.module.js`) changes under the page on each release; pin a number instead.
+
 ## Why three.js needs an import map
 
 three.js ships as ES modules, and its addons (controls, loaders, geometries, post-processing) import three by its bare name: `OrbitControls.js` starts with `import { ... } from 'three'`. Your own code does the same. A bundler such as Vite resolves a bare name from `node_modules`. A browser resolves it through an import map, or not at all, and every addon resolving `'three'` to the same URL is what keeps one copy of three on the page; a second copy prints [the "Multiple instances of Three.js being imported" warning](/errors/multiple-instances-of-three-js).
@@ -105,11 +132,11 @@ An import map matches whole names, or prefixes for keys that end in `/`. `"three
 
 ```text
 game not ready after 10 s: no window.__game, three.js renderer or WebGL canvas on http://127.0.0.1:32961/index.html
-Failed to load resource: the server responded with a status of 404 (Not Found) node_modules/three/addons/controls/OrbitControls.js (run bun add three in cwd)
-Failed to load resource: the server responded with a status of 404 (Not Found) node_modules/three/addons/geometries/RoundedBoxGeometry.js (run bun add three in cwd)
+Failed to load resource: the server responded with a status of 404 (Not Found) node_modules/three/addons/controls/OrbitControls.js (no such file in the installed three 0.186.1: the path is wrong, not the install)
+Failed to load resource: the server responded with a status of 404 (Not Found) node_modules/three/addons/geometries/RoundedBoxGeometry.js (no such file in the installed three 0.186.1: the path is wrong, not the install)
 ```
 
-Both addons answer 404, each named by its path: the package has no `addons` folder, just the alias in its `package.json`. The fix is the real folder, `./node_modules/three/examples/jsm/`. The hint at the end of each line is wrong for this case: three is installed, and the path is what needs changing.
+Both addons answer 404, each named by its path: the package has no `addons` folder, just the alias in its `package.json`. The fix is the real folder, `./node_modules/three/examples/jsm/`. The end of each line says the same: three is installed, and the path is what needs changing.
 
 **4. A CDN map pinned to an old release.** For a page with no `node_modules` at all, both entries from jsDelivr, pinned to three 0.160.0:
 
@@ -149,7 +176,7 @@ For editor completion on a page that loads three from a CDN, the editor needs ty
 
 - **It does not write or fix the import map.** It opens the page and reports what failed to resolve or load; the agent edits the map.
 - **Its version line reads the `three` entry alone.** It does not compare the `three/addons/` entry's version with the core's, so keep the two in step yourself.
-- **Its install hint is general.** Any 404 under `node_modules/three/` gets "(run bun add three in cwd)", including a wrong path inside an installed three, as in case 3.
+- **It does not name the right path.** A 404 under `node_modules/three/` says whether three is missing or the path is wrong, as in case 3, not which path to use instead.
 - **It has no Safari engine.** `open` runs Chrome, or Firefox with `browser: "firefox"` when Firefox is installed; this server has no Firefox, so no Firefox reply is shown here.
 
 ## Pitfalls

@@ -1,5 +1,6 @@
 import { basic, basicBit, bit, dateUTC, detailBit, empty, toolBit, type Basic, type Detail, type Flags } from "./public-usage.ts";
 
+type Failure = "refused" | "noPage" | "timeout" | "browser" | "cancelled" | "otherError" | "evalThrow" | "openLoad" | "noGame" | "navigated" | "slotFull";
 type Retry = { day: string; pending: number; page?: WeakRef<object> | null; observed?: boolean; overlap?: boolean };
 const retries = { open: new WeakMap<object, Retry>(), look: new WeakMap<object, Retry>() };
 const opened = new WeakMap<object, string>(), saved = new WeakMap<object, string>();
@@ -10,7 +11,7 @@ export class UsageCall {
   private flags = empty();
   private retry?: Retry;
   private slot?: { game: object | null };
-  private failure: Basic & Detail = "otherError";
+  private failure: Failure = "otherError";
   private pageTypes = 0;
   private openedPage?: object;
 
@@ -63,11 +64,11 @@ export class UsageCall {
   }
 
   note(flag: Detail) { if (this.diagnostic) this.flags.details |= detailBit(flag); }
-  private noteOutcome(flag: Basic & Detail) {
+  private noteOutcome(flag: Basic) {
     this.flags.basic |= basicBit(flag);
-    this.note(flag);
+    if (this.diagnostic && detailBit(flag as Detail)) this.flags.details |= detailBit(flag as Detail);
   }
-  fail(flag: "noPage" | "browser" | "timeout") { this.failure = flag; }
+  fail(flag: Exclude<Failure, "refused" | "cancelled" | "otherError">) { this.failure = flag; }
 
   finish(reply: { isError?: boolean; content: { type: string; data?: string }[] } | undefined,
     cancelled: boolean, refused: boolean, now = Date.now(), diagnostics = this.diagnostic): Flags {

@@ -36,6 +36,18 @@ Yes, Claude Code can make a game, a 3D one included. Claude Code is Anthropic's 
 
 From nothing, it is five steps: install three programs, make a folder, add the paprika3d plugin, start Claude Code in the folder, and ask for the game in your own words. The plugin is what lets Claude Code open the game, see it and play it after writing it, so it finds its own mistakes before you do.
 
+Already have Claude Code, Node.js 20.11+ and Chrome? Add the plugin in one line:
+
+```bash
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+```
+
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools run as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=ccgame)):
+
+```bash
+npx -y paprika3d serve
+```
+
 ## What you need
 
 - **A Claude account that includes Claude Code.** Anthropic's documentation lists the Pro, Max, Ultra, Team and Enterprise plans and Console (API) accounts; the free plan does not include it. Prices are Anthropic's to state and they change, so check them on its site.
@@ -245,7 +257,7 @@ If the page stays blank, [html game not working](/guides/html-game-not-working) 
 
 ## What paprika3d does not do
 
-It does not install Claude Code, Node or Chrome for you, and it does not write the game: Claude Code does. It does not decide whether your game is fun or looks the way you imagined; it reports what is on screen and what the keys did, and the rest is for you to play and say. The slash-command syntax shown here is for Claude Code. Codex also has a plugin with automatic skill loading; MCP-only clients get the tools by adding the server (the install page has the line).
+It does not install Claude Code, Node or Chrome for you, and it does not write the game: Claude Code does. It does not decide whether your game is fun or looks the way you imagined; it reports what is on screen and what the keys did, and the rest is for you to play and say. The slash-command syntax shown here is for Claude Code. Codex also has a plugin with automatic skill loading; MCP-only clients get the tools by adding the server (`npx -y paprika3d serve`; the [install page](/install?ref=ccgame) has each client's line).
 
 ## What to do next
 

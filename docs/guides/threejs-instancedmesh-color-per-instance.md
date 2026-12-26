@@ -31,6 +31,36 @@ Three things go wrong often enough to fill the threads:
 
 paprika3d is a Claude Code plugin and MCP server that opens a three.js page in its own headless Chrome. No reply line names these three faults. What the tools give is the two readings that tell them apart: `eval` returns the mesh's capacity, the colour buffer's size, its upload version and its first value, and `look` with `sample` returns the colour drawn at a point on the page. A colour buffer that holds one colour while the pixel shows another is fault 3; an empty buffer is fault 2; black pixels over a full buffer with `vertexColors` on is fault 1.
 
+## Copy-paste: a colour per instance, and colours that cycle every frame
+
+A static colour per instance, set before the first frame so no flag is needed:
+
+```js
+const count = 1000;
+const mesh = new THREE.InstancedMesh(geometry, new THREE.MeshStandardMaterial(), count); // white material, no vertexColors
+const color = new THREE.Color();
+for (let i = 0; i < count; i++) {
+  mesh.setColorAt(i, color.setHSL(i / count, 0.7, 0.5));
+}
+scene.add(mesh);
+```
+
+Colour cycling: write every instance's colour each frame, then raise the flag once per frame, not once per instance:
+
+```js
+renderer.setAnimationLoop((time) => {
+  for (let i = 0; i < mesh.count; i++) {
+    mesh.setColorAt(i, color.setHSL((i / mesh.count + time * 0.0001) % 1, 0.7, 0.5));
+  }
+  mesh.instanceColor.needsUpdate = true;
+  renderer.render(scene, camera);
+});
+```
+
+- **WebGPURenderer and node materials.** `setColorAt` works the same way: the node materials read `instanceColor` and multiply it into the material colour, so the code above runs unchanged; leave `vertexColors` off there too.
+- **BatchedMesh.** It has its own `setColorAt(instanceId, color)` for instances added with `addInstance`; it is a separate API from `InstancedMesh.instanceColor`.
+- **Old builds.** If `mesh.setColorAt` is `undefined`, the three.js build predates per-instance colour; upgrade three rather than patching the shader with `onBeforeCompile`.
+
 ## Install
 
 paprika3d needs Google Chrome and Node 20.11 or later, and the Claude Code plugin needs Claude Code 2.1.118 or later.

@@ -7,7 +7,8 @@ export function family(name: string) {
   if (app === "claude-code" || app === "claude code") return "claude";
   if (app === "codex-mcp-client" || app === "codex") return "codex";
   if (app === "antigravity-client" || app === "antigravity") return "antigravity";
-  return app === "cursor" || app === "opencode" ? app : "other";
+  if (app === "cursor" || app === "cursor-vscode") return "cursor";
+  return app === "opencode" ? app : "other";
 }
 
 export const basic = [
@@ -15,6 +16,7 @@ export const basic = [
   "openError", "openRecovered", "openRepeated",
   "lookError", "lookRecovered", "lookRepeated",
   "refused", "noPage", "timeout", "browser", "cancelled", "otherError",
+  "evalThrow", "openLoad", "noGame", "navigated", "slotFull",
 ] as const;
 export type Basic = typeof basic[number];
 export const details = [
@@ -33,12 +35,14 @@ export const basicBit = (name: Basic) => bit(basic, name);
 export const detailBit = (name: Detail) => bit(details, name);
 export const masks = { tried: tools, ok: tools, errors: tools, slow: tools, verySlow: tools, basic, details };
 export type Flags = Record<keyof typeof masks, number>;
+export const MAX_DAILY_CALLS = 10_000;
+export const emptyCounts = () => Array<number>(tools.length).fill(0);
 export const empty = (): Flags => ({ tried: 0, ok: 0, errors: 0, slow: 0, verySlow: 0, basic: 0, details: 0 });
-export type Summary = Omit<Flags, "details"> & { details?: number; v: 1; day: string; token: string; first: boolean;
+export type Summary = Omit<Flags, "details"> & { details?: number; counts?: number[]; v: 1; day: string; token: string; first: boolean;
   client: typeof clients[number]; release: string };
 export const version = /^\d{1,4}\.\d{1,4}\.\d{1,5}$/;
 export const dateUTC = () => new Date().toISOString().slice(0, 10);
-const fields = new Set(["v", "day", "token", "first", "client", "release", ...Object.keys(masks)]);
+const fields = new Set(["v", "day", "token", "first", "client", "release", "counts", ...Object.keys(masks)]);
 
 export function validSummary(raw: unknown, today: string): raw is Summary {
   if (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).some(k => !fields.has(k))) return false;
@@ -52,6 +56,19 @@ export function validSummary(raw: unknown, today: string): raw is Summary {
   }
   const d = r.details ?? 0;
   if (!r.tried && (r.first || d !== detailBit("listed"))) return false;
+  if (Object.hasOwn(r, "counts")) {
+    if (!Array.isArray(r.counts) || r.counts.length !== tools.length) return false;
+    let any = false;
+    for (let i = 0; i < tools.length; i++) {
+      const c = r.counts[i];
+      if (typeof c !== "number" || !Number.isInteger(c) || c < 0 || c > MAX_DAILY_CALLS) return false;
+      if (c > 0) {
+        if (!(r.tried & (1 << i))) return false;
+        any = true;
+      }
+    }
+    if (!any) return false;
+  }
   if (((r.ok | r.errors) & ~r.tried) || (r.verySlow & ~r.slow) || (r.slow & ~(r.ok | r.errors))) return false;
   const hasBasic = (...flags: Basic[]) => flags.some(f => r.basic & basicBit(f));
   const picture = basicBit("imageRequest"), result = basicBit("image") | basicBit("textOnly");
@@ -59,7 +76,9 @@ export function validSummary(raw: unknown, today: string): raw is Summary {
   if ((r.basic & result) && (!(r.ok & toolBit("look")) || !(r.basic & picture)) ||
       (r.basic & page) && !(r.ok & toolBit("open")) ||
       (r.basic & picture) && !(r.tried & toolBit("look"))) return false;
-  if (hasBasic("refused", "noPage", "timeout", "browser", "cancelled", "otherError") && !r.errors) return false;
+  if (hasBasic("refused", "noPage", "timeout", "browser", "cancelled", "otherError", "evalThrow", "openLoad", "noGame", "navigated", "slotFull") && !r.errors) return false;
+  if (hasBasic("evalThrow") && !(r.errors & toolBit("eval"))) return false;
+  if (hasBasic("openLoad") && !(r.errors & toolBit("open"))) return false;
   for (const t of ["open", "look"] as const) {
     if (hasBasic(`${t}Error`) && !(r.errors & toolBit(t))) return false;
     if (hasBasic(`${t}Recovered`, `${t}Repeated`) && !hasBasic(`${t}Error`)) return false;

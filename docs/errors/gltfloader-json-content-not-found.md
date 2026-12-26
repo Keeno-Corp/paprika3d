@@ -87,16 +87,15 @@ eval {"code": "const b = await (await fetch(\"models/crate.glb\")).arrayBuffer()
 
 The magic and version are right, and the first chunk is a JSON chunk of 848 bytes (type `4e4f534a`), but the header says the file is 0 bytes long against the 1524 it has. A wrong `type` here would point at the second cause instead.
 
-`model_audit` reads the same file without complaint, because it reads the JSON chunk at its fixed position after the header and does not check the length field:
+Since 0.9.0 `model_audit` checks the header too, refuses a file cut or written this way, and says what to write where:
 
 ```text
 model_audit {"cwd": "<project>", "path": "models/crate.glb"}
 
-models/crate.glb · 2 KB · 12 triangles · 1 material · no textures · Draco no, meshopt no, KTX2 no
-site: passes
+<project>/models/crate.glb: three.js cannot load it: its header gives the file's length as 0 bytes and it has 1524 (write the total as a little-endian uint32 at byte 8)
 ```
 
-So a clean `model_audit` reply does not mean three can load a GLB; the `open` reply is the one to trust for that.
+It does not run three's loader, so the `open` reply is still the one that shows the model loads.
 
 ## The fix
 

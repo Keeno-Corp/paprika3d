@@ -1,8 +1,8 @@
 ---
-title: three.js terrain heightmap a character walks on, with its feet on the ground as drawn instead of sinking or floating
+title: three.js terrain heightmap: keep a character on the ground
 phrase: three.js terrain heightmap
 description: How to make a three.js character or car walk on terrain built from a heightmap picture or noise (a height lookup from the same data as the mesh, or a ray down onto any mesh, such as one made in Blender), and how the paprika3d plugin's interact trace of the player's height and its gap to the mesh as drawn catches the two faults that make it sink or float: a mesh coarser than the picture, and hills raised by a displacementMap that the CPU never sees.
-meta: three.js terrain heightmap: walk a character on hills from a picture, read the ground's height, and catch a player floating or buried.
+meta: three.js terrain heightmap: walk a character on hills or a Blender mesh with a height lookup or raycast down, and fix a player floating or sinking.
 intent: walk-on-terrain-heightmap
 queries:
   - "WebGL - Textured terrain with heightmap"
@@ -15,7 +15,7 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# three.js terrain heightmap a character walks on, with its feet on the ground as drawn instead of sinking or floating
+# three.js terrain heightmap: keep a character on the ground
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
 
 

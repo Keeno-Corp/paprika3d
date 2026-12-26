@@ -82,7 +82,7 @@ eval {"code":"const gl = renderer.getContext(); renderer.render(scene, camera); 
 warn: THREE.WebGLTextures: Trying to use 33 texture units while this GPU supports only 32
 ```
 
-`open` and `look` say nothing about it: the warning is printed while drawing, and these replies list console errors and set-up warnings, not warnings from a draw. An `eval` that renders a frame itself shows it on its `warn` line. The same call reads the limits: 32 fragment units, 32 vertex units and a combined 64, with no WebGL error after the draw. So on this machine the 33 units fit (32 in one stage, 1 in the other), and the sampled colour at the centre of the terrain is the same as with the fix below. On a GPU with 16 fragment units, the same 32-element array would not compile at all.
+`open` says nothing about it, because the warning is printed while drawing and `open` stops before the first frame. This `look` is from a build before 0.9.0; since then its reply ends with a `three.js warned:` line for a warning from a draw. An `eval` that renders a frame itself shows it on its `warn` line. The same call reads the limits: 32 fragment units, 32 vertex units and a combined 64, with no WebGL error after the draw. So on this machine the 33 units fit (32 in one stage, 1 in the other), and the sampled colour at the centre of the terrain is the same as with the fix below. On a GPU with 16 fragment units, the same 32-element array would not compile at all.
 
 ## The fix
 

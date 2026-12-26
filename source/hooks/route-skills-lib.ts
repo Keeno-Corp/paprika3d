@@ -17,7 +17,6 @@ const PIXELCORE = /\b(pixelcore|2d\s*(deferred[- ]?lit\s*)?pixel[- ]?art|deferre
 const CANVAS_GAME_ENGINE = /\b(phaser(?:\s*3|\.js)?|pixi(?:js|\.js))\b/i;
 const FLAT_GAME = /\b2d[- ]+(games?|platformers?|side[- ]?scrollers?|puzzlers?|shooters?|arcade)\b/i;
 const EXPLICIT_3D = /\b(three\.?js|react[- ]three[- ]fiber|r3f|3d[- ]+(games?|scenes?|worlds?|pages?|platformers?|viewers?))\b/i;
-const UI_REQUEST = /\b(?:usability|accessibility|visual\s+hierarchy)\b.*\b(?:screen|dashboard|app|interface|ui)\b|\b(?:screen|dashboard|app|interface|ui)\b.*\b(?:usability|accessibility|visual\s+hierarchy)\b/i;
 const TELEMETRY_REQUEST = /\b(onboarding\s+funnel|d1\s*\/\s*d[37]|d(?:30|60|90)\s+retention|(?:game|player|funnel|event)\s+(?:telemetry|analytics|event\s+hooks?)|telemetry\s+(?:pipeline|suite|hooks?)|hill[- ]?climb\w*\s+(?:against\s+)?(?:cvr|retention|monetization|arpu)|posthog\b.{0,40}\b(?:game|funnel|telemetry|events?|retention|cvr|arpu)|(?:cvr|arpu|arppu)\b.{0,40}\b(?:telemetry|funnel|retention|game|onboarding|posthog|hill[- ]?climb))\b/i;
 const PROC_THREE_TREE = /\bproc[- ]?three[- ]?tree\b/i;
 const GENERATION_REQUEST = /\b(?:generat\w*|concept\s+art|reference\s+(?:art|imagery|images?)|image[- ]to[- ]3d)\b/i;
@@ -95,7 +94,6 @@ const NAMED_LIBRARIES: { skill: string; reason: string; re: RegExp; non3d?: bool
   { skill: "papercraft", reason: "bundled pop-up paper kits", re: /\bpapercraft\b/i },
   { skill: "living-ascii", reason: "bundled 5x7 ASCII strands and 3D AsciiPass", re: /\bliving[- ]ascii\b/i },
   { skill: "pixelcore", reason: "bundled 2D deferred-lit pixel-art engine", re: /\bpixelcore\b/i, non3d: true },
-  { skill: "ui-skills-root", reason: "select the smallest matching UI skill", re: /\b(ui-skills(?:-root)?|ibelick\/skills)\b/i, non3d: true },
   { skill: "game-telemetry", reason: "granular event hooks, onboarding funnel, PostHog pipeline and live hillclimbing", re: /\bgame[- ]telemetry\b/i, non3d: true },
   { skill: "player-identity", reason: "persistent guest identity and optional verified game accounts", re: /\b(?:player[- ](?:identity|auth(?:entication)?|sign[- ]?in|login|accounts?)|game authentication)\b/i, non3d: true },
   { skill: "referral-attribution", reason: "game referral links and campaign measurement through shared telemetry", re: /\b(?:referral[- ]attribution|organic (?:link )?referrals?|install[- ]referrer|meta (?:ads|conversions api)|SKAdNetwork|AdAttributionKit)\b/i, non3d: true },
@@ -169,7 +167,6 @@ export function matchSkills(prompt: string, cwd?: string): SkillMatch[] {
     ? FEATURE_RULES.filter(r => r.re.test(text) && (explicitThree || inThreeRepo || !r.context || r.context.test(text))) : [];
   const has3dContext = allow3d && (explicitThree || named.some(r => !r.non3d) || features.length > 0 || (inThreeRepo && build));
   const assetContext = has3dContext || (build && (SCENE_CONTEXT.test(text) || /\b(?:(?:add|generate)\s+(?:some\s+)?trees|procedural\s+(?:trees?|rocks?|buildings?))\b/i.test(text)));
-  const ui = build && UI_REQUEST.test(text);
   const telemetry = TELEMETRY_REQUEST.test(text);
   const styleContext = has3dContext || ((build || /\bgive\b/i.test(text)) && STYLE_CONTEXT.test(text));
   const generation = GENERATION_REQUEST.test(text) && GENERATION_SUBJECT.test(text) && (has3dContext || inThreeRepo || GENERATION_PROVIDER.test(text));
@@ -214,8 +211,8 @@ export function matchSkills(prompt: string, cwd?: string): SkillMatch[] {
   const swarmLoop = command === "paprika-loop-swarm" || (!command && timedLoop && !has2dContext && SWARM_INTENT.test(text));
   const prefaceMakeForLoop = (isLoopCommand || (timedLoop && has3dContext && !has2dContext)) && !existingLoopTarget;
 
-  if (command && !prefaceMakeForLoop && !features.length && !styles.length && !assets.length && !tasks.length && !named.length && !ui && !telemetry) return [];
-  if (!prefaceMakeForLoop && !has3dContext && !has2dContext && !generation && !styles.length && !assets.length && !named.length && !ui && !telemetry) return [];
+  if (command && !prefaceMakeForLoop && !features.length && !styles.length && !assets.length && !tasks.length && !named.length && !telemetry) return [];
+  if (!prefaceMakeForLoop && !has3dContext && !has2dContext && !generation && !styles.length && !assets.length && !named.length && !telemetry) return [];
 
   if (prefaceMakeForLoop) {
     add(
@@ -232,7 +229,6 @@ export function matchSkills(prompt: string, cwd?: string): SkillMatch[] {
     add("threejs-game", features.map(m => m.reason).join("; ") || named.find(m => m.skill === "threejs-game")?.reason || "open/look/interact workflow, window.__game and verification");
   if (has2dContext) add("2d-game", "React/TypeScript canvas game workflow, deterministic play and Capacitor packaging");
   for (const m of named) add(m.skill, m.reason);
-  if (ui) add("ui-skills-root", "select the smallest matching UI skill");
   if (telemetry) add("game-telemetry", "granular event hooks, onboarding funnel, PostHog pipeline and live hillclimbing");
 
   if (timedLoop && (has2dContext || has3dContext)) {
@@ -259,7 +255,6 @@ export function formatReminder(matches: SkillMatch[]): string {
     : isLoopPreface
     ? "Initialize the new project through paprika-make's brief phase first (unless the project already exists and you are iterating), then start the loop or swarm."
     : matches.every(m => m.skill === "pixelcore") ? "Scaffold with the bundled pixelcore engine and verify it with open."
-    : matches.every(m => m.skill === "ui-skills-root") ? "Use the matching bundled skill for the UI work."
     : matches.every(m => m.skill === "game-telemetry") ? "Use the bundled game-telemetry templates and pipeline tests."
     : matches.some(m => m.skill === "referral-attribution") && matches.every(m => ["referral-attribution", "player-identity", "game-telemetry"].includes(m.skill)) ? "Use the bundled attribution, identity and telemetry templates and tests."
     : matches.every(m => m.skill === "player-identity" || m.skill === "game-telemetry") ? "Use the bundled identity and telemetry templates and tests as applicable."

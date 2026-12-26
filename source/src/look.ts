@@ -799,6 +799,15 @@ const PASS = `${PASS_HEAD}${ID_MAT}
         }
         D[y * W + x] = sum / 4; M[y * W + x] = all;
       }
+      // a page element painted over the canvas (a footer, a HUD label): the ID image names the object behind it, the
+      // screenshot's pixels are the element's, so its box (and a pixel around it) is not this object's surface (#388).
+      // The 9 × 9 window below then drops every pixel whose window reaches into it.
+      for (const [x0, y0, x1, y1] of h.occluders?.() ?? []) {
+        const u = (v, o, len, n) => (v - o) / len * n / 2;
+        const X0 = Math.max(0, Math.floor(u(x0, layout.left, layout.width, w)) - 1), X1 = Math.min(W, Math.ceil(u(x1, layout.left, layout.width, w)) + 1);
+        const Y0 = Math.max(0, Math.floor(u(y0, layout.top, layout.height, ht)) - 1), Y1 = Math.min(H, Math.ceil(u(y1, layout.top, layout.height, ht)) + 1);
+        for (let y = Y0; y < Y1; y++) M.fill(0, y * W + X0, y * W + Math.max(X0, X1));
+      }
       // the high pass: each pixel less the mean of the 9 × 9 around it, kept only where that window is all this object
       const I = new Float64Array((W + 1) * (H + 1)), C = new Int32Array((W + 1) * (H + 1)), r9 = 4;
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {

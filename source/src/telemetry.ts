@@ -29,7 +29,7 @@ const URL = process.env.PAPRIKA3D_TELEMETRY_URL ?? "", KEY = process.env.PAPRIKA
 export const telemetryDir = () => join(harnessHome(), "telemetry");
 const run = randomUUID().slice(0, 8); // this process
 // src/input.ts's step kinds, copied since importing input.ts would bundle look.ts into the hooks; test/telemetry.test.ts checks they match
-export const KINDS = ["key", "mouse", "wheel", "resize", "scroll", "touch", "pad", "wait", "clock", "state", "until", "action"];
+export const KINDS = ["key", "mouse", "wheel", "resize", "scroll", "touch", "pad", "wait", "clock", "state", "until", "control", "action"];
 
 /** The usage files' budget in bytes on disk, shared by every server, stop and upload using the folder: ready batches
     (`*.jsonl`, a stop's row included), batches being written (`*.tmp`) and claimed ones (`*.sending`). A report waiting

@@ -94,7 +94,7 @@ On screen (1):
 terrain 16% [122, 331, 1157, 548] 4 × 4 units
 ```
 
-`open` stops before the first frame, so the upload, and both warnings, have not happened yet. The `eval` steps to the first frame before it runs, and its reply carries the two lines printed during that frame, along with the answer to the question it asked: this GPU has no `EXT_texture_norm16`. Calling `look` first would have drawn that frame without listing them, since `look` reports console errors and not warnings.
+`open` stops before the first frame, so the upload, and both warnings, have not happened yet. The `eval` steps to the first frame before it runs, and its reply carries the two lines printed during that frame, along with the answer to the question it asked: this GPU has no `EXT_texture_norm16`. Since 0.9.0, calling `look` first lists them too, each on a `three.js warned:` line.
 
 `look` shows the result: the terrain is a flat sheet of one colour, which its `Surface` line reports. Note what it measures, though: `4 × 4 units` comes from the geometry's vertices, and the displacement happens in the vertex shader, so the same size is reported with or without heights.
 

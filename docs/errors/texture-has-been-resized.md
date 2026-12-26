@@ -99,7 +99,7 @@ eval {"code":"renderer.render(scene, camera); return renderer.info.memory"}
 {"geometries":1,"textures":1}
 ```
 
-`look` drew the first frame, which did the resize, and its reply lists console errors but not warnings. Once uploaded, the texture is not resized again unless it is flagged for update, so the later `eval` had nothing to report. The banner looks the same in both cases, because at this size on screen the lost detail does not show.
+`look` drew the first frame, which did the resize. This reply is from a build before 0.9.0; since then `look` ends with a `three.js warned:` line for a warning like this one. Once uploaded, the texture is not resized again unless it is flagged for update, so the later `eval` had nothing to report. The banner looks the same in both cases, because at this size on screen the lost detail does not show.
 
 ## The fix
 

@@ -27,6 +27,7 @@ export type Step = (
   | { clock: { timescale?: number; paused?: boolean }; frames?: number }
   | { state: Record<string, unknown>; frames?: number }
   | { until: Record<string, Expected>; max?: number }
+  | { control: { when: Record<string, Expected>; keys: string[]; otherwise?: string[] }; frames: number }
   | { action: string; frames?: number; [arg: string]: unknown }) & { draw?: boolean }; // draw: true draws every frame, not only the step's last
 
 type PadState = { axes?: number[]; buttons?: (boolean | number)[] };
@@ -230,7 +231,7 @@ const expectText = (vs: ReturnType<typeof verdicts>) => `Expect: ${vs.map(v => `
 
 /** `record`: the steps after the leading { state } ones play in real time, recorded as a clip; "video": they play on the
     paused clock, every frame filmed (record.ts). */
-export interface ActOptions { trace?: string[]; resources?: boolean; expect?: Record<string, Expected>; record?: boolean | "video"; video?: VideoOpts;
+export interface ActOptions { trace?: string[]; resources?: boolean; expect?: Record<string, Expected>; record?: boolean | "video"; video?: VideoOpts; dt?: number;
   /** Objects to count on the play's last frame (look.ts measureVisual), for a saved visual check: the caller keeps
       withVisualEvidence armed from the reload before this play to its end. */
   visual?: string[];
@@ -279,16 +280,47 @@ export function stepHint(s: Record<string, any>): string {
   return "";
 }
 
-export const KINDS = ["key", "mouse", "wheel", "resize", "scroll", "touch", "pad", "wait", "clock", "state", "until", "action"];
+export const KINDS = ["key", "mouse", "wheel", "resize", "scroll", "touch", "pad", "wait", "clock", "state", "until", "control", "action"];
 // each kind's fields, from Step; an action step passes any field to __game.act
 const FIELDS: Record<string, string[]> = { key: ["key", "down", "frames"], mouse: ["mouse", "x", "y", "button", "relative", "frames"],
   wheel: ["wheel", "x", "y", "frames"], resize: ["resize", "frames"], scroll: ["scroll", "frames"], touch: ["touch", "x", "y", "frames"], pad: ["pad", "frames"],
-  wait: ["wait"], clock: ["clock", "frames"], state: ["state", "frames"], until: ["until", "max"] };
+  wait: ["wait"], clock: ["clock", "frames"], state: ["state", "frames"], until: ["until", "max"], control: ["control", "frames"] };
 for (const f of Object.values(FIELDS)) f.push("draw");
 /** Every field a step of any kind takes (an action step also passes its own args). */
 export const STEP_FIELDS = [...new Set(["action", ...Object.values(FIELDS).flat()])];
 /** A step's kind, as play() picks it (action first). */
 const kindOf = (s: object) => ["action", ...KINDS].find(k => k in s)!;
+const controlRules = (c: unknown, frames: unknown) => {
+  if (!c || typeof c !== "object" || Array.isArray(c) || Object.keys(c).some(k => !["when", "keys", "otherwise"].includes(k)))
+    throw new Error("control: use { when, keys, otherwise? }; nothing was played");
+  const { when, keys, otherwise } = c as Record<string, unknown>;
+  const valid = (list: unknown): list is KeyInput[] => Array.isArray(list) && list.length <= 4 &&
+    new Set(list).size === list.length && list.every(k => typeof k === "string" && k.length > 0 && k.length <= 24);
+  if (!Number.isInteger(frames) || Number(frames) < 1 || Number(frames) > 240 || !valid(keys) || (otherwise !== undefined && !valid(otherwise)))
+    throw new Error("control: use 1–240 frames and up to four distinct keys per branch; nothing was played");
+  const want = predicates(when, "control.when");
+  if (want.length > 12) throw new Error("control.when: use up to 12 predicates; nothing was played");
+  return { want, keys, otherwise: otherwise as KeyInput[] | undefined };
+};
+
+export function sweepRates(rates: unknown, steps: unknown, expect: unknown): number[] {
+  if (!Array.isArray(rates) || rates.length < 2 || rates.length > 5 ||
+      new Set(rates).size !== rates.length || rates.some(r => !Number.isInteger(r) || r < 10 || r > 240))
+    throw new Error("sweep: use 2–5 distinct integer rates from 10 to 240 FPS; nothing was played");
+  if (!Array.isArray(steps) || !steps.length || steps.length > 32 ||
+      steps.some(s => !s || typeof s !== "object" || !["key", "wait", "state", "action", "pad", "control"].includes(kindOf(s)) ||
+        !Number.isInteger("action" in s ? s.frames ?? 1 : s.wait ?? s.frames ?? 1) ||
+        ("action" in s ? s.frames ?? 1 : s.wait ?? s.frames ?? 1) < 0) ||
+      fixedFrames(steps) < 1 || fixedFrames(steps) > 240)
+    throw new Error("sweep: use 1–32 key, wait, state, action, pad or control steps stepping 1–240 frames per rate; nothing was played");
+  if (expect === undefined) throw new Error("sweep: add an expect check; nothing was played");
+  predicates(expect);
+  for (const s of steps) {
+    const error = stray(s); if (error) throw new Error(error);
+    if (kindOf(s) === "control") controlRules(s.control, s.frames);
+  }
+  return rates;
+}
 /** A field the step's kind does not take: { key, frame: 20 } played one frame. */
 const stray = (s: object) => { const k = kindOf(s);
   const f = k === "action" ? undefined : Object.keys(s).find(f => !FIELDS[k]!.includes(f));
@@ -316,6 +348,7 @@ const stepping = (steps: Step[]): NonNullable<Game["stepping"]> => {
     video; an until stops at the deadline instead), none that runs a frame (a 0.02 s clip of one picture read "0 game
     frames, 0 ms apart"), or a clock step that pauses or resumes, which would stop the clip's clock or run the video's. */
 function recordable(steps: Step[], video: boolean) {
+  if (steps.some(s => kindOf(s) === "control")) throw new Error("control uses the paused clock; leave out record; nothing was played");
   const max = video ? VIDEO_MAX_S : RECORD_MAX_S, kind = video ? "a video" : "a recording";
   const fixed = fixedFrames(steps);
   if (!fixed && !steps.some(isUntil)) throw new Error(`record: no step after the leading { state } steps runs a frame, so there is nothing to ${video ? "film" : "play in real time"}; add a { wait: frames } or a key held for frames; nothing was played`);
@@ -325,13 +358,14 @@ function recordable(steps: Step[], video: boolean) {
 
 /** Runs the steps in order on the page's queue and returns the state before and after, with the changed keys. Leading
     { state } steps set the scene up: the Motion line and the trace start after them, so a setup jump is never motion. */
-export function act(game: Game, steps: Step[], { trace, resources, expect, record, video: filming, visual, realized, signal, progress }: ActOptions = {}): Promise<ActResult> {
+export function act(game: Game, steps: Step[], { trace, resources, expect, record, video: filming, visual, realized, signal, progress, dt }: ActOptions = {}): Promise<ActResult> {
   return game.queue(async () => {
     // all checked before any input, so a typo costs no play: an unknown step thrown mid-loop left the earlier ones played
     const bad = Array.isArray(steps) ? steps.find(s => !s || typeof s !== "object" || !KINDS.some(k => k in s)) : undefined;
     if (bad !== undefined) { const hint = bad && typeof bad === "object" ? stepHint(bad as Record<string, any>) : ""; throw new Error(`unknown step ${JSON.stringify(bad)}: ${hint ? `${hint}; ` : ""}each step has one of ${KINDS.join(", ")}; nothing was played`); }
     const wrong = Array.isArray(steps) ? steps.map(stray).find(Boolean) : undefined;
     if (wrong) throw new Error(wrong);
+    if (Array.isArray(steps)) for (const s of steps) if (kindOf(s) === "control" && "control" in s) controlRules(s.control, s.frames);
     if (trace !== undefined && !(Array.isArray(trace) && trace.length && trace.length <= 6 && trace.every(p => typeof p === "string" && p)))
       throw new Error('trace: 1 to 6 dotted paths into observe(), as ["player.y", "coins.0.x"]');
     const want = expect === undefined ? null : predicates(expect);
@@ -346,7 +380,7 @@ export function act(game: Game, steps: Step[], { trace, resources, expect, recor
     const before = await read(), [heard, named] = await game.page.evaluate(AUDIO) as [number, number];
     const n = Array.isArray(steps) ? (i => i < 0 ? steps.length : i)(steps.findIndex(s => !isSetup(s))) : 0;
     game.stepping = Array.isArray(steps) ? stepping(steps) : undefined;
-    const setup = n ? await run(game, realized ? savedPlay(steps.slice(0, n) as Record<string, unknown>[]).actions as Step[] : steps.slice(0, n), undefined, 0, undefined, signal, progress) : { frames: 0, aborted: false };
+    const setup = n ? await run(game, realized ? savedPlay(steps.slice(0, n) as Record<string, unknown>[]).actions as Step[] : steps.slice(0, n), undefined, 0, undefined, signal, progress, dt) : { frames: 0, aborted: false };
     if (resources && !signal?.aborted) await game.page.evaluate(RESOURCE_SNAPSHOT);
     if (!signal?.aborted) await game.page.evaluate(motionStart(statePos(n ? await read() : before))).catch(() => {});
     if (trace && !signal?.aborted) await game.page.evaluate(traceStart(trace));
@@ -385,7 +419,7 @@ export function act(game: Game, steps: Step[], { trace, resources, expect, recor
       if (asked && frames < asked * 0.9) hint = [hint, `The steps asked for ${asked} frames (${(asked / 60).toFixed(1)} s at 60 Hz); the game ran ${frames} of them in that time, ${clip.median} ms apart, so each held key and wait got about ${Math.round(100 * frames / asked)}% of its frames. Leave record out to play every frame on the paused clock.`].filter(Boolean).join("\n");
     } else {
       const t0 = Date.now();
-      ({ hint, frames, released, aborted } = await run(game, played, undefined, n, undefined, signal, progress));
+      ({ hint, frames, released, aborted } = await run(game, played, undefined, n, undefined, signal, progress, dt));
       // a { wait: 590 } at 280 ms a frame ran for minutes with nothing said of why
       const took = Date.now() - t0;
       if (!aborted && frames >= 30 && took > 10_000) hint = [hint, `These ${frames} frames took ${Math.round(took / 1000)} s of real time (${Math.round(took / frames)} ms a frame here): a wait counts frames, not milliseconds, and about ${Math.max(1, Math.floor(60_000 * frames / took))} fit in a minute${game.software ? " on this software renderer (no GPU)" : ""}. Ask for fewer per call, or set the moment up with a { state } step.`].filter(Boolean).join("\n");
@@ -495,6 +529,7 @@ function run(
   film?: () => Promise<void>,
   signal?: AbortSignal,
   progress?: (done: number, total: number, line: string) => void,
+  dt?: number,
 ): Promise<{ hint?: string; frames: number; released?: number; aborted?: boolean }> {
   return game.queue(async () => {
     // the tool descriptions show a step ({ key, ... }) first, and agents sent one without the steps array around it
@@ -525,7 +560,7 @@ function run(
     // unless the step says draw: true: a drawn 230-frame wait took 80 s under software WebGL in an AA-3D cell, and a
     // tester's full-race `until` runs took 2 minutes drawn (2026-10-20). Trails and progressive rendering build up over
     // drawn frames, so a picture after skipped ones differs: that is what draw: true is for.
-    const STEP_SCALED = (k: number) => `(__clock.stepScaled ? __clock.stepScaled(${k}) : __clock.step(${k}))`;
+    const STEP_SCALED = (k: number) => dt === undefined ? `(__clock.stepScaled ? __clock.stepScaled(${k}) : __clock.step(${k}))` : `__clock.step(${k}, ${dt})`;
     const SKIP = (k: number) => `(async () => { __harness.skip = true; try { await ${STEP_SCALED(k)}; } finally { __harness.skip = false; } })()`;
     const real = deadline !== undefined;
     const wall = (ms: number) => new Promise<void>(r => {
@@ -650,6 +685,27 @@ function run(
           Object.defineProperty(navigator, "getGamepads", { configurable: true, writable: true, value: () => [gamepad, null, null, null] });
         }, s.pad);
         await step(frames, s.draw === true);
+      } else if ("control" in s) {
+        const { want, keys, otherwise } = controlRules(s.control, frames);
+        if (real || film || !await page.evaluate("window.__clock.paused()"))
+          throw new Error("control needs the paused clock");
+        if (!await gameUp(game, ["observe"], signal)) {
+          if (signal?.aborted) return;
+          throw new Error(`control: no window.__game.observe ${GAME_LATE}`);
+        }
+        const controlled = new Set<KeyInput>();
+        try {
+          for (let i = 0; i < frames && !signal?.aborted; i++) {
+            const next = verdicts(want, await page.evaluate(STATE)).every(v => v.ok) ? keys : otherwise ?? [];
+            for (const k of controlled) if (!next.includes(k)) { await releaseKey(k); controlled.delete(k); }
+            for (const k of next) if (!game.held.has(k)) {
+              await page.keyboard.down(k).catch(keyHint); game.held.add(k); controlled.add(k);
+            }
+            if (s.draw || i === frames - 1 || visualArmed(game)) await step(1, true);
+            else { await page.evaluate(SKIP(1)); frame++; reportProgress(); }
+            if (frame > from) await release();
+          }
+        } finally { for (const k of controlled) await releaseKey(k); }
       } else if ("until" in s) {
         // one frame at a time, the state read after each: an exact frame for a landing, a pickup or a win
         const want = predicates(s.until, "until"), max = Number.isFinite(s.max) ? Math.max(0, Math.floor(s.max!)) : 600;
@@ -792,16 +848,28 @@ function run(
 }
 
 /** `interact` `hover`: moves the mouse to each named object's centre on screen (its box in a fresh look's ID image) and
- *  returns what changed there after `frames`, one diff per name. */
+ *  returns what changed there after `frames`, one diff per name. A name look does not list (a Group whose parts have
+ *  names of their own, #157) goes to its largest part on screen, named in `part`. */
 export function hover(game: Game, names: string[], frames = 1) {
   return game.queue(async () => {
-    const out: { name: string; at?: [number, number]; changed?: Record<string, unknown>; hint?: string; error?: string }[] = [];
+    const out: { name: string; part?: string; at?: [number, number]; changed?: Record<string, unknown>; hint?: string; error?: string }[] = [];
     for (const name of names) {
-      const o = (await look(game, { peek: true, surfaces: false })).onScreen.find(o => o.name === name);
+      const on = (await look(game, { peek: true, surfaces: false })).onScreen; // most pixels first
+      let o = on.find(o => o.name === name), part: string | undefined;
+      if (!o) {
+        const parts = new Set(await game.page.evaluate(`(() => { const s = new Set(); window.__harness.mainScene()?.traverse(o => { if (o.name === ${JSON.stringify(name)}) o.traverse(c => { if (c.name) s.add(c.name); }); }); return [...s]; })()`).catch(() => []) as string[]);
+        const three = parts.size ? await threeUrl(game, String(await game.page.evaluate("__harness.revision"))) : "";
+        for (const c of on) {
+          if (!parts.has(c.name.replace(/\[\d+\]$/, ""))) continue; // an instanced part is listed as name[i]
+          // another group's part of the same name (two chairs, each with a "seat") is not this group's
+          const mine = await game.page.evaluate(`__harness.pick(...__harness.layoutPoint(${Math.round((c.bbox[0] + c.bbox[2]) / 2)}, ${Math.round((c.bbox[1] + c.bbox[3]) / 2)}), ${JSON.stringify(three)}, ${JSON.stringify(name)})`).catch(() => null);
+          if (mine !== false) { o = c; part = c.name; break; }
+        }
+      }
       if (!o) { out.push({ name, error: "not on screen in the ID image" }); continue; }
       const [x0, y0, x1, y1] = o.bbox, x = Math.round((x0 + x1) / 2), y = Math.round((y0 + y1) / 2);
       const r = await act(game, [{ mouse: "move", x, y, frames }]);
-      out.push({ name, at: [x, y], changed: r.changed, ...(r.hint ? { hint: r.hint } : {}) });
+      out.push({ name, ...(part ? { part } : {}), at: [x, y], changed: r.changed, ...(r.hint ? { hint: r.hint } : {}) });
     }
     return out;
   });

@@ -154,13 +154,14 @@ eval {"code": "const m = find(\"crate\").getObjectByProperty(\"isMesh\", true).m
 
 No warning, the crate is orange over all of its pixels, and the material is a `MeshPhysicalMaterial` (three picks it for the specular extension) with metalness 0. For an extension that is yours, `loader.register(parser => ({ name: 'MY_extension', ... }))` adds a plugin, and the warning stops because `plugins[extensionName]` is then defined.
 
-`model_audit` on the original file reports no problem with it, since it does not check `extensionsRequired` against what three reads; the `open` reply is where the warning shows:
+Since 0.9.0 `model_audit` on the original file fails it, because `extensionsRequired` names an extension three ignores, and gives the command that converts it:
 
 ```text
 model_audit {"cwd": "<project>", "path": "models/crate.glb"}
 
 models/crate.glb · 2 KB · 12 triangles · 1 material · no textures · Draco no, meshopt no, KTX2 no
-site: passes
+site: fails, requires KHR_materials_pbrSpecularGlossiness, which three.js ignores
+Fix: `npx @gltf-transform/cli metalrough models/crate.glb models/crate-metalrough.glb` converts its KHR_materials_pbrSpecularGlossiness materials to the metal and roughness three.js reads.
 ```
 
 ## Where people ask about it

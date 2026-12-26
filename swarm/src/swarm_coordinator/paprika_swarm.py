@@ -18,6 +18,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 import hashlib
+import itertools
 import json
 import os
 from pathlib import Path
@@ -41,6 +42,8 @@ from swarm_coordinator.decision_critic import grade_screenshots_with_decision_mo
 from swarm_coordinator.decision_wave import finish_decision_wave, record_wave_boundary
 from swarm_coordinator.merge_train import CheckpointMergeTrain, ResolverCallback
 from swarm_coordinator.paprika_checkpoint import append_spend_event, export_wave, read_spend_events, sum_spend_events
+from swarm_coordinator.board import DeterministicBoard
+from swarm_coordinator.run_control import RunControl
 from swarm_coordinator.sandbox import ExecResult, LocalWorktreeSandbox, SandboxBackend, SandboxHandle, SandboxPolicy, filter_sandbox_env
 from swarm_coordinator.structural_contract import reconcile_landed_contracts
 from swarm_coordinator.swarm_runner import (
@@ -471,6 +474,7 @@ def build_paprika_test_cmd(
     url: str = "index.html",
     syntax_check: bool = True,
     external_contract: Path | None = None,
+    require_checks: bool = True,
 ) -> str:
     """Fail-closed merge-train verification command for Paprika Swarm games.
 
@@ -492,7 +496,13 @@ def build_paprika_test_cmd(
         contract = shlex.quote(str(external_contract.resolve()))
         parts.append(f"test -r {contract}")
         contract_arg = f" --contract {contract} --strict"
-    parts.append(f"{paprika_bin} check --cwd . --url {shlex.quote(url)} --ci --json{contract_arg}")
+    check = f"{paprika_bin} check --cwd . --url {shlex.quote(url)} --ci --json{contract_arg}"
+    if external_contract is None and not require_checks:
+        # shortcut: a game that came with no saved checks merges on syntax alone, and the critic judges each wave.
+        # The checks gate every merge as soon as a worker adds them.
+        parts[-1] = f"if test -f game-tests.json || test -f game-contract.json; then {check}; fi"
+    else:
+        parts.append(check)
     return " && ".join(parts)
 
 
@@ -791,8 +801,10 @@ def scaffold_paprika_game(
         _git(root, "config", "user.name", "Paprika Swarm")
 
     # .gitignore keeps screenshots/runs, generated helper copies, and node_modules out of git while preserving `paprika3d/sourcing.json`, `refs/`, and `assets/`
-    (root / ".gitignore").write_text(
-        "node_modules/\npaprika3d/runs/\npaprika3d/state.json\npaprika3d/*.png\npaprika-loop/\npaprika-swarm/\n.mcp.json\n.claude/settings.local.json\ngeo.js\nfx.js\nfx.d.ts\nnavmesh.js\n",
+    gitignore = root / ".gitignore"
+    kept_ignores = gitignore.read_text(encoding="utf-8").rstrip() + "\n" if gitignore.is_file() else ""
+    gitignore.write_text(
+        kept_ignores + "node_modules/\npaprika3d/runs/\npaprika3d/state.json\npaprika3d/*.png\npaprika-loop/\npaprika-swarm/\n.mcp.json\n.claude/settings.local.json\ngeo.js\nfx.js\nfx.d.ts\nnavmesh.js\n",
         encoding="utf-8",
     )
 
@@ -3021,6 +3033,7 @@ def run_visual_critic(
     feel_evidence: Mapping[str, Any] | None = None,
     contact_sheet_path: Path | str | None = None,
     prev_screenshot: Path | None = None,
+    person_block: str = "",
     enable_decision_critic: bool | None = None,
     decision_transport: Callable[[str, dict[str, str], bytes, float], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
@@ -3076,6 +3089,7 @@ def run_visual_critic(
         f"CRITICAL: Read `observe()._scene` directly for `hasCustomRenderPass`, `lightCount`, `playerScreenPct`, `playerEdgeClipped`, `coplanarPairs`, `ditherOccludedCount`, and `errorCount` — NEVER guess `hasCustomRenderPass=false` without checking `observe()`! Visually verify the actual `look` screenshot pixels for style fidelity.\n"
         f"{evidence_block}"
         f"{critic_rubric}"
+        f"{person_block}"
         f"{sheet_packet}"
         f"Score overall (`score`), `controls_feel_score`, and `visual_score` strictly from 0.0 to 10.0 against EVERY BRIEF.md Must-Have item, EVERY `LOOK.md` `## Checks` line, `CHARACTERS.md` `Source:` fidelity, signature visual shader, `feel` reaction, and `interact` playability "
         f"(strictly for Wave-2 coaching; promotion is judged separately by `paprika_eval_v2`). "
@@ -4612,6 +4626,7 @@ def _run_paprika_swarm_impl(
     max_429_retries: int = 0,
     min_workers: int = 1,
     wave_checkpoint_dir: Path | None = None,
+    control_dir: Path | None = None,
     resumed_critique: Mapping[str, Any] | None = None,
     resumed_legacy_best: Mapping[str, Any] | None = None,
     resumed_merged: int = 0,
@@ -4657,7 +4672,8 @@ def _run_paprika_swarm_impl(
         raise ValueError("start_wave must be within the requested wave range")
     if not 1 <= min_workers <= MAX_PAPRIKA_WORKERS or max_429_retries < 0:
         raise ValueError("min_workers must be a valid worker count and max_429_retries must be non-negative")
-    deadline_ts = (time.monotonic() + float(minutes) * 60.0) if (minutes is not None and float(minutes) > 0) else None
+    run_started_ts = time.monotonic()
+    deadline_ts = (run_started_ts + float(minutes) * 60.0) if (minutes is not None and float(minutes) > 0) else None
     eff_plateau = max(1, int(plateau_waves))
     root = Path(repo_root).resolve()
     if wave_checkpoint_dir is not None and (db_path is None or integration_branch != "swarm/integration"):
@@ -4691,6 +4707,38 @@ def _run_paprika_swarm_impl(
         policy = getattr(eff_backend, "policy", None)
         if isinstance(policy, SandboxPolicy) and "SWARM_DECISION_HOOK_TOKEN" not in policy.env_allowlist:
             eff_backend.policy = replace(policy, env_allowlist=decision_sandbox_env_allowlist(policy.env_allowlist))
+    control = RunControl(control_dir)
+    control.set_limits(minutes=minutes, maxWaves=eff_max_waves, targetScore=target_score, maxUsd=max_swarm_usd)
+
+    def _apply_new_limits() -> None:
+        nonlocal eff_max_waves, deadline_ts, target_score, max_swarm_usd
+        changed = control.new_limits()
+        if not changed:
+            return
+        if "minutes" in changed:
+            deadline_ts = run_started_ts + float(changed["minutes"]) * 60.0
+        eff_max_waves = int(changed.get("maxWaves", eff_max_waves))
+        target_score = changed.get("targetScore", target_score)
+        if "maxUsd" in changed:
+            max_swarm_usd = float(changed["maxUsd"])
+            eff_backend.policy = replace(eff_backend.policy, max_swarm_usd=max_swarm_usd)
+            if db_path is not None and Path(db_path).is_file():
+                # The board pauses every worker at the cap, and stays paused until told otherwise.
+                board = DeterministicBoard(db_path=Path(db_path))
+                try:
+                    if board.get_guardrail_status()["swarm_paused"] and _current_total_spend_usd() < max_swarm_usd:
+                        board.resume_agent("*")
+                finally:
+                    board.close()
+        control.set_limits(**{**control.limits, **changed})
+
+    def _person_is_waiting() -> bool:
+        if control.directory is None:
+            return False
+        brief = root / "BRIEF.md"
+        edited = brief.is_file() and _diff_brief_lines(last_brief_text, brief.read_text(encoding="utf-8", errors="replace"))
+        return bool(edited or control.unread())
+
     eff_test_cmd = test_cmd if test_cmd is not None else build_paprika_test_cmd(paprika_bin=paprika_bin)
     active_lane_ids = (
         [l.lane_id for l in PAPRIKA_LANES[:DEFAULT_PAPRIKA_WORKERS]]
@@ -5020,6 +5068,8 @@ def _run_paprika_swarm_impl(
                     tasks = list(executor.map(compile_task, tasks))
         if not tasks:
             return run_swarm(repo, tasks, **kwargs)
+        if control.note():
+            tasks = [replace(task, task=control.note() + task.task) if task.task else task for task in tasks]
         execution_backend = kwargs["backend"]
         attempts = []
         pending = tasks
@@ -5041,6 +5091,7 @@ def _run_paprika_swarm_impl(
             if max_429_retries:
                 kwargs["max_concurrency"] = min(wave_concurrency, len(pending))
             rate_limit_backend = _PaprikaRateLimitBackend(execution_backend)
+            control.delivered(wave_idx)
             result = rate_limit_backend.restore_outcomes(run_swarm(repo, pending, **{**kwargs, "backend": rate_limit_backend}))
             attempts.append(result)
             cur_board_usd = float((result.get("guardrails") or {}).get("swarm_spent_usd") or 0.0)
@@ -5086,7 +5137,12 @@ def _run_paprika_swarm_impl(
                 return _combine_worker_attempts(attempts)
             wave_retries += 1
 
-    for wave_idx in range(start_wave, eff_max_waves + 1):
+    for wave_idx in itertools.count(start_wave):
+        _apply_new_limits()
+        if wave_idx > eff_max_waves:
+            break
+        if wave_idx > start_wave:
+            stop_reason = "completed_waves"  # a limit that stopped the last wave's workers may have been raised since
         if preprod_stop_reason is not None:
             stop_reason = preprod_stop_reason
             break
@@ -5110,8 +5166,10 @@ def _run_paprika_swarm_impl(
         brief_diff = ""
         if wave_idx > 1:
             last_brief_text, brief_diff = _sync_live_brief_edit(root, integration_branch, last_brief_text, wave_idx)
-            if brief_diff:
-                stale_waves = 0
+        # From here on a message reads like an edit of the brief: same strategy, same patience.
+        brief_diff = control.prepare(brief_diff)
+        if brief_diff:
+            stale_waves = 0
 
         wave_start_sha = (
             _git(root, "rev-parse", "--verify", f"{integration_branch}^{{commit}}").stdout.strip()
@@ -5280,7 +5338,7 @@ def _run_paprika_swarm_impl(
             selected_lanes = select_micro_surgeon_lanes(
                 last_critique, active_lane_ids, max_lanes=max_wave2_lanes, requirements=requirements_ledger,
             )
-            if not selected_lanes and has_open_reqs:
+            if not selected_lanes and (has_open_reqs or brief_diff):
                 selected_lanes = list(_requirements_by_lane(requirements_ledger, active_lane_ids).keys())[:max_wave2_lanes]
                 if not selected_lanes:
                     selected_lanes = list(active_lane_ids[:max_wave2_lanes])
@@ -5334,6 +5392,7 @@ def _run_paprika_swarm_impl(
         elif wave_idx > 1 and strategy == "split" and n_workers > 1:
             if (
                 not has_open_reqs
+                and not brief_diff
                 and last_critique is not None
                 and not (last_critique.get("glitches") or last_critique.get("lane_tasks"))
                 and float(last_critique.get("score") or 0.0) >= 7.0
@@ -5745,6 +5804,7 @@ def _run_paprika_swarm_impl(
                         critic_command_override=critic_command_override,
                         paprika_root=paprika_root,
                         prev_screenshot=prev_critic_shot,
+                        person_block=control.critic_block(),
                     )
                     c_usage = (critique.get("usage") or {}) if isinstance(critique, Mapping) else {}
                     c_dg = (critique.get("decision_grade") or {}) if isinstance(critique, Mapping) else {}
@@ -5780,8 +5840,11 @@ def _run_paprika_swarm_impl(
                     # M3 rule: `run_visual_critic` is strictly a Wave-2 coach; never promote
                     # `paprika-swarm/best` on its 0-10 scalar unless explicitly opted into legacy mode.
                     if promotion_mode == "legacy_critic" and critic_valid:
-                        if c_sha and (score >= best_score or dec_improved):
-                            best_score = max(best_score, score)
+                        # The best so far answered the old request, so a wave that answers a new one replaces it
+                        # unless it is far worse. Rolling it back would throw away what the person asked for.
+                        answers_new = bool(brief_diff) and score >= best_score - 2.0
+                        if c_sha and (score >= best_score or dec_improved or answers_new):
+                            best_score = score if answers_new else max(best_score, score)
                             best_sha = c_sha
                             promoted_wave = wave_idx
                             best_critique = critique
@@ -6014,6 +6077,9 @@ def _run_paprika_swarm_impl(
             } if structural_recheck else {}),
             **({"structural_repair": structural_repair_summary} if structural_repair_summary is not None else {}),
         })
+        control.save_wave(
+            wave_idx, critique=critique, merged=merged_this_wave, stale_waves=stale_waves, promoted_wave=promoted_wave,
+        )
         if rollback_failed:
             stop_reason = "rollback_failed"
             break
@@ -6049,13 +6115,15 @@ def _run_paprika_swarm_impl(
         # Early-stop / autonomous loop exit checks
         non_retired_reqs = [r for r in requirements_ledger if r.get("status") != "retired"]
         all_reqs_green = bool(non_retired_reqs) and all(r.get("status") == "passing" for r in non_retired_reqs)
-        if all_reqs_green and (
+        _apply_new_limits()
+        person_is_waiting = _person_is_waiting()
+        if not person_is_waiting and all_reqs_green and (
             (promotion_mode == "external_gate" and promotion is not None and promotion.get("promoted"))
             or (promotion_mode != "external_gate" and (critique is None or not (critique.get("glitches") or critique.get("lane_tasks"))))
         ):
             stop_reason = "all_requirements_passing"
             break
-        if critique is not None and target_score is not None and best_score >= float(target_score):
+        if not person_is_waiting and critique is not None and target_score is not None and best_score >= float(target_score):
             dg_cur = critique.get("decision_grade") or {}
             if dg_cur.get("primary_failing_lane") == "none" or len(critique.get("glitches") or ()) <= 1:
                 stop_reason = "target_score_reached"
@@ -6067,7 +6135,7 @@ def _run_paprika_swarm_impl(
         if max_swarm_usd > 0 and spent_usd >= float(max_swarm_usd) * 0.92 and wave_idx < eff_max_waves:
             stop_reason = "usd_budget_reached"
             break
-        if (loop_mode or eff_max_waves > 2) and stale_waves >= eff_plateau and wave_idx < eff_max_waves:
+        if not person_is_waiting and (loop_mode or eff_max_waves > 2) and stale_waves >= eff_plateau and wave_idx < eff_max_waves:
             stop_reason = "plateau_stopped"
             break
 

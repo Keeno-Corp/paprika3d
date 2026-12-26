@@ -244,7 +244,7 @@ Read the counts, not the milliseconds: on this software renderer, on a shared ho
 
 ## What paprika3d does not do
 
-- **`hover` takes a drawn mesh's name, not a group's.** It aims at the object's box in the ID image, where meshes are named; `hover: ["chair"]` on this page answers `not on screen in the ID image` although the chair is in plain view. Use a part's name from the `On screen` list, as above.
+- **`hover` on a group's name tests one part.** The pointer goes to the group's largest part on screen, which the reply names in `part`. To test another part, use its name from the `On screen` list, as above.
 - **`hover` aims at the centre of the box.** For a part with a hole in the middle (the four legs listed as one entry, a ring, a frame) the centre can be empty floor; give an `interact` mouse step with exact `x` and `y` instead.
 - **No line reports the outline.** The page's own state and the pictures carry the evidence; paprika3d does not know what the pass holds unless `observe()` says so, or an `eval` reads `outlinePass.selectedObjects`.
 - **It does not judge the outline's look.** Edge colour, thickness and glow are choices it pictures and does not grade.

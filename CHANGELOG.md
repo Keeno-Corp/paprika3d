@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.0 (2026-12-25)
+
+- Run a browser play from a fresh page reload at each simulated FPS and see which rates pass. A state-driven controller can choose held keys each frame, and `watch` summarizes how selected state paths change.
+- Inspect a mesh's material and texture color spaces with `eval`, without an overlay. Preview emission, opacity and transparency in the edit journal, list changes as three.js code, or undo them without touching source files.
+- The three.js game skill explains how to match three.js, React and React Three Fiber versions and pick the right initialization for WebGL or WebGPU.
+- Follow long tool calls with MCP progress notifications in clients that request them. The `paprika3d statusline` command also provides live updates in Claude Code, Antigravity and Codex.
+- Run a swarm on an existing game without reinitializing the project. Each run has its own folder and status record with wave pictures and results, and you can request a stop from outside the run.
+- Basic usage summaries now include daily per-tool call totals. They do not include arguments, project names or screenshots. Run `paprika3d usage disable` to turn off summaries, or set `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` before launch to also turn off install and activity pings.
+- **Removed 11 general UI skills:** `baseline-ui`, `component-canvas`, `create-canvas`, `create-design-md`, `filming-software`, `fixing-accessibility`, `fixing-metadata`, `fixing-motion-performance`, `improve-ui`, `session-reels` and `ui-skills-root`. They are still available from [ibelick/skills](https://github.com/ibelick/skills). `device-frames` is now a reference inside `photographing-software`, and the three.js game skill has short guidance for HUDs, menus and text over the canvas. The plugin now has 42 skills.
+- `model_audit` rejects GLB files three.js cannot load, and offers a smaller version only when it would help.
+- `look` leaves pixels covered by page elements out of its surface readings, and reports three.js warnings that arrive after the page opened. A missing three.js file now gets a hint naming the actual cause.
+- `interact` hover on a group's name goes to the group's largest part on screen.
+- Pages opened from a remote URL stay open when you edit local files, and slow software-rendered frames are waited for.
+- `paprika-loop` judges reach the places a brief names by playing to them, not by setting game state.
+- On macOS and Linux, a Godot, Unity or Unreal engine opened with `open` now closes when the process that opened it is killed.
+
 ## 0.8.0 (2026-12-17)
 
 - **Multiplayer SDK (`paprika-mp.js`):** Added a zero-dependency browser multiplayer SDK with WebRTC dual-channel transport, automatic WebSocket failover, rooms and lobbies, host migration, ranked quickmatch with Elo leaderboards, and hardened same-origin multiplayer endpoints for published `paprika3d.app` games.

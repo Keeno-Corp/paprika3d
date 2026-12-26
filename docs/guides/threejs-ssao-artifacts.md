@@ -41,6 +41,12 @@ claude plugin install paprika3d@paprika3d
 npm install three
 ```
 
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=ssao)):
+
+```bash
+npx -y paprika3d serve
+```
+
 ## A gallery with a glass case
 
 A statue on a plinth, and a blue vase under a glass case at `opacity` 0.15, with a `GTAOPass` at `radius` 0.25 between the `RenderPass` and the `OutputPass`. The pass is on `window.aoPass`, so `eval` can reach it.

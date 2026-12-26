@@ -21,6 +21,18 @@ A skateboarding game is a game about landing. You ride around a park, hit a ramp
 
 This page builds that heart in one HTML file with three.js, a free JavaScript library that draws 3D in a web page: a small concrete park with a kicker (a short wedge-shaped ramp that throws you up), a rail, and a skater made of boxes. No physics engine is needed; the skater's movement is a few lines of arithmetic you can read.
 
+If an AI agent is writing the game for you, give it paprika3d so it can play the park in a real browser, hold keys for exact frames and check that a landed trick scores. To install it (it needs Google Chrome and Node 20.11 or later), in Claude Code:
+
+```bash
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+```
+
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=skate)):
+
+```bash
+npx -y paprika3d serve
+```
+
 ## The parts of a skate game
 
 1. **Riding.** Holding the up arrow pushes, so the speed grows up to a top speed; a little friction slows the board when you stop pushing. Left and right turn.

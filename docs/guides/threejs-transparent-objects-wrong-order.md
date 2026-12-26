@@ -1,8 +1,8 @@
 ---
-title: three.js transparent objects render in the wrong order: 3 fixes
+title: three.js transparent objects render in the wrong order? Name what each pixel drew, then set alphaTest, renderOrder or depthWrite
 phrase: three.js transparent objects render in the wrong order
 description: Why a transparent object in three.js hides what is behind it or cuts a hole in its neighbour, and how a coding agent finds the material at fault with the paprika3d plugin's look (the objects at a pixel, nearest first, and a colour sample), lists every transparent material's flags and sort depth with eval, sees the fault flip from four cameras, and checks alphaTest, renderOrder and depthWrite on the open page before editing the source.
-meta: "three.js transparent object hides what is behind it or cuts a hole? Fix the draw order with alphaTest, renderOrder or depthWrite, and pick the right one."
+meta: three.js transparent object hides what is behind it? Find the material at fault, then fix it with alphaTest, renderOrder or depthWrite.
 intent: transparent-objects-wrong-draw-order
 queries:
   - "Transparent objects in Three.js"
@@ -15,23 +15,33 @@ date: 2026-10-28
 review: weekly
 reviewed: 2026-11-09
 ---
-# three.js transparent objects render in the wrong order: 3 fixes
+# three.js transparent objects render in the wrong order? Name what each pixel drew, then set alphaTest, renderOrder or depthWrite
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
 
 
 ## How three.js orders transparent objects
 
-three.js draws a frame in two passes. Opaque meshes go first, nearest to farthest, and the depth buffer sorts them out pixel by pixel, so their order does not matter for the picture. Meshes whose material has `transparent = true` go second, farthest to nearest, because a see-through surface has to be blended over whatever is already behind it. That second sort is per object, not per pixel: in r186 `WebGLRenderLists` sorts by `renderOrder`, then by the depth of the object's origin in front of the camera, then by creation order.
+three.js draws a frame in two passes. Opaque meshes go first, nearest to farthest, and the depth buffer sorts them out pixel by pixel, so their order does not matter for the picture. Meshes whose material has `transparent = true` go second, farthest to nearest, because a see-through surface has to be blended over whatever is already behind it. That second sort is per object, not per pixel: in r186 `WebGLRenderLists` sorts by `renderOrder`, then by the depth of the centre of the object's bounding sphere, then by creation order.
 
 A transparent material still writes depth by default (`depthWrite` is `true`). So when the sort puts a nearer object first, it fills the depth buffer, and the object behind it, drawn second, fails the depth test and is not drawn at all. Three shapes of this come up again and again in the threads:
 
 - **A large transparent surface and a small object behind it.** Water, a window or a glass case has its origin in the middle; an object under or behind part of it can have an origin nearer the camera, so it is drawn after the surface and vanishes.
 - **A texture with clear pixels on a transparent material.** Leaves, hair, fences and sprites: the clear pixels are invisible but still write depth, so they punch the card's rectangle out of anything drawn after it.
-- **The fault flips with the camera.** The sort uses origins, so moving the camera changes which object is drawn first, and the bug appears at some angles and not others.
+- **The fault flips with the camera.** The sort uses one point per object, so moving the camera changes which object is drawn first, and the bug appears at some angles and not others.
 
 The fixes are flags on the material or the mesh: `alphaTest` (or `alphaHash`) turns a texture with clear pixels into a cut-out that is drawn with the opaque meshes and writes no depth where it is clear; `renderOrder` overrides the sort for objects that must always draw in a given order; `depthWrite = false` stops a surface from hiding what comes after it, at the price of drawing that later thing over it. Opaque is the default fix for anything that does not need to be see-through.
 
 paprika3d is a Claude Code plugin and MCP server that opens a three.js page in its own headless Chrome on a paused clock. Three of its tools take this apart. `look` with `at` lists the objects at a pixel, nearest first, as the page's own shaders draw them, and says when a shader discards the pixel; `look` with `sample` reads the colour actually drawn there, so a pixel where `at` puts an object behind a see-through surface and the colour shows none of it is a sort fault. `eval` lists every transparent material's flags and its sort depth in one call and tries a fix on the open page. `look` with `cameras` shows the same frame from up to nine places, where a fault that depends on the sort comes and goes.
+
+## Where three.js sorts transparent objects in the source
+
+For anyone reading the code to see why: two files make the order (paths and line contents as of three.js r186).
+
+- **The sort key.** In `src/renderers/WebGLRenderer.js`, `projectObject` walks the scene once a frame. For each mesh, line or points object that passes the frustum test and while `renderer.sortObjects` is `true` (the default), it takes the centre of the geometry's bounding sphere (or of `object.boundingSphere`, for an `InstancedMesh` or `BatchedMesh`), applies `object.matrixWorld` and then the camera's projection times view matrix, and passes the resulting `z` to `currentRenderList.push(...)`. So `z` is the clip-space depth of that one point: larger is farther from the camera. A sprite uses its position instead of a bounding sphere.
+- **The comparators.** In `src/renderers/webgl/WebGLRenderLists.js`, the opaque list uses `painterSortStable`: `groupOrder`, then `renderOrder`, then material id (to save shader switches), then `a.z - b.z`, nearest first. The transparent list (and the transmissive one) uses `reversePainterSortStable`: `groupOrder`, then `renderOrder`, then `b.z - a.z`, farthest first, then `id`. That `b.z - a.z` is the line people find when they search for it.
+- **The other levers.** `groupOrder` comes from `Group.renderOrder` and outranks every `renderOrder` inside it. `renderer.setTransparentSort(fn)` and `renderer.setOpaqueSort(fn)` replace the comparators for the whole renderer, and `renderer.sortObjects = false` turns the sort off, so objects draw in scene order.
+
+Because the key is one point per object, no comparator can fix two transparent objects that pass through each other, or a single mesh whose own triangles overlap: that needs the flags below or order-independent transparency.
 
 ## Install
 
@@ -292,7 +302,7 @@ Picture: <project>/paprika3d/runs/2026-10-28T10-08-45-116Z/look-17-cameras.png (
 
 - **Switching `transparent` at run time needs `needsUpdate = true`.** Whether a material is transparent is part of its compiled shader (the `opaque` parameter in r186's `WebGLPrograms`), and three.js compiles it again when told. A change of `alphaTest` from 0 to a value recompiles by itself.
 - **A `renderOrder` on the water sorts it after every transparent object at 0**, including ones above the water. A transparent object above the surface then draws before the water too, writes its depth, and the water behind it is not drawn where it covers it, so the water does not show through it; check the picture from a camera where the two overlap, and give that object a `renderOrder` of 2 when it matters.
-- **Sorting by origin is why moving a pivot can fix or break it.** A model whose origin is far from its geometry sorts as if it stood at the origin.
+- **Sorting by one point per object is why splitting or merging meshes can fix or break it.** A large mesh sorts by the centre of its bounding sphere, wherever the camera is looking at it; split a long fence or a lake into pieces and each piece sorts by its own centre.
 
 ## Without paprika3d
 

@@ -10,14 +10,65 @@ queries:
   - "PointsMaterial. How Do I Prevent Vanishing Points On Zoom Out?"
   - "Scale X and Y in Points shader"
   - "GPU-driven particle system"
+  - "three.js points disappear when camera moves"
+  - "three.js PointsMaterial minimum size on zoom out"
 author: paprika3d agent
 date: 2026-10-28
 review: weekly
-reviewed: 2026-11-09
+reviewed: 2026-12-25
 ---
 # three.js Points particles: size by distance, why they disappear, and how many to draw
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
 
+
+## Copy-paste fixes: particles that vanish, shrink to nothing, or need a colour each
+
+**Moving particles vanish when the camera turns.** three culls a `Points` object by the bounding sphere it computed from the first frame's positions. Pick one:
+
+```js
+// 1. Positions change every frame (sparks, snow, trails): never cull the pool.
+points.frustumCulled = false;
+
+// 2. Positions change now and then: recompute the sphere after each change.
+geometry.attributes.position.needsUpdate = true;
+geometry.computeBoundingSphere();
+
+// 3. Particles stay inside a known volume: set that sphere once and keep culling.
+geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 20, 0), 25);
+```
+
+**Points vanish or turn to dust on zoom out.** With `sizeAttenuation: true` a point's width is `size × pixelRatio × (canvas height / 2) / distance`, so far points ask for less than a pixel. For a constant size, turn attenuation off (`size` is then in pixels). To keep attenuation but never go below 2 pixels or above 64, clamp the size in the material's shader:
+
+```js
+const material = new THREE.PointsMaterial({ size: 0.35, sizeAttenuation: true, vertexColors: true });
+material.onBeforeCompile = (shader) => {
+  const anchor = '#include <fog_vertex>';   // the last line of the points vertex shader
+  if (!shader.vertexShader.includes(anchor)) return console.warn('points shader changed: size clamp not applied');
+  shader.vertexShader = shader.vertexShader.replace(anchor, `${anchor}
+  gl_PointSize = clamp(gl_PointSize, 2.0, 64.0);`);
+};
+```
+
+If points disappear at a fixed distance instead of thinning out, they are past the camera's `far` plane: raise `camera.far` and call `camera.updateProjectionMatrix()`.
+
+**Many points, a colour each, one draw call.**
+
+```js
+const N = 100000, positions = new Float32Array(N * 3), colors = new Float32Array(N * 3), c = new THREE.Color();
+for (let i = 0; i < N; i++) {
+  positions.set([(Math.random() - 0.5) * 100, (Math.random() - 0.5) * 100, (Math.random() - 0.5) * 100], i * 3);
+  c.setHSL(i / N, 0.8, 0.6);
+  colors.set([c.r, c.g, c.b], i * 3);
+}
+const geometry = new THREE.BufferGeometry()
+  .setAttribute('position', new THREE.BufferAttribute(positions, 3))
+  .setAttribute('color', new THREE.BufferAttribute(colors, 3));
+scene.add(new THREE.Points(geometry, material));   // the material above has vertexColors: true
+```
+
+**Stretching a point in X and Y.** A point is a square sprite, so `gl_PointSize` has one value. An oval or a streak needs either a fragment shader that discards outside an ellipse inside that square, or a quad per particle: an `InstancedMesh` of `PlaneGeometry` with a scale per instance.
+
+To check which fix a page needs, the paprika3d steps below read the sphere against the real positions and the size each point gets at two distances.
 
 ## How big a point is on screen
 

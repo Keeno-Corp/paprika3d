@@ -19,6 +19,18 @@ reviewed: 2026-11-09
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
 
 
+To test the joystick with real one- and two-finger touches from an AI coding agent, install paprika3d (it needs Google Chrome and Node 20.11 or later). In Claude Code:
+
+```bash
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+```
+
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=joystick)):
+
+```bash
+npx -y paprika3d serve
+```
+
 ## A phone has no pointer to lock
 
 On a computer, a first-person game moves with WASD and turns with the mouse under pointer lock: a click calls `requestPointerLock()`, and each `pointermove` carries `movementX` and `movementY` however far the mouse travels. A finger has no pointer to lock and no keys, so a phone game draws its own controls: a joystick under the left thumb, a drag anywhere else to turn the view, and buttons for actions. The camera code stays the same; the touch code produces the same two inputs, a move vector and a turn.

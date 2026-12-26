@@ -20,6 +20,18 @@ From 0.6.0, public builds share basic daily usage by default. Diagnostics are op
 
 A racing game needs four things: a car that keeps a speed and turns at a rate that depends on that speed, tyres that grip so the car goes where it points, a track that is faster than the ground around it, and checkpoints that count a lap when they are passed in order, and not otherwise. Each of those is a few lines of arithmetic run once per frame, with no physics engine. That arcade car comes first; real suspension and wheels that bounce over bumps are a later step with a physics engine, and many good racing games never take it.
 
+If an AI coding agent is building the game for you, give it paprika3d so it can drive the kart itself, hold the keys for exact frames and check the slide and the lap count instead of guessing; the last section shows it doing that. To install it (it needs Google Chrome and Node 20.11 or later), in Claude Code:
+
+```bash
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+```
+
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=racing)):
+
+```bash
+npx -y paprika3d serve
+```
+
 Some words used below. **three.js** is a JavaScript library that draws 3D scenes in a web page. A **frame** is one picture of the game; browsers draw about 60 a second, and the **game loop** is the function that runs once per frame, moves everything a little and draws. **Velocity** is speed with a direction: how fast the kart moves and which way.
 
 ## Gas, brakes and steering that depends on speed
@@ -262,6 +274,8 @@ Handling is hard to describe in words ("it feels slidey") and hard to check by r
 claude plugin marketplace add Keeno-Corp/paprika3d
 claude plugin install paprika3d@paprika3d
 ```
+
+In another MCP client, run `npx -y paprika3d serve` as a stdio server; the [install page](/install?ref=racing) has each client's steps.
 
 These replies were captured on 2026-10-30 on the game above, on a Linux server with no GPU. `interact` steers while parked, then accelerates, then steers at speed, with `trace` following the numbers on every frame:
 

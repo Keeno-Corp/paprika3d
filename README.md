@@ -179,13 +179,19 @@ For a React Three Fiber project, an `asset_search` GLB pick with `snippet: "r3f"
 
 In Chrome, `perf` can time when a game is ready for input separately from when it first draws. Pass its readiness expression as `ready`.
 
-`eval`'s `edit` mode lets your agent try camera, light and material tweaks, list what changed, and undo the last tweak without editing source files.
+`interact` can run a bounded play from a fresh reload at each rate in `sweep: [30, 60, 120]`, with a pass/fail per FPS. A `control` step chooses held keys before each frame from game state; `watch` summarizes state paths across frames.
+
+`eval`'s `edit` mode lets your agent inspect a named mesh for opacity blending and texture color-space issues without opening an overlay. Preview camera, light and material tweaks (including emissive color and intensity, opacity and transparency), list the changes as three.js code or undo them without editing source files.
+
+The [three.js game skill's version guide](skills/threejs-game/references/versions.md) helps match three.js, React and React Three Fiber to the project's installed versions and renderer.
+
+Clients that request MCP progress get live updates during long tool calls. See [status-line setup](https://paprika3d.com/docs/install?ref=readme#status-line-and-live-progress) for Claude Code, Antigravity and Codex.
 
 ## Three.js agent skills for Claude Code, Codex and Cursor
 
 ### Which three.js skills does paprika3d add?
 
-Each skill is a `SKILL.md` your agent can load when the task matches. In Claude Code, asking for a timed, unattended build can load `paprika-loop` without a slash command; it asks before starting paid builder and judge sessions. The `threejs-` skills, the fourteen art-style skills, the six procedural 3D asset-building skills and the UI/canvas skills work in any agent that reads skills; the `paprika-` ones are written for Claude Code (and Codex via `$paprika-make` and `$paprika-loop`).
+Each skill is a `SKILL.md` your agent can load when the task matches. In Claude Code, asking for a timed, unattended build can load `paprika-loop` without a slash command; it asks before starting paid builder and judge sessions. The `threejs-` skills, the fourteen art-style skills, the six procedural 3D asset-building skills, `extract-taste` and `photographing-software` work in any agent that reads skills; the `paprika-` ones are written for Claude Code (and Codex via `$paprika-make` and `$paprika-loop`).
 
 | Skill | Use it to |
 |---|---|
@@ -223,19 +229,7 @@ Each skill is a `SKILL.md` your agent can load when the task matches. In Claude 
 | `procedural-rocks` | Erosion-sculpted procedural rocks, basalt cliffs and `MarchingCubes` SDF stone arches/caves in three.js with strata/moss vertex colours and `.glb` export ([reed-soul/SeedRock](https://github.com/reed-soul/SeedRock), MIT) |
 | `prop-craft` | Parametric hard-surface 3D prop building and kitbashing for three.js and `model_run` (lanterns, crates, bridges, barrels, furniture, signposts) with procedural PBR canvas maps and `.glb` export (MIT) |
 | `extract-taste` | Turn a site, image, video or app into a live HTML canvas of its taste: palette, fonts, type scale, signature moment and key elements ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
-| `session-reels` | Turn past coding-agent sessions into a swipeable feed of short MP4 reels ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
-| `filming-software` | Make product films of software on a real screen through a real lens with moving shots, hard cuts and frame-by-frame MP4 rendering ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
 | `photographing-software` | Make photographic images of software on realistic 3D device screens with depth of field, room light and film finish ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
-| `device-frames` | Frame screenshots, videos and live mockups inside phone, tablet, watch, laptop, monitor or browser hardware ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
-| `create-canvas` | Build a freeform interactive canvas to explore, compare and iterate on ideas ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
-| `component-canvas` | Explore existing UI components and their variants in a full-screen pan-and-zoom canvas ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
-| `create-design-md` | Document an existing product's design tokens and visual conventions in `DESIGN.md` ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
-| `improve-ui` | Audit a product surface against its design system and write self-contained implementation plans for verified UI issues ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
-| `ui-skills-root` | Route UI work to the smallest useful set of UI skills ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
-| `baseline-ui` | Clean up spacing, hierarchy, typography and layout issues in UI code ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
-| `fixing-accessibility` | Audit and fix HTML accessibility issues (ARIA, keyboard navigation, focus, contrast, forms) ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
-| `fixing-metadata` | Audit and fix HTML metadata, canonical URLs, Open Graph, Twitter cards, favicons and JSON-LD ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
-| `fixing-motion-performance` | Diagnose and fix CSS/JS animation jank, layout thrashing and scroll-linked motion ([ibelick/skills](https://github.com/ibelick/skills), MIT) |
 | `game-telemetry` | Granular game telemetry and event hooks, measured onboarding funnel, PostHog + R2 mirror data pipeline (D1-D90 retention, CVR, ARPU/ARPPU), automated pipeline tests and live-feedback agent hillclimbing for three.js and React/TypeScript/Capacitor games (MIT) |
 | `player-identity` | Persistent guest UUID and optional verified accounts for three.js and React/TypeScript/Capacitor games; PostHog links guest history to the first verified account per install (MIT) |
 | `referral-attribution` | Consented referral and campaign links for three.js and Capacitor games, shared PostHog/R2 attribution, and server-only Meta web conversions (MIT) |
@@ -370,7 +364,7 @@ Here the mesh named `badge` must cover at least 1% of the canvas. The exact thre
 
 Public 0.5.x builds send no daily tool summary. From 0.6.0, **basic summaries are on by default**. Before starting the MCP server you can run `npx -y paprika3d@0.6.0 usage disable` to turn off both new tiers. To also stop the existing pings and voluntary reports, set `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` in the server environment. Either setting overrides your saved choice.
 
-- **Basic** counts which tools ran, returned normally, had errors (from 0.7.0, including fixed error categories and `open`/`look` retries) or took at least one or ten seconds once execution starts (excluding queue wait). It records whether three.js, declared React Three Fiber or WebGPU appeared, and whether a picture request returned an image or text alone. A tool counts once in each applicable category per UTC day.
+- **Basic** counts which tools ran (and daily per-tool call totals), returned normally, had errors (from 0.7.0, including fixed error categories and `open`/`look` retries) or took at least one or ten seconds once execution starts (excluding queue wait). It records whether three.js, declared React Three Fiber or WebGPU appeared, and whether a picture request returned an image or text alone. Each flag counts once per UTC day.
 - **Diagnostics** requires your confirmation in a terminal. It adds fixed flags for tool discovery, selected features, inspecting the page you opened, saved checks and test outcomes, and performance warnings (in 0.6.0, error categories and retries were also under Diagnostics). Comparisons happen on your machine. Neither tier sends a conversation, project name, file, URL, argument value, code, screenshot, raw error or ordered list of calls.
 - Starting with the first eligible tool reply (or tool discovery for diagnostics), the server sends best-effort updates in the background. Your account counts once per tool per UTC day. Each summary includes the date, a random token that changes daily, the release, broad MCP client family and whether it is your first measured tool day. That date can be later than installation. The service uses a separate daily keyed hash of your IP address to limit uploads. After midnight UTC, the next valid submission or authorized report request combines prior days into totals, removes those tokens and rate counters, and deletes totals older than 90 days. Cleanup waits while the service is idle.
 

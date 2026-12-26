@@ -21,6 +21,18 @@ From 0.6.0, public builds share basic daily usage by default. Diagnostics are op
 
 A first-person shooter (FPS) is three things: a camera at eye height that the mouse turns, keys that walk the way the camera faces, and a click that sends a straight line out from the middle of the screen and checks what it meets first. That is the core of every shooter, from Doom to today's. Start with targets that fall over when hit, not enemies: once looking, walking and shooting feel right, enemies, levels and weapons are things you add one at a time. Online multiplayer is a different and much larger project (it needs a server that every player connects to), and this page does not cover it.
 
+To let an AI agent lock the mouse, aim, fire and check what is under the crosshair, install paprika3d (it needs Google Chrome and Node 20.11 or later). In Claude Code:
+
+```bash
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+```
+
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=fps)):
+
+```bash
+npx -y paprika3d serve
+```
+
 Some words used below. **three.js** is a JavaScript library that draws 3D scenes in a web page. The **camera** is the point of view the scene is drawn from; in a first-person game, it is the player's eyes. A **frame** is one picture of the game; browsers draw about 60 a second, and the **game loop** is the function that runs once per frame. A **ray** is an invisible straight line, and three.js's `Raycaster` lists what a ray passes through, nearest first.
 
 ## The camera is the player

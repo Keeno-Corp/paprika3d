@@ -1,8 +1,8 @@
 ---
-title: three.js transparent background with alpha, and the post-processing pass that paints it black again
+title: three.js transparent background: alpha, clear color and bloom fix
 phrase: three.js transparent background
 description: How to make a three.js canvas transparent so the page shows behind it (alpha true, a clear alpha of 0, no scene.background), and how to find the EffectComposer pass that paints it black again, shown with the paprika3d plugin's look, sample and eval replies before and after the fix.
-meta: three.js transparent background with alpha: true and a clear colour, and the post-processing pass that turns it black again.
+meta: Make a three.js canvas transparent with alpha: true, setClearColor(0x000000, 0) and no scene.background, then fix the bloom pass that turns it black.
 intent: transparent-canvas-background
 queries:
   - "Changing three.js background to transparent or other color"

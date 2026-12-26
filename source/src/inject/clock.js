@@ -301,8 +301,14 @@
     }
   }
 
+  // the longest one frame has held the main thread, told when it grows: the harness waits that kind of silence out
+  // instead of closing the page as hung (a 40 s software frame after a 30 s bound, #335)
+  let slowest = 0;
+  const heldFor = (began) => { const ms = realNow() - began; if (ms > 1000 && ms > slowest) { slowest = ms; tell("h" + Math.round(ms)); } };
+
   /** Moves virtual time by dt: moves CSS animations on, fires due timers in order, then one animation frame. */
   function frame(dt) {
+    const began = realNow();
     if (realNow() - told > 250) { told = realNow(); tell("f"); }
     animate(dt);
     const end = now + dt;
@@ -310,6 +316,7 @@
     now = end;
     const cbs = frames; frames = new Map();
     for (const cb of cbs.values()) try { cb(now); } catch (e) { reportError(e); } // one throw must not skip the rest, as in a browser
+    heldFor(began);
     if (realNow() - told > 250) { told = realNow(); tell("f"); }
   }
 
@@ -336,6 +343,7 @@
     frame((t - last) * scale);
     last = t;
     const next = () => {
+      heldFor(began);
       if (realNow() - told > 250) { told = realNow(); tell("f"); }
       const wait = pace - (realNow() - began);
       if (pace && wait > 1) realSetTimeout(() => realRaf(pump(c)), wait - 1); // the frame comes a little after the timer
@@ -359,13 +367,14 @@
     booting = false;
     stepping++;
     try { for (let i = 0; i < n; i++) {
+      const began = realNow();
       frame(dt);
       // a browser runs every microtask before the next frame; a callback that awaits an async function needs a few
       // turns, and with one it ran every other frame. 16 turns, still no task, so nothing from outside slips in.
       for (let k = 0; k < 16; k++) await null;
       const h = held; held = [];
       if (h.length) await Promise.all(h.map(settle));
-      if (cfg.software) { await sync(); if (realNow() - told > 250) { told = realNow(); tell("f"); } }
+      if (cfg.software) { await sync(); heldFor(began); if (realNow() - told > 250) { told = realNow(); tell("f"); } }
       // a step is one main-thread task as long as its frames: a real task each second lets guarded()'s ping answer,
       // which reads 30 s of silence as hung. The second counts across calls: feel's one-frame steps in one evaluate,
       // each just under a second on SwiftShader, never yielded and the page was closed

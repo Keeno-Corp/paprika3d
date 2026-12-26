@@ -21,6 +21,18 @@ From 0.6.0, public builds share basic daily usage by default. Diagnostics are op
 
 A fighting game is two characters, a handful of moves and two health bars, and almost all of its rules answer one question: **when does a hit count?** A punch that lands too easily is no fun, one that misses when it plainly touched feels broken, and a hit that leaves the other fighter helpless forever ends the game. Fighting games answer the question with a few ideas that have names, and once you know the names you can ask an AI agent for exactly the game you mean.
 
+To let an AI agent play the fight and check that hits land, install paprika3d (it needs Google Chrome and Node 20.11 or later). In Claude Code:
+
+```bash
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+```
+
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=fight)):
+
+```bash
+npx -y paprika3d serve
+```
+
 This page explains those ideas and builds a small robot boxing game against the computer in one HTML file, with three.js (a free JavaScript library that draws 3D in a web page). The robots are boxes, so the code stays about the rules.
 
 ## The words fighting games use

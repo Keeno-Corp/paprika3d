@@ -87,7 +87,7 @@ frame 10% [466, 233, 813, 548] 2 × 2 units
 Never visible: none
 ```
 
-This warning fires while the page is still setting up, so `open` lists it under `three.js warned:`. The `eval` shows the state after that: by the time the page was paused the image had finished (`complete` is `true`), yet `renderer.info.memory` still counts no texture, because nothing has been drawn since the failed attempt. The next frame, drawn by `look`, uploads it, and the poster's blue and orange are on screen. Had the setup render not been there, the same race would have happened at the page's first animation frame, and `open` would not have seen it; `look` does not list warnings, so the way to see one at the first frame is an `eval` called before `look`.
+This warning fires while the page is still setting up, so `open` lists it under `three.js warned:`. The `eval` shows the state after that: by the time the page was paused the image had finished (`complete` is `true`), yet `renderer.info.memory` still counts no texture, because nothing has been drawn since the failed attempt. The next frame, drawn by `look`, uploads it, and the poster's blue and orange are on screen. Had the setup render not been there, the same race would have happened at the page's first animation frame, and `open` would not have seen it; since 0.9.0 the `look` that draws that frame lists it on a `three.js warned:` line.
 
 What the replies do not tell is how many frames a viewer saw with an empty poster. On a slow network that is every frame until the file arrives, and the harness, which serves the page from the local disk, does not slow the load down unless asked to.
 

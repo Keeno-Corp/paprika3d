@@ -37,6 +37,8 @@ Both are three.js MCP servers that let a coding agent see inside the canvas, and
 
 The threejs-devtools-mcp column is from its README and tools reference at version 0.5.0 and from the run below; `capture_frames` and the overlay were not run here.
 
+Current paprika3d builds can answer “Why is this mesh still opaque, or why does its texture look washed out?” with `eval { edit: { op: "inspect", name: "mesh" } }`. It reports opacity, blending, alpha test and common texture slots with dimensions and color space on demand, without an overlay. The edit journal previews camera, light and material changes, including emissive color and intensity, opacity and transparency. Use `list` to get plain three.js statements or `undo` to restore the last value. This is narrower than the interactive overlay, broader inspectors and React Three Fiber code generation in threejs-devtools-mcp.
+
 ## When threejs-devtools-mcp fits
 
 You keep the dev server and the browser open, look at the scene yourself and ask the agent "why is my model invisible?" or "try the car in red". The agent changes the live scene, you see it in the tab, and when you say keep it, `pending_changes` gives the before and after as code for plain three.js or React Three Fiber, with where to find it in the source. Its `capture_frames` records evenly spaced frames for a promo or reel even when the scene renders below its frame rate, and its Playwright helpers bring the same tools into an end-to-end test.

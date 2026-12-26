@@ -1,8 +1,8 @@
 ---
-title: three.js Property .outputEncoding has been removed? Use outputColorSpace and colorSpace
+title: three.js outputEncoding has been removed: use outputColorSpace
 phrase: outputencoding has been removed
 description: What the three.js warning "Property .outputEncoding has been removed. Use .outputColorSpace instead." meant in r152 to r161, why r162 and later print nothing for the same line while a texture's colours go wrong, the old to new mapping from three's own setters, and what the paprika3d plugin's open and look replies show on r160 and r186.
-meta: three.js "Property .outputEncoding has been removed. Use .outputColorSpace instead": what it meant in r152 to r161 and why r186 says nothing.
+meta: Fix three.js "outputEncoding has been removed": set outputColorSpace and texture.colorSpace = SRGBColorSpace. r152-r186 map for sRGBEncoding, LinearEncoding.
 intent: error-outputencoding-removed
 message: THREE.WebGLRenderer: Property .outputEncoding has been removed. Use .outputColorSpace instead.
 queries:

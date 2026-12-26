@@ -1,16 +1,6 @@
----
-name: device-frames
-description: "Frame screenshots, videos or live UI mockups inside phone, tablet, watch, laptop, monitor or browser hardware frames."
-license: MIT
-metadata:
-  author: Julien Thibeaut (ibelick)
-  source: https://github.com/ibelick/skills (commit aa3806d, 2026-12-04)
-  adapted-by: paprika3d
----
-
 # Device frames
 
-> Made by Julien Thibeaut ([ibelick/skills](https://github.com/ibelick/skills)), MIT licence: `LICENSE` in this folder.
+> Made by Julien Thibeaut ([ibelick/skills](https://github.com/ibelick/skills)), commit aa3806d, MIT licence: `../LICENSE`.
 
 Create the requested image, video, or live component using the project's tools and conventions.
 Do not assume a frame library, scripts, server, or browser is available.

@@ -4,15 +4,18 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { isStrict } from "./enterprise.ts";
 import { isOff, locked, postStatus, readOwn } from "./telemetry.ts";
-import { dateUTC, detailBit, empty, family, masks, validSummary, version, type Flags, type Summary } from "./public-usage.ts";
+import { dateUTC, detailBit, empty, emptyCounts, family, masks, MAX_DAILY_CALLS, tools, validSummary, version, type Flags, type Summary } from "./public-usage.ts";
 
 export const rollout = process.env.PAPRIKA3D_CHANNEL === "stable" && process.env.PAPRIKA3D_PUBLIC_USAGE === "1" && !isStrict();
 const release = process.env.PAPRIKA3D_VERSION ?? "";
 const host = process.env.PAPRIKA3D_TELEMETRY_URL;
 const allowed = () => rollout && !isOff() && !!host && !!process.env.PAPRIKA3D_TELEMETRY_KEY && version.test(release);
 type Mode = "off" | "basic" | "diagnostics";
-type Choice = { mode: Mode; generation: string; first: string; day: string; token: string };
+type Choice = { mode: Mode; generation: string; first: string; day: string; token: string; counts?: number[] };
 const blank = (mode: Mode): Choice => ({ mode, generation: "", first: "", day: "", token: "" });
+const clampCalls = (n: number) => Math.min(MAX_DAILY_CALLS, Math.max(0, Math.trunc(n)));
+const validCounts = (v: unknown): v is number[] => Array.isArray(v) && v.length === tools.length &&
+  v.every(n => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= MAX_DAILY_CALLS);
 const random = () => randomBytes(16).toString("hex");
 
 // Consent is a user preference. Project folders and PAPRIKA3D_HOME never supply it.
@@ -31,7 +34,7 @@ async function location(create: boolean) {
 async function readChoice(dir?: string): Promise<Choice> {
   if (!dir) return blank("basic");
   const file = join(dir, "v1.json");
-  const value = await readOwn(file, 512);
+  const value = await readOwn(file, 1024);
   if (value === undefined) return blank("basic");
   const stat = await lstat(file);
   if (!value || !stat.isFile() || stat.nlink !== 1 || stat.ino !== value.ino ||
@@ -39,7 +42,8 @@ async function readChoice(dir?: string): Promise<Choice> {
   const c = JSON.parse(value.text) as Choice;
   if (!c || !["off", "basic", "diagnostics"].includes(c.mode) || ![c.first, c.day].every(v => typeof v === "string" && (!v || /^\d{4}-\d\d-\d\d$/.test(v))) ||
       ![c.token, c.generation].every(v => typeof v === "string" && (!v || /^[0-9a-f]{32}$/.test(v))) ||
-      (c.mode === "diagnostics" && !c.generation) || !!c.day !== !!c.token) throw new Error("invalid usage preference");
+      (c.mode === "diagnostics" && !c.generation) || !!c.day !== !!c.token ||
+      (c.counts !== undefined && !validCounts(c.counts))) throw new Error("invalid usage preference");
   return c;
 }
 
@@ -61,8 +65,11 @@ async function update(change: (current: Choice) => Choice | null) {
 
 const snapshot = (f: Flags, c: Choice, client: string): Summary => {
   const { details, ...ordinary } = f;
-  return { v: 1, day: c.day, token: c.token, first: !!f.tried && c.day === c.first, release, client: family(client),
-    ...ordinary, ...(c.mode === "diagnostics" && { details }) };
+  const counts = c.counts?.some(n => n > 0) ? c.counts : undefined;
+  let tried = ordinary.tried;
+  if (counts) for (let i = 0; i < tools.length; i++) if (counts[i]! > 0) tried |= 1 << i;
+  return { v: 1, day: c.day, token: c.token, first: !!tried && c.day === c.first, release, client: family(client),
+    ...ordinary, tried, ...(counts && { counts }), ...(c.mode === "diagnostics" && { details }) };
 };
 
 export async function usageCommand(args: string[]) {
@@ -75,11 +82,12 @@ export async function usageCommand(args: string[]) {
   if (action === "status") return;
   if (action !== "disable") {
     const day = dateUTC(), example = { ...empty(), tried: 3, ok: 3, basic: 33, details: detailBit("lookAfterOpen") };
+    const sampleCounts = emptyCounts(); sampleCounts[0] = 2; sampleCounts[1] = 4;
     console.log(`Daily summaries to ${host || "(no receiver)"}/usage/v1. Examples with synthetic data:`);
     for (const mode of ["basic", "diagnostics"] as const)
-      console.log(mode, JSON.stringify(snapshot(example, { ...blank(mode), day, first: day, token: "0".repeat(32) }, "other")));
+      console.log(mode, JSON.stringify(snapshot(example, { ...blank(mode), day, first: day, token: "0".repeat(32), counts: sampleCounts }, "other")));
     console.log("Flags in bit order:", JSON.stringify(masks));
-    console.log("Basic counts tools, replies, failures, fixed error categories, open/look retries, time bands (1 s and 10 s), page technology and images. Diagnostics adds the remaining details flags. No arguments, pictures or project names. A daily keyed hash of your IP limits uploads. After midnight UTC the next valid submission or authorized aggregate read removes prior tokens and network counters and deletes totals older than 90 days. Idle periods delay cleanup. Downgrading or disabling cannot retract previously merged flags.");
+    console.log("Basic counts tools (and daily per-tool call totals), replies, failures, fixed error categories, open/look retries, time bands (1 s and 10 s), page technology and images. Diagnostics adds the remaining details flags. No arguments, pictures or project names. A daily keyed hash of your IP limits uploads. After midnight UTC the next valid submission or authorized aggregate read removes prior tokens and network counters and deletes totals older than 90 days. Idle periods delay cleanup. Downgrading or disabling cannot retract previously merged flags.");
     if (action === "preview") return;
     if (!allowed() || !process.stdin.isTTY || !process.stdout.isTTY) throw new Error("Sharing requires an interactive terminal and telemetry enabled.");
     const { createInterface } = await import("node:readline/promises");
@@ -99,7 +107,7 @@ export async function usageCommand(args: string[]) {
 export function startUsage(client: string) {
   if (!allowed() || /^(smoke|probe|mcpwatch|asset-check|temple|paprika3d-install-matrix)/i.test(client)) return;
   let stopped = false, busy = false, dirty = false, sentTool = false, posts = 0;
-  let day = dateUTC(), flags = empty(), timer: ReturnType<typeof setTimeout> | undefined;
+  let day = dateUTC(), flags = empty(), pendingCounts = emptyCounts(), timer: ReturnType<typeof setTimeout> | undefined;
   let diagnostics = false;
   const initial = location(false).then(readChoice).then(c => {
     stopped = c.mode === "off";
@@ -122,12 +130,18 @@ export function startUsage(client: string) {
     try {
       const started = await initial;
       if (!started || stopped || !allowed() || forDay !== day || day !== dateUTC()) return;
+      const delta = pendingCounts.slice(), hasDelta = delta.some(n => n > 0);
       const current = await update(c => {
         if (c.generation !== started.generation || c.mode !== started.mode || c.mode === "off") return null;
-        if (c.day === day && (c.first || !flags.tried)) return c;
-        return { ...c, day, token: c.day === day ? c.token : random(), first: c.first || (flags.tried ? day : "") };
+        const sameDay = c.day === day;
+        if (sameDay && !hasDelta && (c.first || !flags.tried)) return c;
+        const base = sameDay && c.counts ? c.counts : emptyCounts();
+        const counts = hasDelta ? base.map((n, i) => clampCalls(n + delta[i]!)) : sameDay ? c.counts : undefined;
+        return { ...c, day, token: sameDay ? c.token : random(), first: c.first || (flags.tried ? day : ""),
+          ...(counts ? { counts } : { counts: undefined }) };
       });
       if (!current) { stopped = true; return; }
+      if (hasDelta) for (let i = 0; i < tools.length; i++) pendingCounts[i] = Math.max(0, pendingCounts[i]! - delta[i]!);
       if (!allowed() || forDay !== day || day !== dateUTC()) return;
       if (flags.tried && !current.first) { dirty = true; return; }
       const payload = snapshot(flags, current, client);
@@ -144,11 +158,19 @@ export function startUsage(client: string) {
     get diagnostics() { return diagnostics && !stopped; },
     add(at: string, patch: Partial<Flags>) {
       if (stopped || !allowed() || at !== dateUTC()) return;
-      if (at !== day) { day = at; flags = empty(); posts = 0; sentTool = false; dirty = false; }
+      if (at !== day) { day = at; flags = empty(); pendingCounts = emptyCounts(); posts = 0; sentTool = false; dirty = false; }
       for (const key of Object.keys(masks) as (keyof Flags)[]) {
         if (key === "details" && !diagnostics) continue;
         const next = flags[key] | (patch[key] ?? 0);
         if (next !== flags[key]) { flags[key] = next; dirty = true; }
+      }
+      if (patch.tried) {
+        for (let i = 0; i < tools.length; i++) {
+          if (patch.tried & (1 << i)) {
+            pendingCounts[i] = clampCalls(pendingCounts[i]! + 1);
+            dirty = true;
+          }
+        }
       }
       schedule();
     },

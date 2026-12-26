@@ -85,7 +85,7 @@ warn: THREE.WebGLTextures: sRGB encoded textures have to use RGBAFormat and Unsi
 
 The upload happens at the first frame, after `open` has replied, so `open` has nothing to list. The `eval` draws that frame, then renders once more and reads the pixel at the centre of the canvas, and its reply carries the warning printed during the upload. The pixel is the cost of the warning in numbers: the sRGB colour 0.9, 0.4, 0.1 should come out near 230, 102, 26 out of 255, and it came out as 243, 170, 89, because the GPU took the sRGB numbers as linear and the renderer then encoded them to sRGB a second time.
 
-`look` reports the swatch as `orange 100%` with or without the fix, since both shades are orange, and its reply lists console errors and not warnings. If `look` runs before any `eval`, it draws the frame that uploads the texture, and the warning is printed during a call whose reply does not include it; a later `eval` will not see it either, as the texture is not uploaded again.
+`look` reports the swatch as `orange 100%` with or without the fix, since both shades are orange. If `look` runs before any `eval`, it draws the frame that uploads the texture, and since 0.9.0 its reply ends with a `three.js warned:` line for the warning; a later `eval` will not see it, as the texture is not uploaded again.
 
 ## The fix
 

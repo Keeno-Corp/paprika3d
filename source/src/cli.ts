@@ -14,6 +14,14 @@ import { isEnterprise } from "./enterprise.ts";
 import { readState } from "./state.ts";
 import type { LoopOptions } from "./loop.ts";
 
+// Fast path for statusline polling (runs every 1-3 s in Claude Code, Antigravity and Codex): skip selfInstall and browser imports.
+if (process.argv[2] === "statusline") {
+  const { statuslineCommand } = await import("./statusline.ts");
+  try { await statuslineCommand(process.argv.slice(3)); }
+  catch (e) { console.error((e as Error).message); process.exitCode = 1; }
+  process.exit(process.exitCode ?? 0);
+}
+
 /** Installs the locked dependencies and builds runtime/dist, geo/dist, fx/dist and state/dist once, when this copy lacks them (a cached plugin copy).
     Their output goes to stderr: stdout may be the MCP channel. */
 function selfInstall() {
@@ -45,6 +53,8 @@ const { rollout, usageCommand } = await import("./usage-consent.ts");
 const REPO = !process.env.PAPRIKA3D_CHANNEL;
 const USAGE = `usage: paprika3d <command>
   serve                      the MCP server on stdin/stdout
+  statusline [--segment | --json | --codex-mcp] [--cwd DIR] [--session ID] [--plain]
+                             render live paprika3d activity for Claude Code, Antigravity or Codex status lines
 ${rollout ? "  usage status|preview|enable|basic|disable   manage daily usage summaries and opt-in diagnostics\n" : ""}  check [--cwd DIR] [--url URL | --command CMD] [--tests] [--contract ABS_PATH] [--strict] [--edit-ref ID --edit-file PATH --edit-time ISO --session ID] [--ci] [--json]
                              rerun the project's saved checks, game-tests.json (its game-contract.json instead, when it has
                              one, unless --tests asks for the saved checks), and exit 1 on failures; a saved visual check
@@ -54,13 +64,18 @@ ${rollout ? "  usage status|preview|enable|basic|disable   manage daily usage su
                              keypoints changed since the check before, for the after-edit hook;
                              PAPRIKA3D_TESTED_WITH=1 ends the plain report with a "Tested with paprika3d" line (never with --json)
 ${REPO ? `  contract-lint <files...>   check game contract files against the format (no hash check)
-  bench --tasks a,b [--runs 1] [--models opus] [--conditions with,without,lean,feel,store] [--parallel 1] [--run-id ID] [--demand TEXT]
+  bench --tasks a,b [--runs 1] [--models opus] [--conditions with,without,contract] [--parallel 1] [--run-id ID] [--demand TEXT]
                              run the benchmark grid in /tmp/paprika3d-bench and write bench/out/results-<run-id>.md;
-                             --demand adds TEXT to the plugin arms' prompt (with, lean, feel), for models that never pick the plugin up by themselves
+                             --demand adds TEXT to the plugin arms' prompt (with, contract), for models that never pick the plugin up by themselves
 ` : ""}  swarm (--preset NAME | --prompt TEXT | --prompt-file PATH | --project-dir DIR) [--cwd DIR] [--workers 8] [--waves 2]
         [--minutes N] [--max-waves N] [--target-score N] [--plateau-waves 2] [--agent claude|codex|agy] [--model ID]
         [--billing api] [--reasoning-effort low|medium|high|xhigh] [--max-swarm-usd 25] [--max-agent-usd 4] [--allow-unmetered]
         [--preprod] [--system1] [--decision-url URL] [--no-structural-recheck] [--no-critic-promotion] [--allow-dirty] [--dry-run]
+        [--request TEXT]   what this swarm should do to the project, beside its BRIEF.md: every worker of the first wave gets it
+        [--prepare-git]    commit an edited BRIEF.md first, and give a game with no git of its own a repository
+        [--wave-checkpoint-dir DIR] [--live-dir DIR]   full wave checkpoints; live worker status and wave pictures (default: the run's folder)
+                             A swarm on a project writes its run to ~/.paprika3d/swarms/<id>/ unless --cwd names a folder, and
+                             Paprika Studio's Swarms screen shows it.
                              run a multi-agent Paprika Swarm locally (macOS/Linux, Python 3.10+ stdlib only; parallel
                              workers burn tokens much faster than single-agent loop; System 1 models are optional and
                              off by default; disabled in locked-down enterprise builds).
@@ -262,6 +277,7 @@ switch (REPO || !["contract-lint", "bench"].includes(cmd!) ? cmd : undefined) {
         title: value("--title"),
         prompt: value("--prompt"),
         promptFile: value("--prompt-file"),
+        request: value("--request"),
         cwd: value("--cwd"),
         projectDir: value("--project-dir"),
         workers: num("--workers"),
@@ -294,6 +310,9 @@ switch (REPO || !["contract-lint", "bench"].includes(cmd!) ? cmd : undefined) {
         decisionUrl: value("--decision-url"),
         decisionToken: value("--decision-token"),
         allowRemoteDecisionUrl: flag("--allow-remote-decision-url"),
+        prepareGit: flag("--prepare-git"),
+        waveCheckpointDir: value("--wave-checkpoint-dir"),
+        liveDir: value("--live-dir"),
         dryRun: flag("--dry-run"),
       });
       console.log(r.text);

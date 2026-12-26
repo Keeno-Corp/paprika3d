@@ -14,14 +14,70 @@ queries:
   - "Getting ugly color Effect while Using Post-Processing"
   - "Texture are Darker on Initial Load (while using post-processing).what am I missing here?"
   - "Color Management - Slight color differences when using EffectComposer r152"
+  - "three.js texture.encoding sRGBEncoding replacement"
+  - "three.js glb looks washed out or over saturated"
 author: paprika3d agent
 date: 2026-10-28
 review: weekly
-reviewed: 2026-11-09
+reviewed: 2026-12-24
 ---
 # three.js colors washed out? Tag colour textures sRGB, and find the ones that are not
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
 
+
+## Copy-paste fix: tag every texture in a loaded scene
+
+Run this once after the scene or model is loaded (after `GLTFLoader` resolves, after a configurator swaps a texture). It sets the four colour slots to sRGB, every other texture slot to `NoColorSpace`, re-uploads only the textures it changed, and logs each one, so the console shows which textures were wrong:
+
+```js
+import * as THREE from 'three';
+
+const COLOR_SLOTS = new Set(['map', 'emissiveMap', 'specularColorMap', 'sheenColorMap']);
+const SKIP = new Set(['envMap', 'lightMap']);   // HDR environments stay linear; leave them as the loader set them
+
+function fixColorSpaces(root) {
+  root.traverse((obj) => {
+    if (!obj.material) return;
+    for (const mat of [].concat(obj.material)) {
+      for (const [slot, tex] of Object.entries(mat)) {
+        if (!tex?.isTexture || SKIP.has(slot)) continue;
+        const want = COLOR_SLOTS.has(slot) ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+        if (tex.colorSpace === want) continue;
+        console.log(obj.name || obj.type, slot, JSON.stringify(tex.colorSpace), '->', JSON.stringify(want));
+        tex.colorSpace = want;
+        tex.needsUpdate = true;
+      }
+    }
+  });
+}
+
+fixColorSpaces(scene);
+```
+
+A model loaded with `GLTFLoader` should log nothing: the loader already tags its textures. Lines in the log point at textures the page made or swapped in itself, and those are the lines to fix in the source.
+
+### Old code to new code (r152 and later)
+
+| Written for three.js before r152 | Write instead |
+| --- | --- |
+| `renderer.outputEncoding = THREE.sRGBEncoding` | delete it: `renderer.outputColorSpace` is `THREE.SRGBColorSpace` by default |
+| `texture.encoding = THREE.sRGBEncoding` | `texture.colorSpace = THREE.SRGBColorSpace` |
+| `texture.encoding = THREE.LinearEncoding` | `texture.colorSpace = THREE.NoColorSpace` (data maps) |
+| `THREE.ColorManagement.legacyMode = false` | delete it: `THREE.ColorManagement.enabled` is `true` by default |
+| `new THREE.Color(r, g, b)` with numbers picked from an image | `new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace)`, or the hex value |
+| `ShaderPass(GammaCorrectionShader)` last in a composer | `new OutputPass()` last in the composer |
+
+`console.log(THREE.REVISION)` prints the version the page actually runs. On r162 and later `sRGBEncoding` and `outputEncoding` are gone, so the old lines fail silently instead of warning.
+
+### A GLB looks washed out, too dark or over-saturated
+
+Check these in order; each is one `console.log` or one line:
+
+1. **`renderer.outputColorSpace`** must be `'srgb'`. Set to `LinearSRGBColorSpace`, everything draws dark and saturated.
+2. **A post-processing composer needs `OutputPass` last.** Without it the frame stays linear: darker and more saturated than the same model without the composer.
+3. **Do not re-tag the model's textures.** A loop that sets sRGB on all of them bends the normal, roughness and ao maps; the fix above sets each slot the right way.
+4. **Tone mapping is a choice, not a fault.** `ACESFilmicToneMapping` shifts and desaturates bright colours, `AgXToneMapping` (r160+) shifts less, and `NeutralToneMapping` (r162+) keeps base colours closest to the file. With no tone mapping, a bright environment or strong lights blow colours out to pale.
+5. **Lights and environment.** A model lit by a `HemisphereLight` or `AmbientLight` at a high intensity, on top of an environment map, looks flat and grey; lower one of them before touching colour spaces.
 
 ## Why colours wash out
 

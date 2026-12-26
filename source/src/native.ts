@@ -198,6 +198,16 @@ const READY = /PAPRIKA_BRIDGE_PORT=(\d+)/;
 const BRIDGE_BROKEN = /Failed to (load script|instantiate an autoload).*paprika3d|PaprikaBridge.*(error CS|failed)|paprika3d_bridge.*Error/;
 const ERRORISH = /^(ERROR|SCRIPT ERROR|USER ERROR|Error|Exception|NullReferenceException|LogPython: Error|.*\bError:)/;
 
+/** Ends the engine when this process dies without closing it (SIGKILL, a crash): a watcher in its own process group reads
+    a pipe only this process holds, and the pipe's end is the signal. SIGKILL follows SIGTERM by 5 s. Not on Windows. */
+function endWithOwner(proc: ChildProcess) {
+  if (process.platform === "win32" || !proc.pid) return;
+  const w = spawn("sh", ["-c", `read _; kill -TERM ${proc.pid} && sleep 5 && kill -KILL ${proc.pid}`], { detached: true, stdio: ["pipe", "ignore", "ignore"] });
+  w.on("error", () => {});
+  w.unref();
+  proc.once("exit", () => w.kill("SIGKILL")); // the pid may be another process's by the time this one ends
+}
+
 /** Opens the project in its engine with the bridge, paused at frame 0; an editor already running the bridge on
     PAPRIKA3D_BRIDGE_PORT (or 47123 for Unity and Unreal) is used instead of starting one. */
 export async function openNative(engine: NativeEngine, cwd: string, opts: { size?: [number, number]; env?: NodeJS.ProcessEnv; timeoutMs?: number } = {}): Promise<{ game: NativeGame; wrote: string[]; reused: boolean }> {
@@ -218,6 +228,7 @@ export async function openNative(engine: NativeEngine, cwd: string, opts: { size
   const wrote = installBridge(engine, cwd);
   if (engine === "godot") spawnSync(bin, ["--headless", "--path", cwd, "--import"], { timeout: 180_000, stdio: "ignore", env });
   const proc = spawn(bin, launchArgs(engine, cwd, size), { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+  endWithOwner(proc);
   const port = await new Promise<number>((ok, no) => {
     const limit = opts.timeoutMs ?? (engine === "godot" ? 60_000 : 600_000);
     const t = setTimeout(() => no(new Error(`${NAME[engine]} started but its bridge did not report a port in ${Math.round(limit / 1000)} s.${tail(output, errors)}`)), limit);
@@ -283,7 +294,7 @@ export async function playNative(g: NativeGame, steps: NStep[]): Promise<{ befor
     if (typeof s.key === "string") keyName(g.engine, s.key);
     else if ("until" in s) predicates(s.until, "until");
     else if (!("wait" in s || "action" in s || "state" in s))
-      throw new Error(`step ${i}: ${NAME[g.engine]} games take ${NATIVE_STEPS} steps; mouse, touch, pad, scroll, resize and clock steps need a browser page`);
+      throw new Error(`step ${i}: ${NAME[g.engine]} games take ${NATIVE_STEPS} steps; mouse, touch, pad, scroll, resize, clock and control steps need a browser page`);
   }
   const before = await observeNative(g);
   let frames = 0, untilMissed: string | undefined;
@@ -469,4 +480,3 @@ export async function invariantsNative(g: NativeGame): Promise<NativeResult> {
   const passed = lines.filter(([, why]) => !why).length;
   return { failed: passed < lines.length, text: [...lines.map(([n, why]) => (why ? `✗ ${n} — ${why}` : `✓ ${n}`)), `${passed} of ${lines.length} invariants passed in ${((Date.now() - start) / 1000).toFixed(1)} s`].join("\n") };
 }
-

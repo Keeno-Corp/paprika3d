@@ -1,8 +1,8 @@
 ---
-title: How to make a horror game in three.js: darkness, a flashlight and something following
+title: How to make a horror game in three.js: flashlight, fog, scares
 phrase: how to make a horror game
 description: How to make a horror game in the browser as a first project: a dark house made of fog and almost no light, a flashlight that rides on the camera, three keys to find, something that moves while it is outside the beam and freezes in it, and a heartbeat that quickens as it nears, in one three.js file, with an AI agent measuring how dark the frame is, walking to a key and checking that the thing stops when the light is on it.
-meta: How to make a horror game in three.js: darkness and fog, a flashlight on the camera, something that moves when unseen, a heartbeat.
+meta: How to make a horror game in three.js: dark fog, a flashlight on the camera, a monster that moves only when unseen, a heartbeat and a jump scare.
 intent: make-a-horror-game
 queries:
   - "how to make a horror game"
@@ -14,7 +14,7 @@ date: 2026-10-30
 review: weekly
 reviewed: 2026-11-09
 ---
-# How to make a horror game in three.js: darkness, a flashlight and something following
+# How to make a horror game in three.js: flashlight, fog, scares
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
 
 

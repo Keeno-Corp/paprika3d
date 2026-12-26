@@ -17,6 +17,20 @@ review: weekly
 
 Kiro takes Playwright MCP and paprika3d the same way: as entries under `mcpServers` in `.kiro/settings/mcp.json` in the workspace, or `~/.kiro/settings/mcp.json` for every workspace. Playwright MCP drives the page through its accessibility tree, which for a three.js game is one `<canvas>` with nothing inside; paprika3d opens the same page and reads the scene, naming each object on screen and playing the game on exact frames. To add paprika3d, put `"paprika": { "command": "npx", "args": ["-y", "paprika3d", "serve"] }` under `mcpServers` in that file.
 
+## Install Playwright MCP in Kiro, step by step
+
+1. **Check Node.** Both servers start with `npx`, so Kiro needs Node on its `PATH`: `node -v` in a terminal should print 18 or later for Playwright MCP (20.11 or later for paprika3d).
+2. **Open the config.** In Kiro's command palette, run the entry that opens the workspace MCP config (it creates `.kiro/settings/mcp.json`), or the user one for `~/.kiro/settings/mcp.json`.
+3. **Paste the entry** under `mcpServers`, as in the file in the next section: `"playwright": { "command": "npx", "args": ["@playwright/mcp@latest"] }`. Add `"--headless"` to `args` to run the browser without a window, or `"--browser", "firefox"` (also `webkit`, `msedge`) for another engine.
+4. **Save.** Kiro reconnects its servers on save. Open the MCP servers tab in the Kiro panel: `playwright` should show as connected with its tools listed (`browser_navigate`, `browser_snapshot`, `browser_click`, `browser_take_screenshot` and the rest).
+5. **Ask for it by name** in the chat: "use playwright to open http://localhost:5173 and take a screenshot". Kiro asks before each tool call unless the tool is in `autoApprove`.
+
+If it does not connect:
+
+- **The browser is missing.** Playwright MCP uses Chrome by default; install it, or run `npx playwright install chrome` (or pass `--browser` for an engine you have).
+- **`npx` not found.** Kiro started without your shell's `PATH` (common with Node from nvm). Put the full path to `npx` in `command`, or on Windows use `"command": "cmd", "args": ["/c", "npx", "@playwright/mcp@latest"]`.
+- **It connects, but a three.js game looks empty.** That is not a setup fault: Playwright's snapshot sees the page's HTML, and a game is one `<canvas>`. The section below shows what it returns, and what paprika3d returns from the same page.
+
 ## The settings file
 
 Kiro's MCP documentation ([kiro.dev/docs/mcp/configuration](https://kiro.dev/docs/mcp/configuration/)) gives two places for the file: `.kiro/settings/mcp.json` at the workspace level and `~/.kiro/settings/mcp.json` at the user level. When both exist they are merged, and the workspace's entries win. Each local server takes `command`, `args` and `env`, plus `disabled`, `autoApprove` (tools that run without asking) and `disabledTools` (tools hidden from the agent).

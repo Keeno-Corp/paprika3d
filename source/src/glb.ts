@@ -21,7 +21,51 @@ function withFile<T>(path: string, fn: (at: At) => T): T {
 export interface Texture { w: number; h: number; format: string }
 export interface ModelReport {
   path: string; bytes: number; glb: boolean; triangles: number; lineOrPointPrims: number; materials: number;
-  textures: Texture[]; draco: boolean; meshopt: boolean; ktx2: boolean;
+  textures: Texture[]; textureBytes: number; draco: boolean; meshopt: boolean; ktx2: boolean;
+  /** The extensions the file requires and GLTFLoader ignores: it warns once and draws the model without them. */
+  unsupported: string[];
+}
+
+/** The extensions GLTFLoader reads (its EXTENSIONS table, three r186; the test holds the two equal). */
+export const THREE_EXTENSIONS = new Set([
+  "KHR_binary_glTF", "KHR_draco_mesh_compression", "KHR_lights_punctual", "KHR_materials_clearcoat", "KHR_materials_dispersion",
+  "KHR_materials_ior", "KHR_materials_sheen", "KHR_materials_specular", "KHR_materials_transmission", "KHR_materials_iridescence",
+  "KHR_materials_anisotropy", "KHR_materials_unlit", "KHR_materials_volume", "KHR_texture_basisu", "KHR_texture_transform",
+  "KHR_mesh_quantization", "KHR_materials_emissive_strength", "EXT_materials_bump", "EXT_texture_webp", "EXT_texture_avif",
+  "EXT_meshopt_compression", "KHR_meshopt_compression", "EXT_mesh_gpu_instancing",
+]);
+
+const unloadable = (file: string, why: string) => new Error(`${file}: three.js cannot load it: ${why}`);
+
+/** A .glb's JSON and where its binary chunk lies, walked as GLTFLoader walks it: up to the length its header gives, so a
+    file whose header or chunks stop the loader throws here too. */
+function readGlb(file: string, at: At): { gltf: any; bin: number } {
+  const size = statSync(file).size, h = at(0, 12);
+  if (h.length < 12 || h.toString("latin1", 0, 4) !== "glTF") throw new Error(`${file}: not a GLB (no glTF header)`);
+  const version = h.readUInt32LE(4), length = h.readUInt32LE(8);
+  if (version < 2) throw unloadable(file, `it is GLB version ${version}, and GLTFLoader reads version 2`);
+  const badLength = `its header gives the file's length as ${length} bytes and it has ${size} (write the total as a little-endian uint32 at byte 8)`;
+  let json: string | undefined, bin = 0, binLength = 0;
+  for (let i = 12; i < length;) {
+    const c = at(i, 8);
+    if (c.length < 8) throw unloadable(file, badLength);
+    const len = c.readUInt32LE(0), type = c.toString("latin1", 4, 8);
+    if (type === "JSON") {
+      if (i + 8 + len > size) throw unloadable(file, "its JSON chunk runs past the end of the file");
+      json = at(i + 8, len).toString();
+    } else if (type === "BIN\0") { bin = i + 8; binLength = Math.max(0, Math.min(len, size - bin)); }
+    i += 8 + len;
+  }
+  if (json === undefined) throw unloadable(file, length <= 12 ? badLength : "it has no chunk of type JSON");
+  const gltf = JSON.parse(json);
+  if (gltf.buffers?.[0] && gltf.buffers[0].uri === undefined) {
+    // a meshopt view's bytes are where its extension says; its own buffer may be a fallback the file leaves out
+    const ends = (gltf.bufferViews ?? []).map((v: any) => v.extensions?.EXT_meshopt_compression ?? v.extensions?.KHR_meshopt_compression ?? v)
+      .map((v: any) => (v.buffer ?? 0) === 0 ? (v.byteOffset ?? 0) + (v.byteLength ?? 0) : 0);
+    const need = ends.reduce((a: number, b: number) => Math.max(a, b), 0);
+    if (need > binLength) throw unloadable(file, `its buffer views need ${need} bytes of binary data and it has ${binLength}`);
+  }
+  return { gltf, bin };
 }
 
 const FORMAT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpeg", "image/webp": "webp", "image/ktx2": "ktx2", "image/avif": "avif" };
@@ -34,25 +78,20 @@ export function readModel(file: string): ModelReport {
   if (USD.test(file)) return readUsd(file);
   const glb = extname(file).toLowerCase() === ".glb";
   return withFile(file, at => {
-    let gltf: any, bin = 0;
-    if (glb) {
-      const h = at(0, 20);
-      if (h.length < 20 || h.toString("latin1", 0, 4) !== "glTF" || h.toString("latin1", 16, 20) !== "JSON") throw new Error(`${file}: not a GLB (no glTF header and JSON chunk)`);
-      const len = h.readUInt32LE(12);
-      if (len > statSync(file).size) throw new Error(`${file}: its JSON chunk runs past the end of the file`);
-      gltf = JSON.parse(at(20, len).toString());
-      bin = 20 + len + 8;
-    } else gltf = JSON.parse(readFileSync(file, "utf8"));
+    const { gltf, bin } = glb ? readGlb(file, at) : { gltf: JSON.parse(readFileSync(file, "utf8")), bin: 0 };
+    if (!gltf.asset || Number(gltf.asset.version?.[0]) < 2) throw unloadable(file, "GLTFLoader reads glTF 2.0 and up, named in its asset.version");
 
     const decode = (u: string) => { try { return decodeURIComponent(u); } catch { return u; } };
     const uri = (u: unknown) => typeof u === "string" && !u.startsWith("data:") ? resolve(dirname(file), decode(u)) : null;
     const external = [...gltf.buffers ?? [], ...gltf.images ?? []].map(x => uri(x.uri)).filter((p): p is string => !!p && existsSync(p));
     const bytes = statSync(file).size + external.reduce((n, p) => n + statSync(p).size, 0);
 
+    let textureBytes = 0;
     const textures = (gltf.images ?? []).map((img: any): Texture => {
       const loose = uri(img.uri), format = FORMAT[img.mimeType] ?? (loose ? extname(loose).slice(1).toLowerCase().replace(/^jpg$/, "jpeg") : "?");
       const ext = EXT[format], v = gltf.bufferViews?.[img.bufferView];
       let size: [number, number] = [0, 0];
+      textureBytes += v?.byteLength ?? (loose && existsSync(loose) ? statSync(loose).size : 0);
       if (ext && glb && v && !gltf.buffers?.[v.buffer ?? 0]?.uri) size = imageSize(at, bin + (v.byteOffset ?? 0), ext);
       else if (ext && loose && existsSync(loose)) size = withFile(loose, a => imageSize(a, 0, ext));
       return { w: size[0], h: size[1], format };
@@ -82,8 +121,9 @@ export function readModel(file: string): ModelReport {
 
     const used: string[] = gltf.extensionsUsed ?? [];
     return {
-      path: file, bytes, glb, triangles, lineOrPointPrims, materials: gltf.materials?.length ?? 0, textures,
+      path: file, bytes, glb, triangles, lineOrPointPrims, materials: gltf.materials?.length ?? 0, textures, textureBytes,
       draco: used.includes("KHR_draco_mesh_compression"), meshopt: used.some(e => /^(EXT|KHR)_meshopt_compression$/.test(e)), ktx2: used.includes("KHR_texture_basisu"),
+      unsupported: (gltf.extensionsRequired ?? []).filter((e: string) => !THREE_EXTENSIONS.has(e)),
     };
   });
 }
@@ -103,6 +143,7 @@ export function verdict(r: ModelReport, target: Target): string {
     k === "assetMB" ? `${mb(r.bytes)} MB over ${target === "shopify" ? "about 4 MB" : `${limits.assetMB} MB (the site budget for all assets)`}`
     : k === "triangles" ? `${r.triangles.toLocaleString("en-US")} triangles over ${limits.triangles!.toLocaleString("en-US")}`
     : r.textures.filter(t => texSide(t, target) > limits.textureMax!).map(t => `${t.w}×${t.h} texture over ${limits.textureMax}`).join("; "));
+  if (r.unsupported.length) over.unshift(`requires ${r.unsupported.join(", ")}, which three.js ignores`);
   if (target === "shopify" && !r.glb) over.unshift("not a GLB (Shopify takes .glb)");
   return `${target}: ${over.length ? `fails, ${over.join("; ")}` : "passes"}`;
 }
@@ -117,12 +158,49 @@ function factsLine(rel: string, r: ModelReport): string {
 /** What makes a USD file at `rel` smaller: shrink rewrites glTF only. */
 export const CONVERT = (rel: string) => `convert ${rel} to GLB (Blender's USD import, then its glTF export; or usd2gltf), which \`model_audit\` shrink can then make smaller.`;
 
-/** The shrink call for a model at `rel` (relative to cwd) with each texture capped at `max` px: `model_audit`'s Fix line
-    for a failing file, and `perf`'s for a download over budget whose largest file is a model. */
-export function shrinkFix(rel: string, max: number, triangles?: number): string {
+/** Shrink cannot resize a KTX2 texture: no canvas decodes it. A texture whose size cannot be read counts as large. */
+const resizable = (r: ModelReport) => Math.max(0, ...r.textures.filter(t => t.format !== "ktx2").map(t => t.w ? Math.max(t.w, t.h) : Infinity));
+/** The size to cap a model's textures at: `cap` when one is over it, half their size when they are most of a file `over`
+    its byte budget, 0 when a cap would not help. */
+const textureCap = (r: ModelReport, cap: number, over: boolean) => {
+  const side = resizable(r);
+  return side > cap ? cap : over && r.textureBytes > r.bytes - r.textureBytes ? Math.min(1024, Math.floor(side / 2)) : 0;
+};
+const AT_SOURCE = "make it smaller at its source, before its Draco or KTX2 step: `model_audit` shrink decodes neither.";
+
+/** The shrink call that brings a model at `rel` (relative to cwd) towards `limit`: `model_audit`'s Fix line for a failing
+    file, and `perf`'s (pageFix). It names only what shrinks this file (a texture over the cap, triangles when the geometry
+    is what weighs), and is null when nothing would. */
+export function shrinkFix(rel: string, r: ModelReport, limit: { textures: number; bytes: number; triangles?: number; glb?: boolean }): string | null {
   if (USD.test(rel)) return `Fix: ${CONVERT(rel)}`;
+  if (r.draco) return `Fix: ${AT_SOURCE}`;
+  const over = r.bytes > limit.bytes, geometry = r.bytes - r.textureBytes, max = textureCap(r, limit.textures, over);
+  const room = limit.bytes - (max ? 0 : r.textureBytes); // what the geometry may weigh; none left: no cut of it gets the file under
+  const share = over && room > 0 && room < geometry ? r.triangles * room / geometry : r.triangles;
+  const fits = Math.min(limit.triangles ?? Infinity, share < r.triangles ? Math.floor(share / 1000) * 1000 || Math.floor(share) : share);
+  const triangles = fits >= 1 && fits < r.triangles ? fits : 0;
+  if (!max && !triangles && (r.glb || !limit.glb)) return r.textures.some(t => t.format === "ktx2") ? `Fix: ${AT_SOURCE}` : null;
   const out = join(dirname(rel), `${basename(rel, extname(rel))}-opt.glb`);
-  return `Fix: \`model_audit\` { path: ${JSON.stringify(rel)}, shrink: { textures: ${max}${triangles ? `, triangles: ${triangles}` : ""} } } writes ${out} with each texture at most ${max} px (WebP; textures: false drops them)${triangles ? ` and about ${triangles.toLocaleString("en-US")} triangles` : ""}; then \`look\` compare against a look saved before (save).`;
+  const args = [...max ? [`textures: ${max}`] : [], ...triangles ? [`triangles: ${triangles}`] : []].join(", ");
+  const gives = [...max ? [`each texture at most ${max} px (WebP; textures: false drops them)`] : [], ...triangles ? [`about ${triangles.toLocaleString("en-US")} triangles`] : []].join(" and ");
+  return `Fix: \`model_audit\` { path: ${JSON.stringify(rel)}, shrink: ${args ? `{ ${args} }` : "{}"} } writes ${out}${gives && ` with ${gives}`}; then \`look\` compare against a look saved before (save).`;
+}
+
+/** What to do about the extensions a file requires and three.js ignores. */
+function extensionFix(rel: string, unsupported: string[]): string {
+  const gloss = "KHR_materials_pbrSpecularGlossiness", rest = unsupported.filter(e => e !== gloss);
+  const arg = (p: string) => /^[\w./][\w./-]*$/.test(p) ? p : `'${join(".", p).replace(/^-/, "./-").replace(/'/g, `'\\''`)}'`; // a downloaded model's name goes into a shell
+  const out = join(dirname(rel), `${basename(rel, extname(rel))}-metalrough.glb`);
+  return `Fix: ${[...rest.length < unsupported.length ? [`\`npx @gltf-transform/cli metalrough ${arg(rel)} ${arg(out)}\` converts its ${gloss} materials to the metal and roughness three.js reads`] : [],
+    ...rest.length ? [`export it again without ${rest.join(", ")}`] : []].join("; ")}.`;
+}
+
+/** `perf`'s Fix line for a page `excess` bytes over its asset budget whose largest file is the model `file`: its shrink call
+    aimed at cutting that much, or to a quarter of the file at most. Null for a file nothing shrinks or that is no model. */
+export function pageFix(cwd: string, file: string, textures: number, excess: number): string | null {
+  const rel = relative(cwd, file);
+  if (USD.test(rel)) return `Fix: ${CONVERT(rel)}`;
+  try { const r = readModel(file); return shrinkFix(rel, r, { textures, bytes: Math.max(r.bytes / 4, r.bytes - excess) }); } catch { return null; }
 }
 
 /** For a model `asset_search` saved: a line when the file alone is over the site's asset budget, with the shrink call
@@ -132,11 +210,13 @@ export function heavyPick(cwd: string, file: string, r: ModelReport): string | n
   if (MB <= budget || USD.test(file)) return null;
   const rel = relative(cwd, file), out = join(dirname(rel), `${basename(rel, extname(rel))}-opt.glb`);
   const triangles = Math.max(1000, Math.round(r.triangles * (budget / 4) / MB / 1000) * 1000);
-  return `${rel} is ${MB} MB, over the ${budget} MB site budget for all of a page's assets on its own: \`model_audit\` { path: ${JSON.stringify(rel)}, shrink: { textures: 1024${triangles < r.triangles ? `, triangles: ${triangles}` : ""} } } writes ${out} smaller (then check it with \`look\`).`;
+  const max = textureCap(r, 1024, true);
+  const args = [...max ? [`textures: ${max}`] : [], ...triangles < r.triangles ? [`triangles: ${triangles}`] : []].join(", ");
+  return `${rel} is ${MB} MB, over the ${budget} MB site budget for all of a page's assets on its own${r.draco || !args ? `; ${AT_SOURCE}` : `: \`model_audit\` { path: ${JSON.stringify(rel)}, shrink: { ${args} } } writes ${out} smaller (then check it with \`look\`).`}`;
 }
 
 /** The report for a .glb/.gltf, or every one under a folder, relative to cwd: a facts line, the verdict and, for a failing
-    file, the shrink call that fixes it. */
+    file, what fixes it. */
 export function assetsText(cwd: string, path: string, target: Target): string {
   if (!TARGETS[target]) throw new Error(`target must be one of ${Object.keys(TARGETS).join(", ")}`);
   const abs = resolve(cwd, path);
@@ -146,9 +226,10 @@ export function assetsText(cwd: string, path: string, target: Target): string {
     const rel = relative(cwd, f);
     let r: ModelReport;
     try { r = readModel(f); } catch (e) { if (files.length === 1) throw e; return `${rel}: unreadable, ${(e as Error).message}`; } // one bad file in a folder leaves the rest
-    const v = verdict(r, target), lines = [factsLine(rel, r), v], max = TARGETS[target].textureMax!;
-    const tris = TARGETS[target].triangles;
-    if (v.includes("fails")) lines.push(shrinkFix(rel, max, tris && r.triangles > tris ? tris : undefined));
+    const v = verdict(r, target), lines = [factsLine(rel, r), v], limits = TARGETS[target];
+    if (r.unsupported.length) lines.push(extensionFix(rel, r.unsupported));
+    const fix = v.includes("fails") ? shrinkFix(rel, r, { textures: limits.textureMax!, bytes: limits.assetMB! * 2 ** 20, triangles: limits.triangles, glb: target === "shopify" }) : null;
+    if (fix) lines.push(fix);
     return lines.join("\n");
   }).join("\n\n");
 }

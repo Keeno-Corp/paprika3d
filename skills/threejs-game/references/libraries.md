@@ -11,6 +11,7 @@ through the page's import map (or the project's package manager), keep `three` t
 | 3D titles, or any text on a WebGPURenderer | three's `TextGeometry` (`three/addons/geometries/TextGeometry.js`) | MIT | either |
 | Tweens with chaining and easing (UI, doors, pick-ups) | `@tweenjs/tween.js` | MIT | either |
 | Vehicles, ragdolls, soft bodies | `jolt-physics` (JoltPhysics.js) | MIT | either |
+| Copy-ready TSL effects, utilities and SDFs | `tslfx` | MIT | WebGPURenderer, WebGL fallback checked |
 
 **Fast raycasts.** Patch once, build a tree per geometry, and ask for the first hit only:
 
@@ -35,6 +36,14 @@ for chains and sequences; step it from the game loop with the game's time (`grou
 so the harness's paused clock replays it. GSAP's licence is its own "no charge" licence, not an open source one: prefer
 tween.js in anything that ships. Crossfading character animations needs no library: `AnimationMixer` actions'
 `crossFadeTo(next, 0.3, false)`.
+
+**TSL shader libraries.** `tslfx` (Verekia, MIT) is a small collection of ready TSL effects and SDFs. Import one effect
+rather than copying its source, assign its node to a `Mesh*NodeMaterial`, and advance its uniforms from the game clock.
+On 2026-12-24, `tslfx` 0.6.0's `impact()` was smoke-tested against three r186 in headless Chrome: its
+`{ uniforms, nodes }` shape was intact and a `MeshBasicNodeMaterial` using its `colorNode` compiled on `WebGPURenderer`'s
+WebGL 2 backend. Credit Verekia and the MIT licence where the project credits its libraries. TypeGPU 0.12 is not a
+recommended import yet: it is MIT and strong for typed WebGPU shader authoring, but its `@typegpu/three` 0.12.2 node
+failed to resolve in the same three r186 headless-Chrome smoke test, and it does not use three's WebGL fallback.
 
 ## Fluids
 

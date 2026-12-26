@@ -68,7 +68,7 @@ spinner 13% [426, 165, 881, 624]
 Never visible: none
 ```
 
-The Clock is made during setup, before the first frame, so `open` reports the warning on its `three.js warned:` line. This is the case where `open` is enough: warnings printed while the page's module runs are collected before the page is paused. `look` then draws the knot normally, and its reply has no trace of the warning, since it lists console errors and not warnings. A Clock created later, for example when a level loads or inside a component that mounts after a click, would warn after `open` has replied; an `eval` that does what the click does lists warnings printed during its code.
+The Clock is made during setup, before the first frame, so `open` reports the warning on its `three.js warned:` line. This is the case where `open` is enough: warnings printed while the page's module runs are collected before the page is paused. `look` then draws the knot normally, and its reply does not repeat the warning, since `open` has told it. A Clock created later, for example when a level loads or inside a component that mounts after a click, would warn after `open` has replied; an `eval` that does what the click does lists warnings printed during its code.
 
 ## The fix
 
