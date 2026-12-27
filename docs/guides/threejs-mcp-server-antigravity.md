@@ -17,13 +17,14 @@ review: weekly
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
 
 
-One command adds paprika3d to Antigravity:
+Two commands add paprika3d and its skills to Antigravity:
 
 ```bash
 agy mcp add paprika npx -y paprika3d serve
+npx skills add Keeno-Corp/paprika3d
 ```
 
-That registers `npx -y paprika3d serve` as a stdio MCP server named `paprika`. Antigravity's agent then has `open`, `look`, `interact`, `observe`, `eval`, `perf` and the rest of the [tools](/tools): it runs your three.js, React Three Fiber or WebGL page in headless Chrome on a paused clock, lists each named object on screen, and plays keys on exact frames. Antigravity's own browser agent sees the canvas as a picture; [what it records on a three.js game](/guides/antigravity-browser-agent) is on its own page.
+The first command registers `npx -y paprika3d serve` as a stdio MCP server named `paprika`, and the second adds the workflow skills so Antigravity reaches for `open`, `look` and `interact` without needing to be reminded each session (Antigravity lazy-loads MCP tool schemas until a skill or prompt asks for them). Antigravity's agent then has `open`, `look`, `interact`, `observe`, `eval`, `perf` and the rest of the [tools](/tools): it runs your three.js, React Three Fiber or WebGL page in headless Chrome on a paused clock, lists each named object on screen, and plays keys on exact frames. Antigravity's own browser agent sees the canvas as a picture; [what it records on a three.js game](/guides/antigravity-browser-agent) is on its own page.
 
 ## Requirements
 

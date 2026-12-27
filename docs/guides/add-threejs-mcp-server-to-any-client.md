@@ -19,7 +19,7 @@ From 0.6.0, public builds share basic daily usage by default. Diagnostics are op
 
 The server is the same everywhere: `npx -y paprika3d serve`, a stdio MCP server published on npm as [`paprika3d`](https://www.npmjs.com/package/paprika3d). Only the command or the config file differs from client to client. Each section below is complete on its own; Claude Code, Codex and Antigravity have their own pages: [Install](/install) for the Claude Code plugin, [Codex](/guides/threejs-mcp-server-codex) and [Antigravity](/guides/threejs-mcp-server-antigravity).
 
-Every client needs Node 20.11 or later and Google Chrome on the same machine (elsewhere than its usual path, set `PAPRIKA3D_CHROME`). No GPU is needed. Add the server in one place per client, or the agent gets two copies of every tool.
+Every client needs Node 20.11 or later and Google Chrome on the same machine (elsewhere than its usual path, set `PAPRIKA3D_CHROME`). No GPU is needed. Add the server in one place per client, or the agent gets two copies of every tool. After adding the server, pair it with `npx skills add Keeno-Corp/paprika3d` so your agent gets the open-look-interact-test workflow instead of bare tool schemas alone.
 
 ## Clients with an mcp add command
 

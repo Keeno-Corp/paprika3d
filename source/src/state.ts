@@ -130,8 +130,8 @@ export function renameAtomic(
   platform: NodeJS.Platform = process.platform,
   rename: (src: string, dst: string) => void = renameSync,
 ): void {
-  const deadline = platform === "win32" ? Date.now() + 250 : 0;
-  for (;;) {
+  const deadline = platform === "win32" ? Date.now() + 2000 : 0;
+  for (let attempt = 0; ; attempt++) {
     checkOwner();
     try {
       rename(tmp, path);
@@ -139,7 +139,7 @@ export function renameAtomic(
     } catch (e) {
       const errCode = (e as NodeJS.ErrnoException).code ?? "";
       if (platform !== "win32" || !WIN_BUSY.has(errCode) || Date.now() >= deadline) throw e;
-      Atomics.wait(syncSleepBuf, 0, 0, 5);
+      if (attempt >= 8) Atomics.wait(syncSleepBuf, 0, 0, attempt < 24 ? 1 : 5);
     }
   }
 }
@@ -152,10 +152,17 @@ async function hold<T>(target: string, fn: (held: Held) => T): Promise<T> {
   try {
     writeFileSync(join(staged, token), JSON.stringify({ pid: process.pid, host: hostname() }));
     // held, or an earlier version's lock file; Windows refuses a rename onto a folder or busy target with EPERM/EACCES/EBUSY
+    // (and MoveFileExW replaces an existing non-directory file/link instead of returning ENOTDIR, so check lstat first)
     const taken = ["ENOTEMPTY", "EEXIST", "ENOTDIR", ...process.platform === "win32" ? ["EPERM", "EACCES", "EBUSY"] : []];
     for (let deadline = 0; ;) {
-      try { renameSync(staged, lock); break; }
-      catch (e) { if (!taken.includes((e as NodeJS.ErrnoException).code ?? "")) throw e; }
+      const existingNonDir = process.platform === "win32" && (() => {
+        const st = lstatSync(lock, { throwIfNoEntry: false });
+        return !!st && !st.isDirectory();
+      })();
+      if (!existingNonDir) {
+        try { renameSync(staged, lock); break; }
+        catch (e) { if (!taken.includes((e as NodeJS.ErrnoException).code ?? "")) throw e; }
+      }
       waited = true;
       const by = holder(lock);
       if (Date.now() > (deadline ||= Date.now() + LOCK_WAIT_MS)) throw new Error(`${basename(target)} is locked: ${lock} (held by ${by || "an owner that changed at every try"}); remove it only when no other paprika3d is running here`);

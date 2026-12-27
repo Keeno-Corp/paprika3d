@@ -16,7 +16,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from swarm_coordinator.merge_train import CheckpointMergeTrain, ResolverCallback
 from swarm_coordinator.sandbox import SandboxBackend, SandboxHandle
@@ -330,6 +330,54 @@ def _link_shared_runtime_files(
                 pass
 
 
+def _recover_rejected(
+    train: CheckpointMergeTrain,
+    backend: SandboxBackend,
+    handles: Mapping[str, SandboxHandle],
+    tasks: Sequence[WorkerTask],
+    may_recover: Callable[[], bool],
+    *,
+    wave_base: str,
+    extra_env: Mapping[str, str],
+    resolver_fn: ResolverCallback | None,
+    python_bin: str | None,
+    run_tests: bool,
+    test_cmd: str | None,
+) -> dict[str, Any]:
+    """Tries rejected work again on the game as it now is. If it still fails, its worker gets one short turn to fix it."""
+    commands = {task.agent_id: task.command for task in tasks}
+    spent: list[tuple[str, float, int]] = []
+    tried: set[str] = set()
+
+    def repair(ctx: Mapping[str, Any]) -> None:
+        agent = str(ctx["agent_id"])
+        paused = train.board.get_guardrail_status(agent)["agents"].get(agent, {}).get("paused")
+        if agent in tried or paused or not may_recover():
+            return
+        tried.add(agent)
+        task = (
+            "Your work was not added to the game: it fails the check below. This folder now also has the other workers' latest work.\n"
+            f"The files you changed: {', '.join(ctx['delta_paths'][:40])}\n"
+            "Fix only what makes the check fail. Keep the other workers' changes, and adapt your code to them. Do not commit.\n"
+            f"The check said:\n{str(ctx['recheck_error'])[-4000:]}"
+        )
+        done = backend.exec(handles[agent], commands[agent], timeout=180.0, extra_env={**extra_env, "SWARM_TASK": task})
+        usage = _claude_usage(_parse_claude_result(done.stdout) or {})
+        if usage is not None:
+            spent.append((agent, usage[0], usage[1]))
+
+    try:
+        return train.recover_rejected_checkpoints(
+            worker_worktrees={agent: Path(handle.workdir) for agent, handle in handles.items()},
+            wave_base=wave_base or None, repair_fn=repair, resolver_fn=resolver_fn, python_bin=python_bin or sys.executable,
+            run_tests=run_tests, test_cmd=test_cmd,
+        )
+    finally:
+        # Counted last: an agent over its cap is paused, and paused work does not merge.
+        for agent, cost, turns in spent:
+            train.board.record_agent_usage(agent, cost_usd=cost, turns=turns)
+
+
 def run_swarm(
     repo_root: Path | str,
     tasks: Sequence[WorkerTask],
@@ -356,6 +404,7 @@ def run_swarm(
     extra_env: Mapping[str, str] | None = None,
     decision_url: str | None = None,
     no_commit_retries: int = 1,
+    may_recover: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     """Spawn N isolated workers, run them in parallel with a live merge train, and return a full summary."""
     t0 = time.monotonic()
@@ -376,6 +425,9 @@ def run_swarm(
         trace_path=trace_path,
     )
     int_wt = train.ensure_worktree(base_ref=base_ref)
+    wave_base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=str(int_wt), capture_output=True, text=True, check=False,
+    ).stdout.strip()
     if backend.backend_name == "local":
         _link_shared_runtime_files(Path(repo_root).resolve(), int_wt, train.git_common_dir, shared_node_modules)
     pol = backend.policy
@@ -596,6 +648,13 @@ def run_swarm(
         while items := train.drain(**final_drain_kwargs):
             final_drain_count += len(items)
 
+        rejection_repairs = None
+        if may_recover is not None and may_recover() and backend.backend_name == "local":
+            rejection_repairs = _recover_rejected(
+                train, backend, handles, task_list, may_recover, wave_base=wave_base,
+                extra_env=base_extra, resolver_fn=resolver_fn, python_bin=python_bin, run_tests=run_tests, test_cmd=test_cmd,
+            )
+
         if cleanup:
             for h in handles.values():
                 backend.destroy(h)
@@ -609,6 +668,7 @@ def run_swarm(
             "workers_paused": sum(1 for r in worker_results if r.get("status") == "paused"),
             "workers_no_commit": sum(1 for r in worker_results if r.get("status") == "no_commit"),
             "final_drain_count": final_drain_count,
+            "rejection_repairs": rejection_repairs,
             "watch_cycles": int(watch_summary.get("cycles") or 0),
             "train_status": train.status(),
             "guardrails": train.board.get_guardrail_status(),

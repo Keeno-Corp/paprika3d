@@ -17,7 +17,11 @@ export const basic = [
   "lookError", "lookRecovered", "lookRepeated",
   "refused", "noPage", "timeout", "browser", "cancelled", "otherError",
   "evalThrow", "openLoad", "noGame", "navigated", "slotFull",
+  "pageMissing", "codeError", "fileMissing", "serverFailed", "noScene", "hostBusy",
 ] as const;
+/** Why an `openLoad` failed, set beside it: 43 failed opens on the Studio had seven causes, and "open load" named none. */
+export const openWhy = ["pageMissing", "codeError", "fileMissing", "serverFailed", "noScene", "hostBusy"] as const;
+export type OpenWhy = typeof openWhy[number];
 export type Basic = typeof basic[number];
 export const details = [
   "listed", "lookAfterOpen", "saveRequested", "saved", "visual", "record", "playWithLook",
@@ -79,6 +83,7 @@ export function validSummary(raw: unknown, today: string): raw is Summary {
   if (hasBasic("refused", "noPage", "timeout", "browser", "cancelled", "otherError", "evalThrow", "openLoad", "noGame", "navigated", "slotFull") && !r.errors) return false;
   if (hasBasic("evalThrow") && !(r.errors & toolBit("eval"))) return false;
   if (hasBasic("openLoad") && !(r.errors & toolBit("open"))) return false;
+  if (hasBasic(...openWhy) && !hasBasic("openLoad")) return false;
   for (const t of ["open", "look"] as const) {
     if (hasBasic(`${t}Error`) && !(r.errors & toolBit(t))) return false;
     if (hasBasic(`${t}Recovered`, `${t}Repeated`) && !hasBasic(`${t}Error`)) return false;

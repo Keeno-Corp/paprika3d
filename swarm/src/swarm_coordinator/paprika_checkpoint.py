@@ -241,7 +241,7 @@ def export_wave(
     def _trim_critique(c: Mapping[str, Any] | None) -> dict[str, Any] | None:
         if not c:
             return None
-        return {k: c[k] for k in ("score", "summary", "glitches", "lane_tasks") if k in c}
+        return {k: c[k] for k in ("score", "summary", "glitches", "lane_tasks", "wave", "head_sha", "review_kind", "last_full_review") if k in c}
 
     coaching = _trim_critique(critique)
     best_coaching = _trim_critique(best_critique)

@@ -11,9 +11,10 @@ import {
   runAdapterCommand,
   type AgentKind,
   type AgentRequest,
+  type AgentResult,
 } from "./agent.ts";
 import { isEnterprise } from "./enterprise.ts";
-import { resolveAgent } from "./loop.ts";
+import { codexBudgets, resolveAgent } from "./loop.ts";
 import { MAX_REQUEST_CHARS, newRunId, realish, startRun, swarmsDir } from "./swarm-run.ts";
 import { matchSkills } from "../hooks/route-skills-lib.ts";
 
@@ -481,6 +482,55 @@ export function trackLiveAgent(liveDir: string, agentId: string, role: "worker" 
   };
 }
 
+function hasVerdict(text: string): boolean {
+  try {
+    const grade = JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, ""));
+    return typeof grade.score === "number" && grade.score >= 1 && grade.score <= 10 &&
+      typeof grade.summary === "string" && grade.summary.trim() !== "";
+  } catch { return false; }
+}
+
+// Keep the coordinator's process-group timeout as the hard stop. End the inspection
+// early enough to reap Codex and resume its thread once, with the game tools off.
+async function codexReview(req: AgentRequest, opts: AdapterExecOptions, deadline: number): Promise<AgentResult> {
+  const adapter = resolveAdapter({ agent: "codex" });
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw new Error("Review deadline expired");
+  const reserve = Math.min(codexBudgets(opts).verdictMs, Math.floor(remaining / 3));
+  const margin = Math.min(5_000, Math.floor(remaining / 10));
+  const inspectUntil = deadline - reserve - margin;
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), Math.max(1, inspectUntil - Date.now()));
+  let first: AgentResult;
+  try {
+    first = await runAdapterCommand(adapter, {
+      ...req,
+      prompt: req.prompt + `\nFinish by ${new Date(inspectUntil).toISOString()}. Prioritize changed systems. Stop testing early enough to return the JSON verdict, marking any unsupported findings unverified.`,
+    }, { signal: stop.signal });
+  } finally { clearTimeout(timer); }
+  if (!first.sessionId || first.rateLimited || (!first.ok && !stop.signal.aborted) ||
+      (first.ok && hasVerdict(first.text))) return first;
+  const timeoutMs = Math.min(reserve, deadline - Date.now() - Math.min(1_500, margin));
+  if (timeoutMs <= 0) return first;
+  const verdict = await runAdapterCommand(adapter, {
+    ...req, resumeSessionId: first.sessionId, plugin: false, readOnly: true, allowWeb: false, timeoutMs,
+    prompt: "Stop investigating. Do not use tools. Return only the requested JSON verdict from evidence already collected. " +
+      "Include score, summary with criterion ratings and evidence, glitches and lane_tasks. Mark unknowns unverified. " +
+      "If there is insufficient evidence to grade, return a null score.",
+  });
+  const costUsd = typeof first.costUsd === "number" && typeof verdict.costUsd === "number"
+    ? first.costUsd + verdict.costUsd : "unknown";
+  const tokens = first.tokens + verdict.tokens;
+  return {
+    ...verdict, costUsd, tokens, turns: first.turns + verdict.turns,
+    usage: {
+      costUsd, tokens,
+      inputTokens: (first.usage.inputTokens ?? 0) + (verdict.usage.inputTokens ?? 0),
+      outputTokens: (first.usage.outputTokens ?? 0) + (verdict.usage.outputTokens ?? 0),
+    },
+  };
+}
+
 export async function runPublicAdapterExec(argv: string[]): Promise<number> {
   if (isEnterprise()) {
     process.stderr.write(
@@ -535,7 +585,10 @@ export async function runPublicAdapterExec(argv: string[]): Promise<number> {
   };
   if (live) process.once("SIGTERM", onTerm);
   try {
-    const res = await runAdapterCommand(adapter, req);
+    const deadline = Number(process.env.PAPRIKA_REVIEW_DEADLINE_MS);
+    const res = role === "critic" && agentRaw === "codex" && Number.isFinite(deadline)
+      ? await codexReview(req, opts, deadline)
+      : await runAdapterCommand(adapter, req);
     live?.end(res.ok, {
       costUsd: typeof res.costUsd === "number" ? res.costUsd : undefined,
       tokens: typeof res.tokens === "number" ? res.tokens : undefined,
@@ -653,7 +706,7 @@ export async function runSwarmCli(cli: SwarmCliArgs): Promise<{ ok: boolean; tex
       role: "critic",
       agent: resolvedAgent,
       model,
-      maxTurns: Math.min(cli.maxTurns ?? 15, 15),
+      maxTurns: cli.maxTurns ?? 20,
       billing: cli.billing,
       reasoningEffort: cli.reasoningEffort,
       allowUnmetered: cli.allowUnmetered,

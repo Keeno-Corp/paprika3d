@@ -5,16 +5,16 @@
 // slower frame reads as its own time (25 ms), not as the 33 ms a 60 Hz screen would hold it, since nothing snaps it. Screencast frames are taken at most FPS a second (each is
 // acknowledged no sooner), as PNGs, and written into a GIF with one palette and each frame's real duration; pixels
 // unchanged since the frame before are left transparent, so a still part of the picture costs almost nothing.
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { GIFEncoder, quantize, applyPalette } from "gifenc";
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { gpuLine, type Game } from "./browser.ts";
 import { COMPOSE, decodePng } from "./look.ts";
 import { EngineUnsupported } from "./engines.ts";
+import { RECORD_MAX_S, REVIEW_MAX_S, VIDEO_MAX_S } from "./mcp-meta.ts";
 
-/** The longest recording, in real seconds: 15 s at 480 px and 15 fps is a few MB of GIF. */
-export const RECORD_MAX_S = 15;
+export { RECORD_MAX_S, REVIEW_MAX_S, VIDEO_MAX_S };
 const FPS = 15, SIZE = 480, PACE_MS = 1000 / 60, TOL = 24; // the GIF at most FPS frames a second and SIZE px a side; a 60 Hz screen
 
 // game frames stamped in real time by a frame callback of the recorder's own (as perf's), and the clock run at 60 Hz
@@ -186,7 +186,6 @@ export function clipText(c: Clip, game: Game): string {
 // build's licence check refuses).
 
 /** The longest video, in game seconds: 3,600 frames stepped and pictured one by one. */
-export const VIDEO_MAX_S = 60;
 const KEEP = 30; // every 30th picture (and the last) is kept for the four-moment strip
 
 /** `fps`: 60, every stepped frame filmed, or 30, every other one; `size`: the video's longest side at most, in px (the
@@ -299,4 +298,69 @@ export function videoText(v: Video): string {
   return `Filmed ${v.seconds} s of game time: ${v.path} (MP4, H.264, ${size}, ${v.width} × ${v.height}, ${v.frames} frames at ${v.fps} fps), footage for a person to watch; four moments of it: ${v.strip}.`
     + `\nThe steps played on the paused clock, every frame drawn and ${v.fps < 60 ? "every other one" : "each"} pictured, so the video is smooth whatever the machine's speed. It has no sound, and real frame timing is not measured here (record: true plays in real time and measures it).`
     + (v.unfilmed ? `\nThe video stops at ${VIDEO_MAX_S} s: the last ${v.unfilmed} frames of the steps played without being filmed.` : "");
+}
+
+// The motion review: a moment every REVIEW_EVERY frames, on sheets drawn at the size the reply sends (withPicture's 1,024 px),
+// so each moment keeps 256 px. bench/motion-review: agents found 12 of 12 faults lasting 0.2 s on such sheets and none in
+// the four moments of a strip; the same moments as a video added nothing.
+const REVIEW_EVERY = 6, REVIEW_SHEET = 12, REVIEWS_KEPT = 2;
+const REVIEW_COMPOSE = `(async (shots, labels) => {
+  const imgs = await Promise.all(shots.map(s => createImageBitmap(new Blob([Uint8Array.from(atob(s), c => c.charCodeAt(0))]))));
+  // a tall page gets six to a row: four would make a sheet far taller than wide
+  const { width, height } = imgs[0], cols = height > width ? 6 : 4, w = Math.floor(1024 / cols), h = Math.round(w * height / width), lh = 20;
+  const c = document.createElement("canvas"); c.width = 1024; c.height = (h + lh) * Math.ceil(imgs.length / cols);
+  const x = c.getContext("2d"); x.fillStyle = "#000"; x.fillRect(0, 0, c.width, c.height);
+  x.fillStyle = "#fff"; x.font = "15px sans-serif"; x.textBaseline = "top"; x.imageSmoothingQuality = "high";
+  imgs.forEach((m, i) => { const l = i % cols * w, t = Math.floor(i / cols) * (h + lh), k = Math.min((w - 2) / m.width, (h - 2) / m.height);
+    x.fillText(labels[i], l + 5, t + 3); x.drawImage(m, l, t + lh, m.width * k, m.height * k); m.close(); });
+  return c.toDataURL("image/png").split(",")[1];
+})`;
+
+export interface Review { /** the sheets in the run folder, in order */ sheets: string[]; moments: number; /** game time filmed */ seconds: number; /** Frames the steps ran past REVIEW_MAX_S, played but not pictured. */ unfilmed: number }
+
+let reviews = 0;
+/** The sheets of each game's reviews still on disk, oldest first. */
+const kept = new WeakMap<Game, string[][]>();
+
+/** Starts a motion review: `frame()` after each drawn frame, `stop()` writes the sheets and deletes the game's reviews
+    before its last two. Only sheets written here are deleted. */
+export async function startReview(game: Game): Promise<{ frame(): Promise<void>; stop(): Promise<Review> }> {
+  const { page } = game, shots: string[] = [], labels: string[] = [];
+  let stepped = 0, unfilmed = 0;
+  await page.evaluate("window.__paprikaReview = 1");
+  // a page that reloaded itself is a new page at frame 0 (as startRecording says)
+  const same = async () => {
+    const on = await page.evaluate("window.__clock?.present?.(); window.__paprikaReview === 1").catch(() => false);
+    if (!on) throw new Error(`record: ${REC_NAVIGATED}, ${(stepped / 60).toFixed(1)} s in, so the frames after it are of a new page at frame 0: no review was written`);
+  };
+  return {
+    async frame() {
+      if (stepped >= REVIEW_MAX_S * 60) { unfilmed++; return; }
+      if (stepped++ % REVIEW_EVERY) return;
+      await same();
+      shots.push(await page.screenshot({ type: "jpeg", quality: 92, optimizeForSpeed: true, encoding: "base64" }) as string);
+      labels.push(`${((stepped - 1) / 60).toFixed(1)} s`);
+    },
+    async stop() {
+      if (!shots.length) throw new Error("record: no frame was pictured: no step ran a frame");
+      await same();
+      const n = ++reviews, sheets: string[] = [];
+      for (let i = 0; i < shots.length; i += REVIEW_SHEET) {
+        const png = await page.evaluate(`${REVIEW_COMPOSE}(${JSON.stringify(shots.slice(i, i + REVIEW_SHEET))}, ${JSON.stringify(labels.slice(i, i + REVIEW_SHEET))})`) as string;
+        const path = join(game.runDir, `review-${n}-${sheets.length + 1}.png`);
+        writeFileSync(path, Buffer.from(png, "base64")); sheets.push(path);
+      }
+      await page.evaluate("delete window.__paprikaReview");
+      const all = [...kept.get(game) ?? [], sheets];
+      for (const old of all.splice(0, Math.max(0, all.length - REVIEWS_KEPT)).flat()) rmSync(old, { force: true });
+      kept.set(game, all);
+      return { sheets, moments: shots.length, seconds: Math.round(stepped / 60 * 100) / 100, unfilmed };
+    },
+  };
+}
+
+/** The reply's lines for a motion review. */
+export function reviewText(r: Review): string {
+  return `Motion review of ${r.seconds} s of game time: ${r.moments} moments 0.1 s apart, read left to right, each labelled with its time since the steps began: ${r.sheets.join(", ")} (the last two reviews are kept).`
+    + (r.unfilmed ? `\nThe review stops at ${REVIEW_MAX_S} s: the last ${r.unfilmed} frames of the steps played without being pictured.` : "");
 }

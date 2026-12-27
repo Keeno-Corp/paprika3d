@@ -9,7 +9,8 @@ import type { KeyInput, MouseButton } from "puppeteer-core";
 import { gpuSettled, NAV_LOST, type Game } from "./browser.ts";
 import { FIRST, look, measureVisual, threeUrl, visualArmed, type Visual } from "./look.ts";
 import { isSetup, leadState, predicates, savedPlay, show, verdicts, type Expected } from "./contract.ts";
-import { REC_FRAMES, RECORD_MAX_S, startRecording, startVideo, VIDEO_MAX_S, type Clip, type Video, type VideoOpts } from "./record.ts";
+import { EngineUnsupported, motionReview } from "./engines.ts";
+import { REC_FRAMES, RECORD_MAX_S, REVIEW_MAX_S, startRecording, startReview, startVideo, VIDEO_MAX_S, type Clip, type Review, type Video, type VideoOpts } from "./record.ts";
 import { CONTACT, contactText, type Contact } from "./contact.ts";
 
 /** One input step; `frames` is how many frames the clock advances after it (default 1). An `action` step reaches
@@ -49,7 +50,7 @@ export type Trace = { first: number; last: number; min: [number, number]; max: [
     Motion line when the subject turned or stopped; with `trace`, each path's series and line; with `expect`, its line
     and whether every entry held. */
 export interface ActResult { before: unknown; after: unknown; changed: Record<string, unknown>; hint?: string; motion?: string; controls?: string; contact?: string; sound?: string;
-  trace?: Record<string, Trace>; traceText?: string; resources?: string; expect?: string; passed?: boolean; framesRun: number; clip?: Clip; video?: Video;
+  trace?: Record<string, Trace>; traceText?: string; resources?: string; expect?: string; passed?: boolean; framesRun: number; clip?: Clip; video?: Video; review?: Review;
   /** with `visual`: measureVisual's answer for those names on the play's last frame */ visual?: Visual;
   /** true when the call stopped cooperatively on an AbortSignal (time limit or cancellation), keeping the page alive */ aborted?: boolean;
   /** why the cooperative abort fired ("limit" | "cancelled" | "aborted") */ abortedReason?: string;
@@ -231,7 +232,7 @@ const expectText = (vs: ReturnType<typeof verdicts>) => `Expect: ${vs.map(v => `
 
 /** `record`: the steps after the leading { state } ones play in real time, recorded as a clip; "video": they play on the
     paused clock, every frame filmed (record.ts). */
-export interface ActOptions { trace?: string[]; resources?: boolean; expect?: Record<string, Expected>; record?: boolean | "video"; video?: VideoOpts; dt?: number;
+export interface ActOptions { trace?: string[]; resources?: boolean; expect?: Record<string, Expected>; record?: boolean | "video" | "review"; video?: VideoOpts; dt?: number;
   /** Objects to count on the play's last frame (look.ts measureVisual), for a saved visual check: the caller keeps
       withVisualEvidence armed from the reload before this play to its end. */
   visual?: string[];
@@ -345,15 +346,16 @@ const stepping = (steps: Step[]): NonNullable<Game["stepping"]> => {
 };
 
 /** Refuses, before anything plays, steps a recording cannot play: over RECORD_MAX_S of fixed frames (VIDEO_MAX_S for a
-    video; an until stops at the deadline instead), none that runs a frame (a 0.02 s clip of one picture read "0 game
+    video, REVIEW_MAX_S for a review; an until stops at the deadline instead), none that runs a frame (a 0.02 s clip of one picture read "0 game
     frames, 0 ms apart"), or a clock step that pauses or resumes, which would stop the clip's clock or run the video's. */
-function recordable(steps: Step[], video: boolean) {
+function recordable(steps: Step[], record: true | "video" | "review") {
+  const video = record !== true;
   if (steps.some(s => kindOf(s) === "control")) throw new Error("control uses the paused clock; leave out record; nothing was played");
-  const max = video ? VIDEO_MAX_S : RECORD_MAX_S, kind = video ? "a video" : "a recording";
+  const max = record === "video" ? VIDEO_MAX_S : record === "review" ? REVIEW_MAX_S : RECORD_MAX_S, kind = record === "video" ? "a video" : record === "review" ? "a review" : "a recording";
   const fixed = fixedFrames(steps);
   if (!fixed && !steps.some(isUntil)) throw new Error(`record: no step after the leading { state } steps runs a frame, so there is nothing to ${video ? "film" : "play in real time"}; add a { wait: frames } or a key held for frames; nothing was played`);
   if (fixed > max * 60) throw new Error(`record: the steps run ${fixed} frames, ${(fixed / 60).toFixed(1)} s ${video ? "of game time" : "in real time"}; ${kind} is ${max} s at most (${max * 60} frames); nothing was played`);
-  if (steps.some(s => "clock" in s && typeof s.clock === "object" && s.clock && "paused" in s.clock)) throw new Error(video ? "record: a video steps the paused clock one filmed frame at a time, so a clock step takes timescale only; nothing was played" : "record: the clock runs in real time while recording, so a clock step takes timescale only; nothing was played");
+  if (steps.some(s => "clock" in s && typeof s.clock === "object" && s.clock && "paused" in s.clock)) throw new Error(video ? `record: ${kind} steps the paused clock one filmed frame at a time, so a clock step takes timescale only; nothing was played` : "record: the clock runs in real time while recording, so a clock step takes timescale only; nothing was played");
 }
 
 /** Runs the steps in order on the page's queue and returns the state before and after, with the changed keys. Leading
@@ -369,7 +371,13 @@ export function act(game: Game, steps: Step[], { trace, resources, expect, recor
     if (trace !== undefined && !(Array.isArray(trace) && trace.length && trace.length <= 6 && trace.every(p => typeof p === "string" && p)))
       throw new Error('trace: 1 to 6 dotted paths into observe(), as ["player.y", "coins.0.x"]');
     const want = expect === undefined ? null : predicates(expect);
-    if (record && Array.isArray(steps)) recordable((i => i < 0 ? [] : steps.slice(i))(steps.findIndex(s => !isSetup(s))), record === "video"); // the leading state steps play paused
+    if (record && Array.isArray(steps)) recordable((i => i < 0 ? [] : steps.slice(i))(steps.findIndex(s => !isSetup(s))), record); // the leading state steps play paused
+    // six frames are 0.1 s of game time only at normal speed, and a timescale outlives the call that set it
+    if (record === "review") {
+      if (!motionReview(game.engine)) throw new EngineUnsupported('record: "review"');
+      if (Array.isArray(steps) && steps.some(s => { const k = "clock" in s ? (s.clock as { timescale?: number } | undefined)?.timescale : undefined; return k !== undefined && k !== 1; }) || await game.page.evaluate("window.__clock.timescale()") !== 1)
+        throw new Error('record: "review" pictures every 0.1 s of game time at normal speed: set { clock: { timescale: 1 } } in a call before it; nothing was played');
+    }
     // a recording straight after open or a reload would start on the undrawn frame 0 (black): one frame first, as look draws
     // (a video's first picture is of its first stepped frame, drawn)
     if (record === true) await game.page.evaluate(FIRST);
@@ -385,7 +393,7 @@ export function act(game: Game, steps: Step[], { trace, resources, expect, recor
     if (!signal?.aborted) await game.page.evaluate(motionStart(statePos(n ? await read() : before))).catch(() => {});
     if (trace && !signal?.aborted) await game.page.evaluate(traceStart(trace));
     const played = n ? steps.slice(n) : steps, heldBefore = [...game.held];
-    let clip: Clip | undefined, video: Video | undefined, hint: string | undefined, frames = 0, released: number | undefined, aborted: boolean | undefined = !!setup.aborted;
+    let clip: Clip | undefined, video: Video | undefined, review: Review | undefined, hint: string | undefined, frames = 0, released: number | undefined, aborted: boolean | undefined = !!setup.aborted;
     // the stable build has no video (server.ts); the channel test folds at build time, so its bundle holds no mp4-muxer
     if (signal?.aborted) {
       aborted = true;
@@ -399,7 +407,16 @@ export function act(game: Game, steps: Step[], { trace, resources, expect, recor
         throw e;
       }
       video = await film.stop();
-    } else if (record) {
+    } else if (record === "review") {
+      const film = await startReview(game);
+      try { ({ hint, frames, released, aborted } = await run(game, played, undefined, n, film.frame, signal, progress)); }
+      catch (e) {
+        const v = await film.stop().catch(() => null);
+        if (v && e instanceof Error) e.message += `\nrecord: the review ends at the failed step: ${v.sheets.join(", ")} (${v.seconds} s).`;
+        throw e;
+      }
+      review = await film.stop();
+    } else if (record === true) {
       const stop = await startRecording(game);
       // the clock is paused again whatever happens to the steps: a later call finds it as every other call leaves it
       // (a step that navigates is not followed while recording: the call fails as a navigation, from run() or stop()'s
@@ -448,7 +465,7 @@ export function act(game: Game, steps: Step[], { trace, resources, expect, recor
     const sound = soundText(heard, end.audio, end.names);
     const traced = trace?.map(p => [p, traceOf(p, rows.map(r => (c => c && typeof c === "object" && !("type" in c) ? undefined : c)(r[trace.indexOf(p)])))] as const);
     const vs = want && !stoppedEarly ? verdicts(want, after) : null;
-    return { before, after, changed: diff(before, after), framesRun: setup.frames + frames, ...(clip && { clip }), ...(video && { video }), ...(hint ? { hint } : {}), ...(motion ? { motion } : {}), ...(controls ? { controls } : {}), ...(contact ? { contact } : {}), ...(sound ? { sound } : {}), ...(retained && { resources: retained }),
+    return { before, after, changed: diff(before, after), framesRun: setup.frames + frames, ...(clip && { clip }), ...(video && { video }), ...(review && { review }), ...(hint ? { hint } : {}), ...(motion ? { motion } : {}), ...(controls ? { controls } : {}), ...(contact ? { contact } : {}), ...(sound ? { sound } : {}), ...(retained && { resources: retained }),
       ...(traced && { trace: Object.fromEntries(traced.flatMap(([p, t]) => t.trace ? [[p, t.trace]] : [])),
         traceText: `${rows.length > TRACE_MAX ? `Trace (the first ${TRACE_MAX} frames):\n` : ""}${traced.map(([, t]) => t.line).join("\n")}` }),
       ...(vs && { expect: expectText(vs), passed: vs.every(v => v.ok) }), ...(counted && { visual: counted }),

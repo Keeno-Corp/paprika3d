@@ -5,3 +5,9 @@ Dockerfile
 CONTRIBUTING.md
 context7.json
 glama.json
+skills/*
+!skills/threejs-game/
+skills/threejs-game/*
+!skills/threejs-game/templates/
+skills/threejs-game/templates/*
+!skills/threejs-game/templates/plain.html

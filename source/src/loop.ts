@@ -15,6 +15,7 @@ import { cpSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFile
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, join, sep } from "node:path";
+import { extractTarGz } from "./skills-pack.ts";
 import {
   CODEX_MCP_ENV_VARS,
   computeRateLimitBackoffMs,
@@ -76,6 +77,7 @@ export interface LoopOptions {
   rateLimitBaseMs?: number;
   /** Max backoff delay in ms for rate-limit retries (default 60000). */
   rateLimitMaxMs?: number;
+  exitMs?: number;
   /** Optional sleep hook for deterministic testing of rate-limit backoff. */
   sleep?: (ms: number) => Promise<void>;
 }
@@ -120,6 +122,16 @@ const BUILDER_PROMPT = (n: number, left: number, first: boolean, changed: boolea
   ? " paprika-loop/PROMPT.md changed since the last session: LATEST.md shows the changed lines, and the Judge's Next list was written before them." : ""}${flat} Then append a section \`## Iteration ${n}\` to paprika-loop/PROGRESS.md with four short parts: Did, Saw (the look's numbers and fault lines), Next, Open. Write it while you still have room, then stop: no summary.`;
 const JUDGE_PROMPT = (n: number) => `You judge session ${n} of a loop that builds the request in paprika-loop/PROMPT.md. Read it and paprika-loop/LATEST.md (PROGRESS.md holds every session's section), open the page with the \`open\` tool and judge it as your instructions say. Reply with a section the next builder will read: the scores from 1 to 10, one line each with the evidence in the page's own object names; then "Next:" and the three improvements your instructions ask for, concrete enough to start on (each checked against the last Iteration's Did and Open: what was done there is not asked again, and what its Open records as found nothing or impossible needs a different way); then, on its own last line, \`SCORE: n\` with the mean to one decimal.`;
 const VERDICT_PROMPT = "Your turns are up. Write the verdict now from what you saw: the score lines, Next, and `SCORE: n` on the last line.";
+
+function reviewHistory(cwd: string, iterations: Iteration[]): string {
+  const last = iterations.findLast(it => it.score !== null && it.commit);
+  if (!last?.commit || !/^[0-9a-f]{4,64}$/.test(last.commit)) return "";
+  if (spawnSync("git", ["merge-base", "--is-ancestor", last.commit, "HEAD"], { cwd, stdio: "ignore" }).status !== 0) return "";
+  const diff = spawnSync("git", ["diff", "--no-renames", "--name-only", last.commit, "HEAD", "--", ".", ":!paprika-loop"], { cwd, encoding: "utf8" });
+  if (diff.status !== 0) return "";
+  const files = diff.stdout.trim();
+  return ` Previous full review on ${last.commit} in paprika-loop/judge-${last.n}.md. Changed paths since that review: ${files.length > 2400 ? "Change list incomplete. Recheck all criteria." : files.replaceAll("\n", ", ") || "(none)"}`;
+}
 const SCORE_LINE = /^[\s*_`]*SCORE:\**\s*(\d+(?:\.\d+)?)/m; // judges bolded it (**SCORE: 7.3**) or put it in backticks; a quoted `> SCORE:` is not theirs
 const VERDICT_END = /^[\s*_`]*SCORE:\**\s*\d+(?:\.\d+)?(?:\s*\/\s*10)?[\s*_`.]*$/; // a verdict's last line is its score and nothing else
 const EMPTY_TREE = (cwd: string) => spawnSync("git", ["hash-object", "-t", "tree", "--stdin"], { cwd, input: "", encoding: "utf8" }).stdout.trim();
@@ -185,7 +197,9 @@ function stageAgyPlugin(pluginDir: string, dest: string) {
     : join(pluginDir, "plugin.json");
   if (existsSync(manifestSrc)) cpSync(manifestSrc, join(dest, ".antigravity-plugin", "plugin.json"));
   else writeFileSync(join(dest, ".antigravity-plugin", "plugin.json"), JSON.stringify({ name: "paprika3d", version: "0.0.0" }, null, 2) + "\n");
-  if (existsSync(join(pluginDir, "skills"))) cpSync(join(pluginDir, "skills"), join(dest, "skills"), { recursive: true });
+  if (existsSync(join(pluginDir, "skills", "paprika-make", "SKILL.md"))) cpSync(join(pluginDir, "skills"), join(dest, "skills"), { recursive: true });
+  else if (existsSync(join(pluginDir, "skills.tar.gz"))) extractTarGz(join(pluginDir, "skills.tar.gz"), join(dest, "skills"));
+  else if (existsSync(join(pluginDir, "skills"))) cpSync(join(pluginDir, "skills"), join(dest, "skills"), { recursive: true });
   const mcpSrc = join(pluginDir, "mcp_config.json");
   if (existsSync(mcpSrc)) {
     writeFileSync(join(dest, "mcp_config.json"), readFileSync(mcpSrc, "utf8").replaceAll("${PLUGIN_ROOT}", pluginDir));
@@ -229,7 +243,7 @@ function stageAgySession(cwd: string, plugin: boolean, pluginDir: string | undef
 /** One `claude -p` or `agy -p` session, or with `resume` more of a saved one: its stream goes to `file`, its last reply text, totals and session id come back; `ok` is false when it ended with no result line,
     and `limit` is the result's text when the API refused it for a usage or rate limit (429), which every later session would hit too (#144).
     `scored` is the last reply that ended on a SCORE line: a hook's reminder made judges reply once more after their verdict ("My verdict above stands"), which as `text` lost the score. */
-function session(o: Required<Pick<LoopOptions, "cwd" | "claude" | "agent">> & Pick<LoopOptions, "codex" | "model" | "reasoningEffort" | "pluginDir" | "builderPlugin" | "builderClaude" | "commandTemplate"> & { codexApiAlias?: boolean }, prompt: string, systemFile: string, turns: number, file: string, judge: boolean, killAt: number, resume?: string) {
+function session(o: Required<Pick<LoopOptions, "cwd" | "claude" | "agent">> & Pick<LoopOptions, "codex" | "model" | "reasoningEffort" | "pluginDir" | "builderPlugin" | "builderClaude" | "commandTemplate" | "exitMs"> & { codexApiAlias?: boolean }, prompt: string, systemFile: string, turns: number, file: string, judge: boolean, killAt: number, resume?: string) {
   const plugin = judge || o.builderPlugin !== false, cmd = !judge && o.builderClaude || o.claude;
   const codex = o.agent === "codex";
   const agy = o.agent === "agy";
@@ -341,7 +355,7 @@ function session(o: Required<Pick<LoopOptions, "cwd" | "claude" | "agent">> & Pi
           result = msg.result;
           sessionId ??= msg.result.conversation_id;
           if (typeof msg.result.response === "string" && msg.result.response.trim()) noteText(msg.result.response);
-          exit ??= setTimeout(() => proc.kill("SIGTERM"), EXIT_MS);
+          exit ??= setTimeout(() => proc.kill("SIGTERM"), o.exitMs ?? EXIT_MS);
         }
         return;
       }
@@ -351,7 +365,7 @@ function session(o: Required<Pick<LoopOptions, "cwd" | "claude" | "agent">> & Pi
         const t = (msg.message?.content ?? []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("\n");
         noteText(t);
       }
-      if (msg?.type === "result") { result = msg; exit ??= setTimeout(() => proc.kill("SIGTERM"), EXIT_MS); }
+      if (msg?.type === "result") { result = msg; exit ??= setTimeout(() => proc.kill("SIGTERM"), o.exitMs ?? EXIT_MS); }
     };
     proc.stdout.setEncoding("utf8").on("data", (chunk: string) => { if (done) return; out.write(chunk); buf += chunk; const parts = buf.split("\n"); buf = parts.pop()!; parts.forEach(line); });
     proc.stderr.on("data", (d: Buffer) => { err += d.toString(); });
@@ -421,7 +435,13 @@ export async function loop(opts: LoopOptions): Promise<LoopResult> {
     opts = { ...opts, model: claudeCloudModel(claudeInference()?.provider, opts.model) };
   const billing = loopBilling(agent, opts.billing === "api");
   console.log(`paprika-loop: ${billing.text}`);
-  const prompts = join(ROOT, "skills", opts.twoD ? "paprika-loop-2d" : "paprika-loop");
+  const loopSkill = opts.twoD ? "paprika-loop-2d" : "paprika-loop";
+  let prompts = join(ROOT, "skills", loopSkill);
+  if (!existsSync(join(prompts, "builder.md")) && existsSync(join(ROOT, "skills.tar.gz"))) {
+    const unpackedPrompts = join(opts.cwd, "paprika-loop", ".prompts");
+    extractTarGz(join(ROOT, "skills.tar.gz"), unpackedPrompts, rel => rel.startsWith(`${loopSkill}/`));
+    prompts = join(unpackedPrompts, loopSkill);
+  }
   const o = { builderTurns: 150, judgeTurns: 20, claude: agent === "agy" ? "agy" : "claude", idleStop: false, builderPrompt: join(prompts, "builder.md"), judgePrompt: join(prompts, "judge.md"),
     pluginDir: ROOT.includes(`${sep}plugins${sep}cache${sep}`) ? undefined : ROOT, ...opts, agent, codexApiAlias: billing.codexAlias };
   const minIteration = o.minIterationMinutes ?? (agent === "codex" ? 1 : o.builderTurns > 40 ? 15 : 5);
@@ -432,7 +452,7 @@ export async function loop(opts: LoopOptions): Promise<LoopResult> {
   mkdirSync(dir, { recursive: true });
   const ignore = join(dir, ".gitignore"), ignored = existsSync(ignore) ? readFileSync(ignore, "utf8") : "*.jsonl\n";
   // .revision*: the hook's taken copy too, should it die holding one; .system-*: the session prompts with their caps filled in
-  const more = [".revision*", ".system-*"].filter(l => !new RegExp(`^${l.replace(/[.*]/g, c => c === "*" ? "\\*" : "\\.")}$`, "m").test(ignored));
+  const more = [".revision*", ".system-*", ".prompts/"].filter(l => !new RegExp(`^${l.replace(/[.*]/g, c => c === "*" ? "\\*" : "\\.")}$`, "m").test(ignored));
   if (more.length) writeFileSync(ignore, `${ignored.trimEnd()}\n${more.join("\n")}\n`);
   // a second run in the folder goes on from the last one's loop.json (#147): numbers follow on, so no stream or judge file is overwritten
   // and its first builder is not told nothing is built
@@ -555,7 +575,8 @@ export async function loop(opts: LoopOptions): Promise<LoopResult> {
       const judgeStarted = Date.now(), judgeDeadline = sessionDeadline(true);
       const inspectionDeadline = o.agent === "codex" && judgeDeadline - judgeStarted >= verdictMs * 3
         ? judgeDeadline - verdictMs : judgeDeadline;
-      let j = await sessionWithBackoff(JUDGE_PROMPT(n), o.judgePrompt, o.judgeTurns, join(dir, `judge-stream-${n}.jsonl`), true, () => inspectionDeadline);
+      const history = judged === briefKey(now) ? reviewHistory(o.cwd, iterations.slice(briefFrom)) : "";
+      let j = await sessionWithBackoff(JUDGE_PROMPT(n) + history, o.judgePrompt, o.judgeTurns, join(dir, `judge-stream-${n}.jsonl`), true, () => inspectionDeadline);
       // a judge that used every turn mid-investigation wrote no SCORE (both judges of a big page, #123): the session resumed once, two turns, for its verdict.
       // A resumed session's tokens and cost are the whole session's so far, its turns only its own
       const codexCanFinish = o.agent === "codex" && Date.now() < judgeDeadline

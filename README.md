@@ -30,11 +30,11 @@ Needs Google Chrome and Node 20.11 or later; the Claude Code plugin needs Claude
 | Agent | Install |
 |---|---|
 | **Claude Code** | `claude plugin marketplace add Keeno-Corp/paprika3d`<br>`claude plugin install paprika3d@paprika3d` |
-| **Antigravity** | `agy mcp add paprika npx -y paprika3d serve` (or install the native plugin from `Keeno-Corp/paprika3d` for tools, skills and hooks) |
+| **Antigravity** | `agy mcp add paprika npx -y paprika3d serve`<br>`npx skills add Keeno-Corp/paprika3d` (or install the native plugin from `Keeno-Corp/paprika3d` for tools, `rules/AGENTS.md`, skills and hooks) |
 | **Codex CLI** | `codex plugin marketplace add Keeno-Corp/paprika3d`<br>`codex plugin add paprika3d@paprika3d` |
 | **Gemini CLI** | `gemini mcp add -s user paprika npx -y paprika3d serve` (Gemini CLI turns servers off in a folder you have not trusted: trust it when asked) |
 | **Cursor, VS Code (GitHub Copilot), Windsurf** | `npx -y paprika3d serve` as an MCP server in the client's settings ([JSON below](#other-mcp-clients)) |
-| **opencode** | `opencode mcp add paprika -- npx -y paprika3d serve` ([config below](#how-do-i-add-the-threejs-mcp-server-to-codex-cursor-or-opencode)) |
+| **opencode** | `opencode mcp add paprika -- npx -y paprika3d serve`<br>`npx skills add Keeno-Corp/paprika3d -a opencode` ([config below](#how-do-i-add-the-threejs-mcp-server-to-codex-cursor-or-opencode)) |
 | **Devin** | `devin plugins install Keeno-Corp/paprika3d` (tools, skills and the usage rule), or the tools alone: `devin mcp add -s user paprika -- npx -y paprika3d serve` (without `-s user` it is added to the current folder only) |
 | **GitHub Copilot CLI** | `copilot plugin marketplace add Keeno-Corp/paprika3d`, then `copilot plugin install paprika3d@paprika3d` (tools and skills), or the tools alone: `copilot mcp add paprika -- npx -y paprika3d serve` |
 | **Amp** | `amp mcp add paprika -- npx -y paprika3d serve` |
@@ -45,6 +45,8 @@ Needs Google Chrome and Node 20.11 or later; the Claude Code plugin needs Claude
 | **Goose, Crush, Zed, Warp** | A few lines in the app's config file ([below](#goose-crush-zed-and-warp)) |
 | **T3 Code** | The line for the agent you pick in T3 Code (the Claude Code plugin, or Codex's or opencode's line), or `paprika` under `mcpServers` in Settings → Tools for every agent ([below](#how-do-i-use-paprika3d-in-t3-code)) |
 | **Skill only** (any agent) | `npx skills add Keeno-Corp/paprika3d` (one skill: `--skill threejs-screenshot`) |
+
+**Updating:** Claude Code plugins stay pinned to the version you installed until updated — run `claude plugin update paprika3d@paprika3d` to pick up new releases. Clients running `npx -y paprika3d serve` can refresh with `npx -y paprika3d@latest serve`.
 
 **Use Google AI Ultra.** [Sign in to Antigravity CLI](https://antigravity.google/docs/install/) as the subscription holder and run Paprika there, or start a loop with `npx -y paprika3d loop --agent agy --minutes 60 --prompt "Build a three.js scene"`. The loop runs on [Antigravity's headless sign-in](https://antigravity.google/docs/cli/headless/) and plan limits. [Gemini CLI's consumer Google sign-in was retired](https://developers.google.com/gemini-code-assist/docs/deprecations/code-assist-individuals). For images on the plan, create or edit them with Antigravity's native image tool and bring the approved files into your project. Direct `sheet` generation with `provider: "gemini"` is different: it uses `GEMINI_API_KEY` and [Gemini API project billing](https://ai.google.dev/gemini-api/docs/billing), not your Antigravity login.
 

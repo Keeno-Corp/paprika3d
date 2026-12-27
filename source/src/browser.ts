@@ -9,20 +9,21 @@
 // async function; only its first frame runs before it returns.
 import { createReadStream, readFileSync, readdirSync, realpathSync, mkdirSync, rmSync, statSync, existsSync, type Dirent } from "node:fs";
 import { join, resolve, relative, isAbsolute, dirname, extname, posix, win32 } from "node:path";
-import { cpus, homedir, loadavg } from "node:os";
+import { cpus, homedir, loadavg, userInfo } from "node:os";
 import { randomBytes } from "node:crypto";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { once } from "node:events";
 import { AsyncLocalStorage } from "node:async_hooks";
-import puppeteer, { type Browser, type BrowserContext, type ConsoleMessage, type KeyInput, type MouseButton, type Page } from "puppeteer-core";
+import type { Browser, BrowserContext, ConsoleMessage, KeyInput, MouseButton, Page } from "puppeteer-core";
 import type { Step } from "./input.ts";
 import { harnessDir } from "./state.ts";
 import { VIEWPORT } from "./contract.ts";
 import { SOFTWARE_GL } from "./budgets.ts";
 import { isEnterprise } from "./enterprise.ts";
 import type { EngineName, Rack } from "./engines.ts";
+import type { OpenWhy } from "./public-usage.ts";
 
 /** Chrome: PAPRIKA3D_CHROME as given, else the first found of the platform's install, one on PATH, and the newest in
  *  Playwright's or Puppeteer's cache (a tester's agent took a sudo detour for /usr/bin/google-chrome with Playwright's
@@ -94,6 +95,24 @@ export function chromeArgs(platform: NodeJS.Platform = process.platform, env: No
 }
 
 export const CHROME_ARGS = chromeArgs();
+
+/** Environment passed to Chrome: on Windows, Chrome 136+ refuses `--remote-debugging-pipe` with "DevTools remote
+ *  debugging requires a non-default data directory" when USERPROFILE is overridden to a temp/sandbox folder (such as in
+ *  isolated tests or sandboxed shells), even with Puppeteer's temporary `--user-data-dir`. Restoring USERPROFILE (and
+ *  HOME when it mirrored the override) to the OS profile directory in Chrome's child env alone lets Chrome start while
+ *  paprika3d itself still honors process.env.USERPROFILE/HOME for state, consent and telemetry. */
+export function chromeEnv(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  realHome: string = (() => { try { return userInfo().homedir; } catch { return ""; } })(),
+): NodeJS.ProcessEnv {
+  if (platform !== "win32" || !realHome) return env;
+  const userProfile = env.USERPROFILE;
+  if (!userProfile || userProfile.toLowerCase() === realHome.toLowerCase()) return env;
+  const next: NodeJS.ProcessEnv = { ...env, USERPROFILE: realHome };
+  if (env.HOME && env.HOME.toLowerCase() === userProfile.toLowerCase()) next.HOME = realHome;
+  return next;
+}
 
 /** Whether Chrome launch flags explicitly force a software renderer (SwiftShader / llvmpipe). */
 export function hasSoftwareLaunchFlag(args: readonly string[]): boolean {
@@ -218,29 +237,34 @@ export interface OpenOptions {
 export function launchChrome({ window = false, viewport = VIEWPORT, args = [] }: { window?: boolean; viewport?: OpenOptions["viewport"]; args?: string[] } = {}): Promise<Browser> {
   if (!existsSync(CHROME)) return Promise.reject(new Error(`No Chrome at ${CHROME}${process.env.PAPRIKA3D_CHROME ? "" : " and none on PATH or in Playwright's or Puppeteer's cache"}: set PAPRIKA3D_CHROME to the path of Chrome or Chromium.`));
   launching++;
-  const fullArgs = [...chromeArgs(), ...args, `${OWNER}${process.pid}`];
-  return puppeteer.launch({
+  // Headless, nobody hears it, and a muted Chrome still opens the speakers: macOS keeps that stream after the kill, and fifty of
+  // them hold coreaudiod at two cores. Web Audio and media run on as before.
+  const fullArgs = [...chromeArgs(), ...(window ? [] : ["--disable-audio-output"]), ...args, `${OWNER}${process.pid}`];
+  return import("puppeteer-core").then(({ default: puppeteer }) => puppeteer.launch({
     executablePath: CHROME,
     headless: !window,
     defaultViewport: viewport,
     args: fullArgs,
+    env: chromeEnv(),
     protocolTimeout: chromeProtocolTimeout(fullArgs),
     // over a pipe rather than a port, Chrome exits when the pipe closes, so it dies with its owner even on SIGKILL
     // (Claude Code kills a slow MCP server; a port-mode Chrome then ran on at 53% CPU for hours)
     pipe: true,
     handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false, // only the owner's close() ends Chrome, after the queue drains
-  }).catch(e => { throw new Error(`Chrome launch failed (${CHROME}): ${e.message}`, { cause: e }); })
-    .finally(() => { launching--; }).then(b => {
-    launched.push(b.process());
-    const pid = b.process()?.pid;
-    if (pid) {
-      live.add(pid);
-      // a Chrome let go of (a relaunch after it stopped answering, a lost pipe) must not run on: kill its whole group
-      b.once("disconnected", () => { live.delete(pid); killGroup(pid); });
-    }
-    reapChromes(); // each launch sweeps strays: launches are rare, so the tool calls between them pay nothing
-    return b;
-  });
+  })).catch(e => { throw new Error(`Chrome launch failed (${CHROME}): ${e.message}`, { cause: e }); })
+    .then(b => {
+      launched.push(b.process());
+      const pid = b.process()?.pid;
+      if (pid) {
+        live.add(pid);
+        // a Chrome let go of (a relaunch after it stopped answering, a lost pipe) must not run on: kill its whole group
+        b.once("disconnected", () => { live.delete(pid); killGroup(pid); });
+      }
+      return b;
+    }).finally(() => { launching--; }).then(b => {
+      reapChromes(); // each launch sweeps strays: launches are rare, so the tool calls between them pay nothing
+      return b;
+    });
 }
 /** Chrome switch naming the process that launched it. Chrome ignores a switch it does not know; reapChromes() reads it. */
 export const OWNER = "--paprika3d-owner=";
@@ -441,6 +465,17 @@ export async function navigateWithRetry(go: () => Promise<unknown>, onRetry: () 
   }
 }
 
+/** A failed `open`, with its cause for the usage summary, which never holds the message itself. */
+export class OpenError extends Error {
+  /** `stale`: Vite answered for a dependency cache that was replaced; only a new server helps. */
+  constructor(message: string, readonly why: OpenWhy, readonly stale = false) { super(message); }
+}
+/** What one load of the page met, for ready()'s verdict when no game comes. */
+type Saw = { status: number; threw: boolean; missing: boolean; staleAt: number };
+const STALE_DEP = /504 \(Outdated Optimize Dep\)/;
+// no script, frame, plugin, refresh or load handler: nothing that could still start a game
+const INERT = `document.readyState === "complete" && !document.querySelector("script, iframe, frame, object, embed, canvas, meta[http-equiv=refresh i], body[onload]")`;
+
 /** Polls from the server (5 ms, backing off to 50) until clock.js's endBoot() ends boot, so nothing moves until a step: at once when
     window.__game exists, or when a renderer or canvas context exists, the game has asked for a frame or drawn one (or stayed quiet without
     either for 3 s), and the page stayed idle with no request in flight across two polls.
@@ -452,17 +487,22 @@ export function readyWait(load = loadavg()[0]!, cores = cpus().length): { ms: nu
   const per = load / cores, ms = Math.round(10_000 * Math.min(4, Math.max(1, per)));
   return { ms, busy: per > 1 ? ` (the machine is busy: load ${load.toFixed(1)} on ${cores} cores, so the page may only have loaded slowly; try again once other work on it has stopped)` : "" };
 }
+const shows = async (page: HarnessPage) => {
+  const says = String(await page.evaluate("(document.body?.innerText ?? '').trim().slice(0, 300)").catch(() => "")).replace(/\s+/g, " ");
+  return says ? `\nThe page shows: "${says}"` : "";
+};
 async function ready(
   page: HarnessPage,
   errors: string[],
   requests: Set<unknown>,
-  opts: { software?: boolean; progress?: { at: number; compiles: number; wasm?: number }; onRequestDone?: () => number } = {},
+  opts: { software?: boolean; progress?: { at: number; compiles: number; wasm?: number }; onRequestDone?: () => number; saw?: Saw } = {},
 ) {
+  const saw = opts.saw;
   const { ms, busy } = readyWait(), start = Date.now();
   const baseMs = ms * (opts.software ? 2 : 1);
   const hardEnd = start + Math.max(baseMs * 3, opts.software ? 60_000 : 30_000);
   let lastProgress = start;
-  let quiet = false, idleSince = 0, unframedSince = 0, wait = 5;
+  let inert = 0, quiet = false, idleSince = 0, unframedSince = 0, wait = 5;
   for (;;) {
     const late = unframedSince > 0 && Date.now() - unframedSince >= 3_000;
     const s: unknown = await page.evaluate(`__clock.endBoot(${quiet && !requests.size}, ${late})`).catch(() => null); // null while the page's context is replaced
@@ -480,15 +520,27 @@ async function ready(
     unframedSince = idle && s === "unframed" ? unframedSince || now : 0;
     quiet = idle && now - idleSince >= 50;
     if (quiet && s === "unframed" && !late) { await sleep(wait); wait = Math.min(50, wait * 1.5); continue; }
+    // a server's "not found" page and a page of words alone took the whole wait, up to 40 s on a busy host
+    if (s === "busy" && !requests.size && await page.evaluate(INERT).catch(() => false)) {
+      inert ||= now;
+      if (now - inert >= 250) {
+        const said = saw && saw.status >= 400 ? `the server answered ${saw.status}` : "the page has no script";
+        throw new OpenError(`game not ready: ${said} for ${page.url()}, so nothing on it can start a game${await shows(page)}`, saw && saw.status >= 400 ? "pageMissing" : "noScene");
+      }
+    } else inert = 0;
+    // Vite reloads the page itself after it optimized a dependency; when 3 s bring no reload, its cache was replaced under it
+    if (saw?.staleAt && s === "busy" && !requests.size && now - saw.staleAt >= 3_000) {
+      throw new OpenError(`game not ready: Vite answered 504 (Outdated Optimize Dep) on ${page.url()}. Another Vite server that shares this node_modules replaced its dependency cache; restart this server, and give each server a \`cacheDir\` of its own in vite.config to keep it from coming back\n${uniq(errors, 5).join("\n")}`, "fileMissing", true);
+    }
     const activeCompile = (opts.progress?.compiles ?? 0) > 0 || (opts.progress?.wasm ?? 0) > 0;
     const deadline = Math.min(hardEnd, lastProgress + baseMs * (activeCompile ? 2 : 1));
     if (now > deadline) {
       if (await page.evaluate("!!(window.__harness?.renderers.length || window.__harness?.rawCanvas()) && (__clock.booted(), true)").catch(() => false)) return;
       // hooks/after-batch.ts matches "game not ready" (after cli.ts's prefix) to stay silent while no game is open
       // what the page itself says (ocean-noniv: "WebGPU is not available in this browser."), so a page that needs what headless has not is not read as broken (#44)
-      const says = String(await page.evaluate("(document.body?.innerText ?? '').trim().slice(0, 300)").catch(() => "")).replace(/\s+/g, " ");
+      const says = await shows(page), why: OpenWhy = saw && saw.status >= 400 ? "pageMissing" : saw?.threw ? "codeError" : saw?.missing ? "fileMissing" : busy ? "hostBusy" : "noScene";
       const waitedS = Math.round((now - start) / 1000);
-      throw new Error(`game not ready after ${waitedS} s: no window.__game, three.js renderer or canvas context on ${page.url()}${busy}${says ? `\nThe page shows: "${says}"` : ""}${errors.length ? `\n${errors.join("\n")}` : ""}`);
+      throw new OpenError(`game not ready after ${waitedS} s: no window.__game, three.js renderer or canvas context on ${page.url()}${busy}${says}${errors.length ? `\n${errors.join("\n")}` : ""}`, why);
     }
     if (quiet) continue; // the poll that ends boot follows at once
     await sleep(idle ? Math.max(1, Math.min(wait, idleSince + 50 - Date.now())) : wait); // idle: wake when it turns quiet
@@ -595,12 +647,12 @@ export async function startCommand(command: string, cwd: string, wait = 30, host
     }));
     proc.on("close", () => {
       const port = out().match(/port (\d+) is (?:already )?in use/i)?.[1], own = port && devPorts.get(port);
-      fail(new Error(`${command} exited before printing a URL:\n${out()}${own ? `\nport ${port} is held by this harness's own dev server for ${own}, a game opened earlier in this session: pass that game's name to use it, or call \`open\` without --strictPort` : ""}`));
+      fail(new OpenError(`${command} exited before printing a URL:\n${out()}${own ? `\nport ${port} is held by this harness's own dev server for ${own}, a game opened earlier in this session: pass that game's name to use it, or call \`open\` without --strictPort` : ""}`, "serverFailed"));
     });
   });
   let timer: NodeJS.Timeout | undefined;
   const { ms, busy } = readyWait(host.load, host.cores), limit = wait * ms / 10_000;
-  const timeout = new Promise<never>((_, fail) => { timer = setTimeout(() => fail(new Error(`${command} printed no localhost URL in ${Math.round(limit)} s${busy}:\n${out()}`)), limit * 1000); });
+  const timeout = new Promise<never>((_, fail) => { timer = setTimeout(() => fail(new OpenError(`${command} printed no localhost URL in ${Math.round(limit)} s${busy}:\n${out()}`, "serverFailed")), limit * 1000); });
   try {
     return { proc, url: await Promise.race([found, timeout]), log };
   } catch (e) { proc.stdin!.end(); throw e; }
@@ -757,6 +809,14 @@ function shedPictures(runs: string) {
 
 /** Opens a game in Chrome, paused on the harness clock, and waits until it is ready. */
 export async function openGame(opts: OpenOptions): Promise<Game> {
+  try { return await openOnce(opts); }
+  catch (e) {
+    // 10 of 43 failed opens on the Studio (2026-12-27): git worktrees that share one node_modules share Vite's cache too
+    if (!(e instanceof OpenError && e.stale && opts.command)) throw e;
+    return openOnce(opts, "The dev server was started a second time: another Vite server that shares this node_modules had replaced its dependency cache (504 Outdated Optimize Dep). Give each server a `cacheDir` of its own in vite.config.");
+  }
+}
+async function openOnce(opts: OpenOptions, note?: string): Promise<Game> {
   const cwd = resolve(opts.cwd);
   let config: HarnessConfig = { seed: 1, runtime: { switches: keptSwitches(cwd) }, paused: true, ...opts.config };
   let proc: ChildProcess | undefined, served: { server: Server; url: URL } | undefined, url: string, root = cwd, serverLog: string[] = [], fileNote: string | undefined;
@@ -796,6 +856,7 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
       // a query or hash ("index.html?level=2") is the page's, not part of the file's path
       const [, file = ".", suffix = ""] = (opts.url ?? ".").match(/^([^?#]*)(.*)$/s) ?? [];
       const target = resolve(cwd, file || ".");
+      if (!existsSync(target)) throw new OpenError(`open: "${opts.url ?? "."}" does not exist under ${cwd}; pass an existing file or folder under cwd, an http URL, or a dev-server \`command\``, "pageMissing");
       const rel = relative(cwd, target);
       if (rel.startsWith("..") || isAbsolute(rel)) root = statSync(target).isDirectory() ? target : dirname(target);
       served = await serveStatic(root);
@@ -853,8 +914,10 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
     // a server of the agent's own (python3 -m http.server) sends no cache-control, so Chrome reused edited modules on a
     // reload and an AA-3D agent compared 23 perf runs of stale code; the harness's own server revalidates every load
     if (!opts.command && /^https?:\/\//.test(opts.url ?? "")) await page.setCacheEnabled(false);
-    const errors: string[] = fileNote ? [fileNote] : [], warned: string[] = [];
+    const saw: Saw = { status: 0, threw: false, missing: false, staleAt: 0 };
+    const errors: string[] = [note, fileNote].filter(n => n !== undefined), warned: string[] = [];
     page.on("pageerror", e => {
+      saw.threw = true;
       const [first, ...rest] = String((e as Error)?.message ?? e).split("\n"); // act and eval show only the first line
       errors.push([first + gameFrame(String((e as Error)?.stack ?? ""), page.url()), ...rest].join("\n"));
     });
@@ -865,6 +928,7 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
       // a frozen page's sockets close with this line: the harness's freeze, not the game (4,309 replies listed it)
       const at = m.type() === "error" && !/^WebSocket connection to .* failed: Page entered Back-Forward Cache/.test(m.text()) ? m.location().url ?? "" : "/favicon.ico";
       // a failed load's location is the resource itself; name it, relative to the page, since the text alone names no file
+      if (!at.endsWith("/favicon.ico") && /^Failed to load resource/.test(m.text())) { saw.missing = true; if (STALE_DEP.test(m.text())) saw.staleAt = Date.now(); }
       if (!at.endsWith("/favicon.ico") && !harnessLoads.has(at) && ![...harnessLoads].some(u => m.text().includes(u))) errors.push(m.text() + (/^Failed to load resource/.test(m.text()) && at
         ? ` ${at.replace(page.url().replace(/[^/]*([?#].*)?$/, ""), "")}${at.includes(THREE_DIR) ? threeHint(at, root, cwd) : ""}` : ""));
       // capped: an old getter read every frame warns every frame; a kind not yet seen is kept past the cap, since
@@ -907,15 +971,17 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
     page.on("requestfailed", r => { requests.delete(r); lastRequestDone = progress.at = Date.now(); });
 
     let injected = (await page.evaluateOnNewDocument(`window.__harnessConfig = ${JSON.stringify(config)};\n${INJECT}`)).identifier;
-    const readyOpts = () => ({ software: !!config.software, progress, onRequestDone: () => lastRequestDone });
-    const load = async (go: () => Promise<unknown>) => {
+    const readyOpts = () => ({ software: !!config.software, progress, onRequestDone: () => lastRequestDone, saw });
+    page.on("framenavigated", f => { if (!f.parentFrame()) saw.staleAt = 0; }); // Vite's own reload brings the new cache
+    const load = async (go: () => Promise<{ status(): number } | null>) => {
+      Object.assign(saw, { status: 0, threw: false, missing: false, staleAt: 0 });
       requests.clear(); // a navigation drops the old page's requests
       progress.compiles = 0;
       progress.wasm = 0;
       // the page's session can be swapped under a reload the page started itself (a location.reload() from `eval`):
       // `perf`'s reload then failed with "Not attached to an active page" twice in an AA-3D atlantis cell, and the
       // same call run again worked
-      try { await navigateWithRetry(go, () => requests.clear()); }
+      try { await navigateWithRetry(async () => { saw.status = (await go())?.status() ?? 0; }, () => requests.clear()); }
       catch (e) {
         const message = String((e as Error)?.message);
         // a request that never ends (a long poll, a server that never answers) holds the load event, not boot: ready()
@@ -1120,7 +1186,11 @@ export async function openGame(opts: OpenOptions): Promise<Game> {
     if (opened) await end(opened)?.catch(() => {});
     served?.server.close();
     served?.server.closeAllConnections();
-    proc?.stdin!.end();
+    if (proc) {
+      const gone = e instanceof OpenError && e.stale && proc.exitCode === null && proc.signalCode === null ? once(proc, "exit") : undefined; // its port is wanted again
+      proc.stdin!.end();
+      await gone;
+    }
     throw e;
   }
 }

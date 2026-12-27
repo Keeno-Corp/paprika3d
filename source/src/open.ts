@@ -2,7 +2,25 @@
 // crawler reads. A Next.js or Vite page black for a server-side reason (window is not defined in SSR) or an unsized
 // parent showed no error in the page and nothing in a look.
 import { isAbsolute, relative } from "node:path";
+import { BUDGETS } from "./budgets.ts";
 import { uniq, type Game } from "./browser.ts";
+
+/** One-line factual pointer to `model_audit` when `open` fetched a `.glb`/`.gltf` larger than the binary MiB site budget.
+ *  Inspects all raw successful loads before display truncation and skips failed or unknown-size responses. */
+export function oversizedModelHint(
+  loads: readonly { name: string; status: number; bytes?: number | null }[],
+  opts: { hidden?: boolean; compact?: boolean } = {},
+): string {
+  if (opts.hidden) return "";
+  const limitBytes = BUDGETS.site.assetMB * 2 ** 20;
+  const big = loads
+    .filter(l => l.status > 0 && l.status < 400 && /\.gl(b|tf)(\?|$)/i.test(l.name) && typeof l.bytes === "number" && Number.isFinite(l.bytes) && l.bytes > limitBytes)
+    .sort((a, b) => b.bytes! - a.bytes!);
+  if (!big.length) return "";
+  const shown = big.slice(0, 5).map(l => `${l.name} (${(l.bytes! / 2 ** 20).toFixed(2)} MB)`).join(", ");
+  const extra = big.length > 5 ? ` and ${big.length - 5} more` : "";
+  return `\nOversized model over the ${BUDGETS.site.assetMB} MB site budget: ${shown}${extra}. Run \`model_audit\` to inspect and shrink it${opts.compact ? ' (load it with `more_tools` group "models" if unlisted)' : ""}.`;
+}
 
 /** The version a geo.js or fx.js names in its first line (`// @paprika3d/game-fx 0.4.3-dev.80, written by…`). */
 export const bundleVersion = (text: string) => text.match(/^\/\/ @paprika3d\/game-\w+ (\d+\.\d+\.\d+(?:-[\w.]+)?),/)?.[1];

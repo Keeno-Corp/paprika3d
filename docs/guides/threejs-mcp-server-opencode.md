@@ -17,13 +17,14 @@ review: weekly
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
 
 
-One line adds paprika3d to OpenCode as a local MCP server:
+Two commands add paprika3d and its workflow skills to OpenCode:
 
 ```bash
 opencode mcp add paprika -- npx -y paprika3d serve
+npx skills add Keeno-Corp/paprika3d -a opencode
 ```
 
-Start a new OpenCode session on the machine that has Node and Chrome. OpenCode then has `open`, `look`, `interact`, `observe`, `eval`, `perf` and the rest of the [tools](/tools): it runs your three.js, React Three Fiber or WebGL game in headless Chrome on a paused clock, lists each named object on screen, and plays keys on exact frames. Every other client's line is on the [install page](/install?ref=IN-opencode).
+Start a new OpenCode session on the machine that has Node and Chrome. Pairing the skills with the MCP server teaches OpenCode the open-look-interact-test loop automatically. OpenCode then has `open`, `look`, `interact`, `observe`, `eval`, `perf` and the rest of the [tools](/tools): it runs your three.js, React Three Fiber or WebGL game in headless Chrome on a paused clock, lists each named object on screen, and plays keys on exact frames. Every other client's line is on the [install page](/install?ref=IN-opencode).
 
 ## Requirements
 

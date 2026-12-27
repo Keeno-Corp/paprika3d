@@ -43,6 +43,7 @@ from swarm_coordinator.decision_wave import finish_decision_wave, record_wave_bo
 from swarm_coordinator.merge_train import CheckpointMergeTrain, ResolverCallback
 from swarm_coordinator.paprika_checkpoint import append_spend_event, export_wave, read_spend_events, sum_spend_events
 from swarm_coordinator.board import DeterministicBoard
+from swarm_coordinator import event_contract, review
 from swarm_coordinator.run_control import RunControl
 from swarm_coordinator.sandbox import ExecResult, LocalWorktreeSandbox, SandboxBackend, SandboxHandle, SandboxPolicy, filter_sandbox_env
 from swarm_coordinator.structural_contract import reconcile_landed_contracts
@@ -3025,7 +3026,9 @@ def run_visual_critic(
     wave: int = 1,
     active_lanes: Sequence[str] = (),
     claude_model: str | None = None,
-    max_turns: int = 15,
+    max_turns: int = 20,
+    quick: bool = False,
+    previous_review: Mapping[str, Any] | None = None,
     critic_fn: Callable[[Path, str], tuple[int, str]] | None = None,
     critic_command_override: str | None = None,
     paprika_root: Path | str | None = None,
@@ -3080,7 +3083,9 @@ def run_visual_critic(
             ("paprika3d/sourcing.json", 600),
         ],
     )
-    critic_prompt = (
+    critic_prompt = review.full_prompt(
+        wt, wave, lanes, boards_line + evidence_block + person_block + sheet_packet, previous_review,
+    ) if not quick else (
         f"You are the read-only Visual & Gameplay-Feel Coach for Wave {wave} of a Paprika Swarm three.js game.\n"
         f"Stay fast and focused (<= 11 tool calls, < 110s): `BRIEF.md`, `LOOK.md`, `CHARACTERS.md`, `DESIGN.md`, and `sourcing.json` are pre-compiled below. "
         f"Call paprika3d `open`, **`observe`**, `look` (plus `look` with `zoom` on hero/faces or `sheet` over a gameplay beat if needed), **`feel`** on at least one primary gameplay action from `DESIGN.md` (swing/serve/jump-combo), 1–2 `interact` passes, and `perf` "
@@ -3091,11 +3096,10 @@ def run_visual_critic(
         f"{critic_rubric}"
         f"{person_block}"
         f"{sheet_packet}"
-        f"Score overall (`score`), `controls_feel_score`, and `visual_score` strictly from 0.0 to 10.0 against EVERY BRIEF.md Must-Have item, EVERY `LOOK.md` `## Checks` line, `CHARACTERS.md` `Source:` fidelity, signature visual shader, `feel` reaction, and `interact` playability "
-        f"(strictly for Wave-2 coaching; promotion is judged separately by `paprika_eval_v2`). "
+        f"Quick check only. Give feedback without scoring the game. "
         f"List visual and gameplay-feel glitches worst-first, and assign concrete next-wave fix items mapped ONLY to these lane IDs: {', '.join(lanes)}.\n"
         f"Respond ONLY with valid JSON of shape:\n"
-        f'{{"score": 7.5, "controls_feel_score": 7.0, "visual_score": 8.0, "summary": "one sentence", '
+        f'{{"summary": "one sentence", '
         f'"glitches": ["..."], "lane_tasks": {{"lighting-look": ["..."], "player-controls": ["..."]}}}}'
     )
 
@@ -3118,6 +3122,8 @@ def run_visual_critic(
         env = filter_sandbox_env(None, replace(policy, env_allowlist=allowlist),
                                  agent_id=f"critic-{wave}" if critic_command_override is not None else "",
                                  extra_env={"SWARM_TASK": critic_prompt})
+        if review.codex_review(critic_command_override, quick):
+            env["PAPRIKA_REVIEW_DEADLINE_MS"] = str(int((time.time() + timeout_s) * 1000))
         rc, raw_out = 1, ""
         for _attempt in (1, 2):
             if _CANCEL_EVENT.is_set():
@@ -3137,7 +3143,11 @@ def run_visual_critic(
                 continue
             break
 
-    parsed = parse_critic_output(raw_out, lanes)
+    graded = not quick and review.valid_score(raw_out, rc)
+    try:
+        parsed = parse_critic_output(raw_out, lanes)
+    except (ValueError, TypeError):
+        parsed = parse_critic_output("", lanes)
     usage = parse_claude_json_usage(raw_out)
     head_sha = _git(wt, "rev-parse", "HEAD").stdout.strip()
     latest_shot = _latest_look_screenshot(wt)
@@ -3153,7 +3163,8 @@ def run_visual_critic(
             or (critic_fn is None and critic_command_override is None and bool(resolve_gemini_api_key()))
         )
 
-    opus_score = float(parsed.get("score") or 0.0)
+    use_decision = use_decision and graded
+    opus_score = float(parsed.get("score") or 0.0) if graded else None
     decision_grade: dict[str, Any] | None = None
     decision_error: str | None = None
     if use_decision and latest_shot is not None:
@@ -3209,6 +3220,10 @@ def run_visual_critic(
         **({"decision_error": decision_error} if decision_error else {}),
         **parsed,
     }
+    critique_record["review_kind"] = "full" if graded else "quick" if quick else "incomplete"
+    if not graded:
+        critique_record["score"] = None
+        critique_record["last_full_review"] = review.evidence(previous_review)
     critique_path = out_dir / f"wave-{wave}-critique.json"
     critique_path.write_text(json.dumps(critique_record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     (out_dir / f"wave-{wave}-critique-raw.txt").write_text(raw_out or "", encoding="utf-8")
@@ -3668,9 +3683,11 @@ def _append_swarm_progress(
             if critique.get("rob_rollback_to")
             else ""
         )
+        grade = (f"- Score: **`{critique['score']}/10`** (judge: `{critique.get('opus_score')}`{dec_line})"
+                 if critique.get("score") is not None else f"- {critique.get('review_kind')} review, unscored")
         blocks.append(
             f"### Critic {wave}\n\n"
-            f"- Score: **`{critique.get('score')}/10`** (Opus: `{critique.get('opus_score', critique.get('score'))}`{dec_line})\n"
+            f"{grade}\n"
             f"{rollback_line}"
             f"- Summary: {critique.get('summary') or '(none)'}\n"
             f"- Top glitches:\n{glitch_lines}"
@@ -3694,7 +3711,7 @@ def _write_swarm_report_md(repo_root: Path, result: Mapping[str, Any]) -> Path:
         f"- **Waves completed:** `{result.get('waves_completed')}`",
         f"- **Stop reason:** `{result.get('stop_reason') or 'completed_waves'}`",
         "",
-        "| Wave | Strategy | Score | Opus | Decision-1 | Checks | Merges | Wall (s) |",
+        "| Wave | Strategy | Score | Judge | Decision-1 | Checks | Merges | Wall (s) |",
         "|---:|---|---:|---:|---:|---|---:|---:|",
     ]
     for w in result.get("waves") or ():
@@ -3703,8 +3720,8 @@ def _write_swarm_report_md(repo_root: Path, result: Mapping[str, Any]) -> Path:
         sw = w.get("swarm") or {}
         chk = f"{dg.get('passed_count')}/{dg.get('total_checks')}" if dg else "-"
         lines.append(
-            f"| {w.get('wave')} | `{w.get('strategy') or '-'}` | {c.get('score', '-')} | "
-            f"{c.get('opus_score', c.get('score', '-'))} | {dg.get('calibrated_score', '-')} | "
+            f"| {w.get('wave')} | `{w.get('strategy') or '-'}` | {c.get('score') or c.get('review_kind', '-')} | "
+            f"{c.get('opus_score') or '-'} | {dg.get('calibrated_score', '-')} | "
             f"{chk} | {(sw.get('train_status') or {}).get('merged', '-')} | {sw.get('wall_s', '-')} |"
         )
     lines.append("")
@@ -5069,7 +5086,11 @@ def _run_paprika_swarm_impl(
         if not tasks:
             return run_swarm(repo, tasks, **kwargs)
         if control.note():
-            tasks = [replace(task, task=control.note() + task.task) if task.task else task for task in tasks]
+            # A repair is one small fix. Given the person's request too, it would do that instead.
+            tasks = [
+                replace(task, task=control.note() + task.task) if task.task and "-repair-" not in task.agent_id else task
+                for task in tasks
+            ]
         execution_backend = kwargs["backend"]
         attempts = []
         pending = tasks
@@ -5092,7 +5113,10 @@ def _run_paprika_swarm_impl(
                 kwargs["max_concurrency"] = min(wave_concurrency, len(pending))
             rate_limit_backend = _PaprikaRateLimitBackend(execution_backend)
             control.delivered(wave_idx)
-            result = rate_limit_backend.restore_outcomes(run_swarm(repo, pending, **{**kwargs, "backend": rate_limit_backend}))
+            result = rate_limit_backend.restore_outcomes(run_swarm(repo, pending, **{
+                **kwargs, "backend": rate_limit_backend,
+                "may_recover": lambda: not (_CANCEL_EVENT.is_set() or _budget_exceeded() or _wall_budget_exceeded()),
+            }))
             attempts.append(result)
             cur_board_usd = float((result.get("guardrails") or {}).get("swarm_spent_usd") or 0.0)
             if cur_board_usd < prev_board_worker_usd:
@@ -5488,6 +5512,7 @@ def _run_paprika_swarm_impl(
             if (
                 not has_open_reqs
                 and last_critique is not None
+                and last_critique.get('score') is not None
                 and not brief_diff
                 and not (last_critique.get("glitches") or last_critique.get("lane_tasks"))
             ):
@@ -5597,6 +5622,42 @@ def _run_paprika_swarm_impl(
                 "cancelled": True,
             })
             break
+
+        unmatched_events: list[dict[str, str]] = []
+        if structural_recheck:
+            game_head = _git(root, "rev-parse", "--verify", f"{integration_branch}^{{commit}}").stdout.strip()
+            unmatched_events = event_contract.new_unmatched_listeners(root, wave_start_sha, game_head)
+            if unmatched_events and not _budget_exceeded() and not _wall_budget_exceeded():
+                event_summary = run_wave(
+                    root,
+                    event_contract.build_event_repair_tasks(
+                        wave_idx, unmatched_events, event_contract.emitted_events(root, game_head),
+                        command=worker_command_override or build_claude_worker_command(
+                            model=claude_model, max_turns=max(1, min(max_turns, 8)), effort="low",
+                            strict_mcp=True, setting_sources="project,local", no_session_persistence=True,
+                        ),
+                    ),
+                    backend=eff_backend,
+                    base_ref=integration_branch,
+                    integration_branch=integration_branch,
+                    db_path=db_path,
+                    trace_path=trace_path,
+                    test_cmd=eff_test_cmd,
+                    run_tests=run_tests,
+                    resolver_fn=resolver_fn,
+                    watch_interval_s=watch_interval_s,
+                    install_claude_hooks=True,
+                    install_paprika_mcp=False,
+                    cleanup=cleanup,
+                    extra_env=extra_env,
+                    no_commit_retries=0,
+                )
+                if event_summary.get("train_status"):
+                    w_summary["train_status"] = event_summary["train_status"]
+                game_head = _git(root, "rev-parse", "--verify", f"{integration_branch}^{{commit}}").stdout.strip()
+                w_summary["event_repairs"] = {"found": unmatched_events}
+                unmatched_events = event_contract.new_unmatched_listeners(root, wave_start_sha, game_head)
+                w_summary["event_repairs"]["left"] = unmatched_events
 
         structural_mismatches: list[dict[str, Any]] = []
         structural_repairs: list[dict[str, Any]] = []
@@ -5794,8 +5855,14 @@ def _run_paprika_swarm_impl(
                         paprika_cmd=(*shlex.split(paprika_bin), "serve"),
                         shared_node_modules=shared_nm,
                     )
+                    remaining = None if deadline_ts is None else deadline_ts - time.monotonic()
+                    previous_review = None if brief_diff else last_critique
+                    quick = target_score is None and review.quick_check(
+                        previous_review, wave_idx, eff_max_waves, remaining, float(w_summary.get("wall_s") or 0),
+                    )
                     critique = run_visual_critic(
-                        root,
+                        root, quick=quick, previous_review=previous_review,
+                        timeout_s=review.timeout(critic_command_override, claude_model, quick, remaining),
                         integration_worktree=int_wt,
                         wave=wave_idx,
                         active_lanes=active_lane_ids,
@@ -5804,7 +5871,7 @@ def _run_paprika_swarm_impl(
                         critic_command_override=critic_command_override,
                         paprika_root=paprika_root,
                         prev_screenshot=prev_critic_shot,
-                        person_block=control.critic_block(),
+                        person_block=control.critic_block() + event_contract.critic_block(unmatched_events),
                     )
                     c_usage = (critique.get("usage") or {}) if isinstance(critique, Mapping) else {}
                     c_dg = (critique.get("decision_grade") or {}) if isinstance(critique, Mapping) else {}
@@ -5825,9 +5892,10 @@ def _run_paprika_swarm_impl(
                             note=str(critique.get("summary") or "")[:120],
                         )
                     score = float(critique.get("score") or 0.0)
-                    last_coach_score = score
+                    critic_valid = critique.get("score") is not None
+                    if critic_valid:
+                        last_coach_score = score
                     c_sha = str(critique.get("head_sha") or head_sha)
-                    critic_valid = critique.get("returncode") == 0 or critique.get("usage") is not None or critique.get("decision_grade") is not None
                     dg = critique.get("decision_grade") or {}
                     imp = dg.get("improved_over_prev") or {}
                     dec_improved = (
@@ -6117,13 +6185,13 @@ def _run_paprika_swarm_impl(
         all_reqs_green = bool(non_retired_reqs) and all(r.get("status") == "passing" for r in non_retired_reqs)
         _apply_new_limits()
         person_is_waiting = _person_is_waiting()
-        if not person_is_waiting and all_reqs_green and (
+        if not person_is_waiting and all_reqs_green and (critique is None or critique.get("score") is not None or promotion_mode == "external_gate") and (
             (promotion_mode == "external_gate" and promotion is not None and promotion.get("promoted"))
             or (promotion_mode != "external_gate" and (critique is None or not (critique.get("glitches") or critique.get("lane_tasks"))))
         ):
             stop_reason = "all_requirements_passing"
             break
-        if not person_is_waiting and critique is not None and target_score is not None and best_score >= float(target_score):
+        if not person_is_waiting and critique is not None and critique.get("score") is not None and target_score is not None and best_score >= float(target_score):
             dg_cur = critique.get("decision_grade") or {}
             if dg_cur.get("primary_failing_lane") == "none" or len(critique.get("glitches") or ()) <= 1:
                 stop_reason = "target_score_reached"

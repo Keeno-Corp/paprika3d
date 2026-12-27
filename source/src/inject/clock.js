@@ -418,7 +418,7 @@
     devClient: () => devClient,
     pause() { running = false; },
     resume() { booting = false; if (running) return; running = true; const c = ++chain; realRaf(t => { if (c === chain) { last = t; realRaf(pump(c)); } }); },
-    timescale(x) { scale = x; },
+    timescale(x) { if (x !== undefined) scale = x; return scale; },
     /** The least real ms between frames of a running clock (0: every real frame). */
     pace(ms) { pace = ms; },
     reseed,

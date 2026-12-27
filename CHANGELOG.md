@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.1 (2026-12-27)
+
+- `interact` with `record: "review"` shows up to 4.8 s of play as labelled pictures, 10 for each game second, so your agent can spot a flash, a limb that snaps or a body through the floor. In a test on one scene, agents found 12 of 12 such faults this way and none of 12 in the four pictures `record: true` shows.
+- `open` answers at once when a server returns an error page or the page has no script, instead of waiting 10 to 40 s for a game that cannot start.
+- When another Vite server that shares the same `node_modules` replaces its dependency cache (504 Outdated Optimize Dep), `open` with a `command` starts the dev server again once and names the lasting fix, a `cacheDir` of its own.
+- Basic usage summaries say why an `open` failed: page missing, code error, file missing, dev server failed, no scene, or a busy host. They still leave out arguments, project names and screenshots. Run `paprika3d usage disable` to turn summaries off, or set `DO_NOT_TRACK=1` before launch.
+- Faster `npx` installs and MCP startup: bundled skills now ship in one archive instead of hundreds of files, the embedded Rapier physics worker is compressed, Node compile caching is enabled, and `paprika3d serve` answers MCP tool, prompt and skill discovery before loading browser or tool runtimes.
+- Standalone MCP clients now receive `initialize` instructions covering the `open`, `look`, `interact` and `test` loop and the `paprika-make` prompt. `open` points to `model_audit` when a loaded `.glb` or `.gltf` model exceeds the 4 MB site budget, and missing-page or missing-file errors explain how to call `open`.
+- On Windows, headless Chrome 136 and newer launches cleanly when `USERPROFILE` is overridden in a sandboxed shell, and concurrent `state.json` updates retry transient `EPERM` lock contention.
+- Headless Chrome now launches with `--disable-audio-output` so exited browsers on macOS do not leave audio streams open in `coreaudiod`.
+- `paprika-loop-swarm` gives a worker's rejected change one more try on the updated game, and after each wave repairs listeners for events that no code sends.
+- Full swarm reviews use the same criteria as `paprika-loop`. Quick checks between them can suggest fixes, but no longer change the score or roll work back. Reviews by a Codex Astra model get up to 15 minutes, and a Codex review that is cut off is asked once more for its verdict.
+
 ## 0.9.0 (2026-12-25)
 
 - Run a browser play from a fresh page reload at each simulated FPS and see which rates pass. A state-driven controller can choose held keys each frame, and `watch` summarizes how selected state paths change.

@@ -1,4 +1,4 @@
-// @paprika3d/mp 0.9.0, written by paprika3d's open tool: ship it with the page; each open rewrites it unless it is newer
+// @paprika3d/mp 0.9.1, written by paprika3d's open tool: ship it with the page; each open rewrites it unless it is newer
 // every export's signature and docs: paprika-mp.d.ts beside this file
 var FAST_BACKPRESSURE_BYTES = 48000;
 var WEBRTC_CONNECT_TIMEOUT_MS = 4000;

@@ -14,6 +14,11 @@ import { isEnterprise } from "./enterprise.ts";
 import { readState } from "./state.ts";
 import type { LoopOptions } from "./loop.ts";
 
+// Enable Node's on-disk V8 compile cache when invoked directly as `bin.paprika3d` (`npx` / global install, bypassing hooks/start.js).
+if (!import.meta.filename.endsWith(".ts")) {
+  try { (await import("node:module")).enableCompileCache(); } catch {}
+}
+
 // Fast path for statusline polling (runs every 1-3 s in Claude Code, Antigravity and Codex): skip selfInstall and browser imports.
 if (process.argv[2] === "statusline") {
   const { statuslineCommand } = await import("./statusline.ts");
@@ -45,13 +50,11 @@ function selfInstall() {
 }
 // the Node build (src/cli.js) is bundled with its dependencies and ships the built runtime, geo, fx and store
 if (import.meta.filename.endsWith(".ts")) selfInstall();
-const { drewOn, openGame } = await import("./browser.ts");
-const { allKeypointsExecuted, check } = await import("./check.ts");
-const { guarded, runCheck, serve } = await import("./server.ts");
-const { rollout, usageCommand } = await import("./usage-consent.ts");
 
 const REPO = !process.env.PAPRIKA3D_CHANNEL;
-const USAGE = `usage: paprika3d <command>
+const usageText = async () => {
+  const { rollout } = await import("./usage-consent.ts");
+  return `usage: paprika3d <command>
   serve                      the MCP server on stdin/stdout
   statusline [--segment | --json | --codex-mcp] [--cwd DIR] [--session ID] [--plain]
                              render live paprika3d activity for Claude Code, Antigravity or Codex status lines
@@ -101,20 +104,27 @@ ${REPO ? `  contract-lint <files...>   check game contract files against the for
                              alone (a sandboxed one, the judge outside it). A session over 40 turns compacts at 30%
                              of its window (CLAUDE_AUTOCOMPACT_PCT_OVERRIDE, unless set).
 `;
+};
 
 const [cmd, ...args] = process.argv.slice(2);
 const flag = (name: string) => args.includes(name);
 const value = (name: string) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 
 switch (REPO || !["contract-lint", "bench"].includes(cmd!) ? cmd : undefined) {
-  case "usage":
+  case "usage": {
+    const { usageCommand } = await import("./usage-consent.ts");
     try { await usageCommand(args); }
     catch (e) { console.error((e as Error).message); process.exitCode = 1; }
     break;
-  case "serve":
+  }
+  case "serve": {
+    const { serve } = await import("./mcp-serve.ts");
     await serve();
     break;
+  }
   case "check": {
+    const { allKeypointsExecuted, check } = await import("./check.ts");
+    const { drewOn, guarded, openGame, runCheck } = await import("./server.ts");
     const dir = resolve(value("--cwd") ?? "."), url = value("--url"), command = value("--command"), ci = flag("--ci"), json = flag("--json");
     const hasContractFlag = flag("--contract");
     const rawContract = value("--contract");
@@ -231,7 +241,7 @@ switch (REPO || !["contract-lint", "bench"].includes(cmd!) ? cmd : undefined) {
     break;
   }
   case "contract-lint": {
-    if (!args.length) { console.error(USAGE); process.exit(1); }
+    if (!args.length) { console.error(await usageText()); process.exit(1); }
     let bad = 0;
     for (const f of args) {
       let errs: string[];
@@ -325,7 +335,7 @@ switch (REPO || !["contract-lint", "bench"].includes(cmd!) ? cmd : undefined) {
   }
   case "loop": {
     const file = value("--prompt-file"), prompt = value("--prompt") ?? (file ? readFileSync(file, "utf8") : undefined), minutes = Number(value("--minutes"));
-    if (!prompt || !(minutes > 0)) { console.error(USAGE); process.exit(1); }
+    if (!prompt || !(minutes > 0)) { console.error(await usageText()); process.exit(1); }
     const agent = value("--agent");
     if (agent !== undefined && agent !== "claude" && agent !== "agy" && agent !== "codex") {
       console.error(`paprika3d loop: --agent must be claude, agy or codex, not ${agent}`); process.exit(1);
@@ -361,6 +371,6 @@ switch (REPO || !["contract-lint", "bench"].includes(cmd!) ? cmd : undefined) {
     break;
   }
   default:
-    console.error(USAGE);
+    console.error(await usageText());
     process.exit(1);
 }

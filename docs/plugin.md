@@ -44,7 +44,7 @@ Models for the page: found, built in code, seen and checked.
 
 | Tool | Reach for it when | What it does |
 |---|---|---|
-| `interact` | You need to play an interaction the request names | Plays keys, mouse, touch, wheel, scroll, resize and clock steps on exact frames, and reports what changed in the state. `{ state }` and `until` steps; `trace` and `expect` options beside `steps`; `save` keeps the play as a check; `record: true` makes a real-time GIF |
+| `interact` | You need to play an interaction the request names | Plays keys, mouse, touch, wheel, scroll, resize and clock steps on exact frames, and reports what changed in the state. `{ state }` and `until` steps; `trace` and `expect` options beside `steps`; `save` keeps the play as a check; `record: true` makes a real-time GIF, and `record: "review"` shows 10 labelled moments a game second |
 | `feel` | You need to know whether a hit, pickup or win lands on screen | Measures camera shake, scale pops, eased moves versus teleports, flashes, particles, spawns, HUD ticks and sounds after the steps |
 | `test` | After an edit that could break an earlier feature | Reruns every saved check from a fresh reload, reporting each check as it finishes; `only` runs the named checks |
 

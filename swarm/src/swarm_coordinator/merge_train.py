@@ -22,11 +22,12 @@ import inspect
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import threading
 import time
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, Mapping
 
 from swarm_coordinator.board import DeterministicBoard, _path_matches_pattern
 from swarm_coordinator.git_snoop import (
@@ -46,6 +47,96 @@ from swarm_coordinator.merge_resolver import (
 from swarm_coordinator.symbols import extract_file_surface
 
 ResolverCallback = Callable[..., Any]
+RejectionRepairCallback = Callable[[dict[str, Any]], Any]
+
+_TS_SIGNATURE_ERROR_RE = re.compile(
+    r"\b(TS2554|TS2555|TS2345|TS2339|TS2305|TS2551|TS2741|TS2322|TS2769|TS2353|TS2614|TS2304|TS2307)\b"
+)
+_TS_ERROR_PATH_RE = re.compile(
+    r"^\s*([^\s:(][^:(\n]*?\.(?:tsx?|jsx?|mjs|cjs))(?:\(\d+,\d+\)|:\d+:\d+)\s*[-:]?\s*error\s+(TS\d+)",
+    re.MULTILINE,
+)
+_PY_SIGNATURE_ERROR_RE = re.compile(
+    r"\b(TypeError|ImportError|AttributeError|NameError)\b"
+)
+_PY_ERROR_PATH_RE = re.compile(r'File "([^"]+\.py)", line \d+')
+_OPERATOR_BLOCK_STRATEGIES = frozenset({"operator_blocked", "tombstone_blocked", "sealed_path_blocked"})
+
+
+def classify_rejection_error(error: str, *, worktree: Path | None = None) -> dict[str, Any]:
+    """Classify a merge-train verification failure and extract signature error codes & failing paths."""
+    text = str(error or "")
+    codes: set[str] = set(_TS_SIGNATURE_ERROR_RE.findall(text))
+    for py_err in _PY_SIGNATURE_ERROR_RE.findall(text):
+        codes.add(py_err)
+
+    raw_paths: list[str] = []
+    for match in _TS_ERROR_PATH_RE.finditer(text):
+        raw_paths.append(match.group(1).strip())
+        codes.add(match.group(2).strip())
+    for match in _PY_ERROR_PATH_RE.finditer(text):
+        raw_paths.append(match.group(1).strip())
+
+    wt_resolved = worktree.resolve() if worktree is not None else None
+    failing_paths: list[str] = []
+    seen: set[str] = set()
+    for raw in raw_paths:
+        norm = raw.replace("\\", "/").lstrip("./")
+        if wt_resolved is not None and os.path.isabs(raw):
+            try:
+                norm = Path(raw).resolve().relative_to(wt_resolved).as_posix()
+            except ValueError:
+                continue
+        if norm and norm not in seen:
+            seen.add(norm)
+            failing_paths.append(norm)
+
+    return {
+        "is_signature_error": bool(codes),
+        "error_codes": sorted(codes),
+        "failing_paths": failing_paths,
+    }
+
+
+def _abort_merge_preserve_untracked(wt: Path, orig_head: str) -> None:
+    """Abort an in-progress merge and restore tracked files without deleting untracked worker files."""
+    _git(wt, "merge", "--abort")
+    if orig_head:
+        _git(wt, "reset", "--hard", orig_head)
+
+
+def _rebase_worktree_onto_target(wt: Path, target_sha: str) -> tuple[bool, str]:
+    """Sync a clean worker worktree with ``target_sha`` via a fast-forward-preserving merge (with AST fallback)."""
+    if _git(wt, "status", "--porcelain", "-uno").stdout.strip():
+        return False, "dirty_worktree"
+    cur_head = _git(wt, "rev-parse", "HEAD").stdout.strip()
+    if cur_head == target_sha or is_ancestor(wt, target_sha, cur_head):
+        return True, "already_based"
+
+    mg = _git(wt, "-c", "merge.conflictStyle=diff3", "merge", "--no-commit", "--no-ff", target_sha)
+    conflicting = [
+        p.strip()
+        for p in _git(wt, "diff", "--name-only", "--diff-filter=U").stdout.splitlines()
+        if p.strip()
+    ]
+    strategy = "merged"
+    if conflicting:
+        ast_res = try_ast_disjoint_merge(wt, conflicting)
+        if ast_res.get("all_resolved") and not list_conflict_marker_paths(wt):
+            strategy = "ast_merged"
+        else:
+            _abort_merge_preserve_untracked(wt, cur_head)
+            return False, "rebase_conflict"
+    elif mg.returncode != 0 or list_conflict_marker_paths(wt):
+        _abort_merge_preserve_untracked(wt, cur_head)
+        return False, "rebase_conflict"
+
+    _stage_worktree(wt)
+    c_proc = _git_commit_no_edit(wt, f"swarm-rebase: sync integration@{target_sha[:8]}")
+    if c_proc.returncode != 0:
+        _abort_merge_preserve_untracked(wt, cur_head)
+        return False, "rebase_commit_failed"
+    return True, strategy
 
 
 def _run_custom_test_cmd(
@@ -249,6 +340,7 @@ def _stage_worktree(wt: Path) -> None:
         ":!node_modules",
         ":!.mcp.json",
         ":!.claude/settings.local.json",
+        ":!.claude/swarm-sidecar.mcp.json",
     )
 
 
@@ -1674,3 +1766,436 @@ class CheckpointMergeTrain:
 
     def status(self) -> dict[str, Any]:
         return self.board.get_integration_state()
+
+    def _try_mechanical_caller_repair(
+        self,
+        wt: Path,
+        *,
+        wave_base: str | None,
+        cur_head: str,
+        agent_id: str,
+        delta_paths: list[str],
+        python_bin: str,
+        run_tests: bool,
+        test_cmd: str | None,
+        test_timeout: float,
+    ) -> tuple[bool, list[str]]:
+        """Attempt zero-LLM mechanical AST caller repair in ``wt`` and commit only if verification passes."""
+        if not wave_base:
+            return False, []
+        try:
+            from swarm_coordinator.caller_repair import (
+                _try_mechanical_js_repair,
+                _try_mechanical_python_repair,
+            )
+            from swarm_coordinator.import_graph import is_structural_js
+            from swarm_coordinator.structural_contract import reconcile_landed_contracts
+        except Exception:
+            return False, []
+
+        try:
+            mismatches = reconcile_landed_contracts(wt, wave_base, cur_head)
+        except Exception:
+            return False, []
+        if not mismatches:
+            return False, []
+
+        by_caller: dict[str, list[dict[str, Any]]] = {}
+        for item in mismatches:
+            caller = str(item.get("caller") or "").strip()
+            if not caller or self.board.match_sealed_path(caller) is not None:
+                continue
+            by_caller.setdefault(caller, []).append(item)
+
+        modified: list[str] = []
+        for caller, caller_mismatches in by_caller.items():
+            repaired_src: str | None = None
+            try:
+                if is_structural_js(caller):
+                    js_res = _try_mechanical_js_repair(wt, caller, caller_mismatches, cur_head, wave_base=wave_base)
+                    if js_res is not None:
+                        repaired_src = js_res[0]
+                elif caller.endswith(".py"):
+                    repaired_src = _try_mechanical_python_repair(
+                        wt, caller, caller_mismatches, wave_base=wave_base
+                    )
+            except Exception:
+                repaired_src = None
+            if repaired_src is not None:
+                target_file = wt / caller
+                try:
+                    if target_file.is_file() and target_file.read_text(encoding="utf-8") != repaired_src:
+                        target_file.write_text(repaired_src, encoding="utf-8")
+                        modified.append(caller)
+                except OSError:
+                    continue
+
+        if not modified:
+            return False, []
+
+        v_res = self._verify_tree(
+            wt,
+            sorted(set(delta_paths) | set(modified)),
+            python_bin=python_bin,
+            run_tests=run_tests,
+            test_cmd=test_cmd,
+            test_timeout=test_timeout,
+        )
+        if not v_res.get("passed"):
+            _git(wt, "checkout", "--", *modified)
+            return False, []
+
+        _git(wt, "add", "--", *modified)
+        c_proc = _git_commit_no_edit(wt, f"swarm-train: mechanical caller-repair ({agent_id})")
+        if c_proc.returncode != 0:
+            _git(wt, "reset", "--hard", cur_head)
+            return False, []
+        return True, modified
+
+    def recover_rejected_checkpoints(
+        self,
+        *,
+        worker_worktrees: Mapping[str, Path | str] | None = None,
+        wave_base: str | None = None,
+        repair_fn: RejectionRepairCallback | None = None,
+        python_bin: str = sys.executable,
+        resolver_fn: ResolverCallback | None = None,
+        run_tests: bool = True,
+        test_cmd: str | None = None,
+        test_timeout: float = 90.0,
+        max_rounds: int = 2,
+    ) -> dict[str, Any]:
+        """Bounded post-rejection rebase-and-recheck + caller-repair loop for failed checkpoints.
+
+        Recovers two real-world concurrent-edit breakages without loosening the merge-train gate:
+        1. Out-of-order commits (consumer landed before provider): rebasing onto the updated
+           ``integration_head`` makes ``tsc``/tests pass with zero edits.
+        2. Concurrent API signature changes (e.g. ``TS2554``): rebases the rejected worktree onto
+           ``integration_head``, attempts zero-LLM mechanical AST caller repair, then falls back
+           to the pluggable ``repair_fn`` callback, re-verifies, commits, re-enqueues, and drains.
+        """
+        cap = max(0, int(max_rounds))
+        wt_map: dict[str, Path] = {}
+        if worker_worktrees:
+            for aid, path_val in worker_worktrees.items():
+                p = Path(path_val).resolve()
+                if p.is_dir():
+                    wt_map[str(aid)] = p
+        snap = self.board.snapshot() if worker_worktrees is None else {}
+        for aid, info in (snap.get("agents") or {}).items():
+            if str(aid) in wt_map:
+                continue
+            wt_str = str(info.get("worktree") or "").strip()
+            if wt_str and Path(wt_str).is_dir():
+                wt_map[str(aid)] = Path(wt_str).resolve()
+
+        events: list[dict[str, Any]] = []
+        attempted_keys: set[tuple[str, str, str]] = set()
+        rounds_run = 0
+        total_attempted = 0
+        total_recovered = 0
+
+        for round_idx in range(1, cap + 1):
+            st = self.board.get_integration_state(limit=200)
+            int_head = str(st.get("integration_head") or "").strip()
+            if not int_head:
+                break
+
+            latest_by_agent: dict[str, dict[str, Any]] = {}
+            for row in st.get("recent_items") or []:
+                aid = str(row.get("agent_id") or "").strip()
+                if aid and aid not in latest_by_agent:
+                    latest_by_agent[aid] = row
+
+            failed_items = [
+                (aid, row)
+                for aid, row in latest_by_agent.items()
+                if str(row.get("status") or "") == "failed"
+                and str(row.get("strategy") or "") not in _OPERATOR_BLOCK_STRATEGIES
+                and aid in wt_map
+            ]
+            if not failed_items:
+                break
+
+            rounds_run = round_idx
+            requeued_any = False
+
+            for aid, row in failed_items:
+                wt = wt_map[aid]
+                item_lane = str(row.get("lane") or "").strip()
+                target_head = int_head
+                if item_lane:
+                    try:
+                        lane_wt, _lane_br = self.ensure_lane_worktree(item_lane)
+                        lane_head = _git(lane_wt, "rev-parse", "HEAD").stdout.strip()
+                        if lane_head:
+                            target_head = lane_head
+                    except Exception:  # noqa: BLE001
+                        target_head = int_head
+
+                pre_sha = _git(wt, "rev-parse", "HEAD").stdout.strip()
+                if not pre_sha or is_ancestor(wt, pre_sha, target_head):
+                    continue
+                attempt_key = (aid, pre_sha, target_head)
+                if attempt_key in attempted_keys:
+                    continue
+                attempted_keys.add(attempt_key)
+                total_attempted += 1
+
+                rejection_error = str(row.get("error") or "")
+                branch = str(row.get("branch") or "")
+                delta_paths = list(row.get("paths") or [])
+
+                ok_rebase, rebase_strategy = _rebase_worktree_onto_target(wt, target_head)
+                if not ok_rebase:
+                    ev = {
+                        "round": round_idx,
+                        "agent_id": aid,
+                        "branch": branch,
+                        "outcome": rebase_strategy,
+                        "rebased": False,
+                    }
+                    events.append(ev)
+                    self._emit_train_trace({"kind": "rejection_recovery", **ev})
+                    continue
+
+                rebased_head = _git(wt, "rev-parse", "HEAD").stdout.strip()
+                rebased_delta = sorted(
+                    {
+                        p.strip()
+                        for p in _git(wt, "diff", "--name-only", f"{target_head}..{rebased_head}").stdout.splitlines()
+                        if p.strip()
+                    }
+                    | set(delta_paths)
+                )
+
+                # Step 1: Recheck after sync — handles out-of-order commits with zero edits.
+                v_recheck = self._verify_tree(
+                    wt,
+                    rebased_delta,
+                    python_bin=python_bin,
+                    run_tests=run_tests,
+                    test_cmd=test_cmd,
+                    test_timeout=test_timeout,
+                )
+                if v_recheck.get("passed"):
+                    enq = self.enqueue(aid, wt, require_clean=True, push=bool(self.remote), lane=item_lane)
+                    requeued = bool(enq.get("queued"))
+                    requeued_any = requeued_any or requeued
+                    ev = {
+                        "round": round_idx,
+                        "agent_id": aid,
+                        "branch": branch,
+                        "outcome": "rebased_green",
+                        "rebase_strategy": rebase_strategy,
+                        "commit_sha": rebased_head,
+                        "requeued": requeued,
+                    }
+                    events.append(ev)
+                    self._emit_train_trace({"kind": "rejection_recovery", **ev})
+                    continue
+
+                recheck_err = str(
+                    v_recheck.get("output") or f"post-rebase verify failed (exit {v_recheck.get('returncode')})"
+                )
+                recheck_cls = classify_rejection_error(recheck_err, worktree=wt)
+
+                # Step 2: Zero-LLM mechanical AST caller repair.
+                mech_ok, mech_paths = self._try_mechanical_caller_repair(
+                    wt,
+                    wave_base=wave_base or target_head,
+                    cur_head=rebased_head,
+                    agent_id=aid,
+                    delta_paths=rebased_delta,
+                    python_bin=python_bin,
+                    run_tests=run_tests,
+                    test_cmd=test_cmd,
+                    test_timeout=test_timeout,
+                )
+                if mech_ok:
+                    new_sha = _git(wt, "rev-parse", "HEAD").stdout.strip()
+                    enq = self.enqueue(aid, wt, require_clean=True, push=bool(self.remote), lane=item_lane)
+                    requeued = bool(enq.get("queued"))
+                    requeued_any = requeued_any or requeued
+                    ev = {
+                        "round": round_idx,
+                        "agent_id": aid,
+                        "branch": branch,
+                        "outcome": "mechanical_repaired",
+                        "rebase_strategy": rebase_strategy,
+                        "repaired_paths": mech_paths,
+                        "error_codes": recheck_cls["error_codes"],
+                        "commit_sha": new_sha,
+                        "requeued": requeued,
+                    }
+                    events.append(ev)
+                    self._emit_train_trace({"kind": "rejection_recovery", **ev})
+                    continue
+
+                # Step 3: Pluggable caller-repair callback (e.g. focused TS2554 worker repair pass).
+                if repair_fn is None:
+                    _git(wt, "reset", "--hard", pre_sha)
+                    ev = {
+                        "round": round_idx,
+                        "agent_id": aid,
+                        "branch": branch,
+                        "outcome": "recheck_failed_no_repair_fn",
+                        "rebase_strategy": rebase_strategy,
+                        "error_codes": recheck_cls["error_codes"],
+                        "failing_paths": recheck_cls["failing_paths"],
+                    }
+                    events.append(ev)
+                    self._emit_train_trace({"kind": "rejection_recovery", **ev})
+                    continue
+
+                repair_ctx: dict[str, Any] = {
+                    "agent_id": aid,
+                    "branch": branch,
+                    "worktree": wt,
+                    "integration_head": target_head,
+                    "commit_sha": rebased_head,
+                    "rejection_error": rejection_error,
+                    "recheck_error": recheck_err,
+                    "error_codes": list(recheck_cls["error_codes"]),
+                    "failing_paths": list(recheck_cls["failing_paths"]),
+                    "delta_paths": list(rebased_delta),
+                    "round": round_idx,
+                }
+                try:
+                    repair_fn(repair_ctx)
+                except Exception as exc:  # noqa: BLE001
+                    _git(wt, "reset", "--hard", pre_sha)
+                    ev = {
+                        "round": round_idx,
+                        "agent_id": aid,
+                        "branch": branch,
+                        "outcome": "repair_callback_error",
+                        "error": repr(exc)[:300],
+                    }
+                    events.append(ev)
+                    self._emit_train_trace({"kind": "rejection_recovery", **ev})
+                    continue
+
+                # Check sealed paths across both committed and uncommitted changes since rebased_head.
+                changed_since = {
+                    p.strip()
+                    for p in _git(wt, "diff", "--name-only", rebased_head).stdout.splitlines()
+                    if p.strip()
+                }
+                sealed_hit = [
+                    p for p in sorted(changed_since) if self.board.match_sealed_path(p, record_deny=True) is not None
+                ]
+                if sealed_hit:
+                    _git(wt, "reset", "--hard", pre_sha)
+                    ev = {
+                        "round": round_idx,
+                        "agent_id": aid,
+                        "branch": branch,
+                        "outcome": "repair_sealed_violation",
+                        "sealed_paths": sealed_hit,
+                    }
+                    events.append(ev)
+                    self._emit_train_trace({"kind": "rejection_recovery", **ev})
+                    continue
+
+                if _git(wt, "status", "--porcelain", "-uno").stdout.strip():
+                    _stage_worktree(wt)
+                    c_proc = _git_commit_no_edit(wt, f"swarm-train: caller-repair {aid} (round {round_idx})")
+                    if c_proc.returncode != 0:
+                        _git(wt, "reset", "--hard", pre_sha)
+                        ev = {
+                            "round": round_idx,
+                            "agent_id": aid,
+                            "branch": branch,
+                            "outcome": "repair_commit_failed",
+                        }
+                        events.append(ev)
+                        self._emit_train_trace({"kind": "rejection_recovery", **ev})
+                        continue
+
+                after_head = _git(wt, "rev-parse", "HEAD").stdout.strip()
+                if after_head == rebased_head:
+                    _git(wt, "reset", "--hard", pre_sha)
+                    ev = {
+                        "round": round_idx,
+                        "agent_id": aid,
+                        "branch": branch,
+                        "outcome": "repair_no_change",
+                        "error_codes": recheck_cls["error_codes"],
+                    }
+                    events.append(ev)
+                    self._emit_train_trace({"kind": "rejection_recovery", **ev})
+                    continue
+
+                v_after = self._verify_tree(
+                    wt,
+                    sorted(set(rebased_delta) | changed_since),
+                    python_bin=python_bin,
+                    run_tests=run_tests,
+                    test_cmd=test_cmd,
+                    test_timeout=test_timeout,
+                )
+                if not v_after.get("passed"):
+                    _git(wt, "reset", "--hard", pre_sha)
+                    ev = {
+                        "round": round_idx,
+                        "agent_id": aid,
+                        "branch": branch,
+                        "outcome": "repair_verify_failed",
+                        "error_codes": recheck_cls["error_codes"],
+                    }
+                    events.append(ev)
+                    self._emit_train_trace({"kind": "rejection_recovery", **ev})
+                    continue
+
+                enq = self.enqueue(aid, wt, require_clean=True, push=bool(self.remote), lane=item_lane)
+                requeued = bool(enq.get("queued"))
+                requeued_any = requeued_any or requeued
+                ev = {
+                    "round": round_idx,
+                    "agent_id": aid,
+                    "branch": branch,
+                    "outcome": "callback_repaired",
+                    "rebase_strategy": rebase_strategy,
+                    "repaired_paths": sorted(changed_since),
+                    "error_codes": recheck_cls["error_codes"],
+                    "commit_sha": after_head,
+                    "requeued": requeued,
+                }
+                events.append(ev)
+                self._emit_train_trace({"kind": "rejection_recovery", **ev})
+
+            if not requeued_any:
+                break
+
+            drain_results = self.drain(
+                python_bin=python_bin,
+                resolver_fn=resolver_fn,
+                run_tests=run_tests,
+                test_cmd=test_cmd,
+                test_timeout=test_timeout,
+            )
+            merged_in_round = sum(1 for r in drain_results if r.get("status") == "merged")
+            total_recovered += merged_in_round
+            if merged_in_round == 0:
+                break
+
+        final_st = self.board.get_integration_state(limit=200)
+        if "unresolved_failed_agents" in final_st:
+            remaining_failed = sorted(str(a) for a in (final_st.get("unresolved_failed_agents") or []))
+        else:
+            final_latest: dict[str, dict[str, Any]] = {}
+            for row in final_st.get("recent_items") or []:
+                aid = str(row.get("agent_id") or "").strip()
+                if aid and aid not in final_latest:
+                    final_latest[aid] = row
+            remaining_failed = sorted(
+                aid for aid, row in final_latest.items() if str(row.get("status") or "") == "failed"
+            )
+        return {
+            "rounds": rounds_run,
+            "attempted": total_attempted,
+            "recovered": total_recovered,
+            "remaining_failed": remaining_failed,
+            "events": events,
+        }

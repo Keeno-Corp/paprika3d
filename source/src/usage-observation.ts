@@ -1,4 +1,4 @@
-import { basic, basicBit, bit, dateUTC, detailBit, empty, toolBit, type Basic, type Detail, type Flags } from "./public-usage.ts";
+import { basic, basicBit, bit, dateUTC, detailBit, empty, toolBit, type Basic, type Detail, type Flags, type OpenWhy } from "./public-usage.ts";
 
 type Failure = "refused" | "noPage" | "timeout" | "browser" | "cancelled" | "otherError" | "evalThrow" | "openLoad" | "noGame" | "navigated" | "slotFull";
 type Retry = { day: string; pending: number; page?: WeakRef<object> | null; observed?: boolean; overlap?: boolean };
@@ -12,6 +12,7 @@ export class UsageCall {
   private retry?: Retry;
   private slot?: { game: object | null };
   private failure: Failure = "otherError";
+  private why?: OpenWhy;
   private pageTypes = 0;
   private openedPage?: object;
 
@@ -68,7 +69,7 @@ export class UsageCall {
     this.flags.basic |= basicBit(flag);
     if (this.diagnostic && detailBit(flag as Detail)) this.flags.details |= detailBit(flag as Detail);
   }
-  fail(flag: Exclude<Failure, "refused" | "cancelled" | "otherError">) { this.failure = flag; }
+  fail(flag: Exclude<Failure, "refused" | "cancelled" | "otherError">, why?: OpenWhy) { this.failure = flag; this.why = why; }
 
   finish(reply: { isError?: boolean; content: { type: string; data?: string }[] } | undefined,
     cancelled: boolean, refused: boolean, now = Date.now(), diagnostics = this.diagnostic): Flags {
@@ -88,6 +89,7 @@ export class UsageCall {
     } else {
       f.errors = f.tried;
       this.noteOutcome(cancelled ? "cancelled" : refused ? "refused" : this.failure);
+      if (this.why && this.failure === "openLoad" && !cancelled && !refused) this.noteOutcome(this.why);
       if (this.tool === "test" && !(f.details & detailBit("testEmpty"))) {
         f.details &= ~(detailBit("testPassed") | detailBit("testFailed"));
         this.note("testIncomplete");

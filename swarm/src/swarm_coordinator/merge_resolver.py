@@ -34,6 +34,25 @@ _MARKER_END_RE = re.compile(r"^>{7}\s")
 _ANY_MARKER_RE = re.compile(r"^(?:<{7}\s|\|{7}\s|>{7}\s)", re.MULTILINE)
 _GENERIC_STEMS = frozenset({"__init__", "init", "utils", "util", "base", "types", "main", "core", "common", "helpers", "compat"})
 _DOC_EXTS = frozenset({".md", ".rst", ".txt"})
+_JS_TS_EXTS = frozenset({".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"})
+_RUST_EXTS = frozenset({".rs"})
+
+_JS_EXPORT_STAR_RE = re.compile(
+    r"^\s*export\s+(?P<is_type>type\s+)?\*(?:\s+as\s+(?P<alias>[A-Za-z_$][A-Za-z0-9_$]*))?\s+from\s+(?P<q>['\"])(?P<mod>[^'\"]+)(?P=q)\s*;?\s*$"
+)
+_JS_EXPORT_FROM_LINE_RE = re.compile(
+    r"^\s*export\s+(?P<is_type>type\s+)?\{(?P<body>[^{}]+)\}\s+from\s+(?P<q>['\"])(?P<mod>[^'\"]+)(?P=q)\s*;?\s*$"
+)
+_JS_EXPORT_BRACE_BLOCK_RE = re.compile(
+    r"^(?P<indent>[ \t]*)(?P<prefix>export\s+(?:type\s+)?)\{(?P<body>[^{}]*)\}(?P<suffix>(?:\s+from\s+['\"][^'\"]+['\"])?\s*;?)\s*$",
+    re.DOTALL,
+)
+_JS_EXPORT_SPEC_RE = re.compile(
+    r"^(?P<is_type>type\s+)?(?P<name>[A-Za-z_$][A-Za-z0-9_$]*)(?:\s+as\s+(?P<alias>[A-Za-z_$][A-Za-z0-9_$]*))?$"
+)
+_RUST_PUB_MOD_RE = re.compile(
+    r"^\s*(?P<vis>pub(?:\([^)]+\))?)\s+mod\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*;\s*$"
+)
 
 
 @dataclass(frozen=True)
@@ -135,6 +154,68 @@ def find_conflict_hunks(
     return hunks
 
 
+def _find_in_progress_duplicate_symbol_conflicts(
+    repo_dir: Path,
+    already_bad: set[str],
+) -> list[str]:
+    """During an active ``git merge --no-commit`` (when ``MERGE_HEAD`` exists), detect Python
+    files touched by both ``HEAD`` and ``MERGE_HEAD`` whose merged worktree content silently
+    introduces a duplicate function/method/class definition in the same module or class scope."""
+    mh_proc = _git(repo_dir, "rev-parse", "--verify", "-q", "MERGE_HEAD")
+    if mh_proc.returncode != 0:
+        return []
+    merge_head = mh_proc.stdout.strip()
+    ours_head = _git(repo_dir, "rev-parse", "--verify", "-q", "HEAD").stdout.strip()
+    if not merge_head or not ours_head:
+        return []
+    merge_base = _git(repo_dir, "merge-base", ours_head, merge_head).stdout.strip()
+    if not merge_base:
+        return []
+    ours_delta = {
+        p.strip()
+        for p in _git(repo_dir, "diff", "--name-only", f"{merge_base}..{ours_head}").stdout.splitlines()
+        if p.strip()
+    }
+    if not ours_delta:
+        return []
+    theirs_delta = {
+        p.strip()
+        for p in _git(repo_dir, "diff", "--name-only", f"{merge_base}..{merge_head}").stdout.splitlines()
+        if p.strip()
+    }
+    both_touched = sorted(
+        p for p in (ours_delta & theirs_delta) if p.endswith(".py") and p not in already_bad
+    )
+    if not both_touched:
+        return []
+
+    try:
+        from swarm_coordinator.rcu_overlay import _py_introduces_duplicate_scope_symbol
+    except ImportError:
+        return []
+
+    dup_paths: list[str] = []
+    for rel in both_touched:
+        fp = repo_dir / rel
+        if not fp.is_file() or fp.stat().st_size > 1_000_000:
+            continue
+        try:
+            merged_src = fp.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        ours_proc = _git(repo_dir, "show", f"{ours_head}:{rel}")
+        theirs_proc = _git(repo_dir, "show", f"{merge_head}:{rel}")
+        if ours_proc.returncode != 0 or theirs_proc.returncode != 0:
+            continue
+        ours_src = ours_proc.stdout
+        theirs_src = theirs_proc.stdout
+        if merged_src == ours_src or merged_src == theirs_src:
+            continue
+        if _py_introduces_duplicate_scope_symbol(merged_src, ours_src, theirs_src):
+            dup_paths.append(rel)
+    return dup_paths
+
+
 def list_conflict_marker_paths(repo_dir: Path, base_commit: str | None = None) -> list[str]:
     """Return paths containing unresolved Git conflict markers (on-disk or committed vs `base_commit`)."""
     bad: list[str] = []
@@ -171,6 +252,9 @@ def list_conflict_marker_paths(repo_dir: Path, base_commit: str | None = None) -
                 elif line.startswith("+") and not line.startswith("+++"):
                     if _ANY_MARKER_RE.match(line[1:]) and cur_path and cur_path not in bad:
                         bad.append(cur_path)
+    for rel in _find_in_progress_duplicate_symbol_conflicts(repo_dir, set(bad)):
+        if rel not in bad:
+            bad.append(rel)
     return bad
 
 
@@ -252,17 +336,20 @@ def _merge_empty_base_hunk(ours: list[str], theirs: list[str]) -> list[str]:
             and (
                 (last_s.endswith(("'", '"')) and t_strip.startswith(("'", '"')))
                 or (
-                    re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", last_s.strip())
-                    and re.match(r"^[A-Za-z_][A-Za-z0-9_]*,?$", t_strip)
+                    re.match(r"^[A-Za-z_][A-Za-z0-9_.]*$", last_s.strip())
+                    and re.match(r"^[A-Za-z_][A-Za-z0-9_.]*,?$", t_strip)
                 )
             )
         ):
             combined[last_nonblank] = last_s + ","
 
     ours_set = {ln.strip() for ln in combined if ln.strip()}
+    ours_norm_set = {ln.strip().rstrip(",") for ln in combined if ln.strip()}
     for ln in theirs:
         s = ln.strip()
         if s and s in ours_set and (s.startswith(("import ", "from ")) or s.startswith(("'", '"'))):
+            continue
+        if s and s.rstrip(",") in ours_norm_set and re.match(r"^[A-Za-z_][A-Za-z0-9_.]*,?$", s):
             continue
         combined.append(ln)
     return combined
@@ -329,8 +416,91 @@ def _try_merge_import_from(ours: list[str], base: list[str], theirs: list[str]) 
     return out
 
 
-def _try_merge_string_list_assign(ours: list[str], base: list[str], theirs: list[str]) -> list[str] | None:
-    """Merge 3-way additive string-list/tuple assignments such as `__all__ = [...]`."""
+def _attr_chain(node: ast.AST) -> str | None:
+    """Return dotted identifier string for a Name or pure Attribute chain rooted at Name."""
+    parts: list[str] = []
+    cur: ast.AST = node
+    while isinstance(cur, ast.Attribute):
+        parts.append(cur.attr)
+        cur = cur.value
+    if isinstance(cur, ast.Name):
+        parts.append(cur.id)
+        return ".".join(reversed(parts))
+    return None
+
+
+def _merge_keyed_sequence(
+    base_items: list[tuple[Any, Any]],
+    ours_items: list[tuple[Any, Any]],
+    theirs_items: list[tuple[Any, Any]],
+    *,
+    allow_cross_gap_duplicates: bool = False,
+) -> list[tuple[Any, Any]] | None:
+    """3-way additive sequence merge preserving exact base order and each branch's relative insertion gaps."""
+    base_keys = [k for k, _ in base_items]
+    base_set = set(base_keys)
+    if len(base_set) != len(base_keys):
+        return None
+    if [k for k, _ in ours_items if k in base_set] != base_keys:
+        return None
+    if [k for k, _ in theirs_items if k in base_set] != base_keys:
+        return None
+
+    def _split_into_gaps(
+        items: list[tuple[Any, Any]],
+    ) -> tuple[list[list[tuple[Any, Any]]], dict[Any, Any]]:
+        gaps: list[list[tuple[Any, Any]]] = [[] for _ in range(len(base_items) + 1)]
+        base_vals: dict[Any, Any] = {}
+        gap_idx = 0
+        for k, v in items:
+            if gap_idx < len(base_keys) and k == base_keys[gap_idx]:
+                base_vals[k] = v
+                gap_idx += 1
+            else:
+                gaps[gap_idx].append((k, v))
+        return gaps, base_vals
+
+    o_gaps, o_base_vals = _split_into_gaps(ours_items)
+    t_gaps, _ = _split_into_gaps(theirs_items)
+
+    if not allow_cross_gap_duplicates:
+        o_added_gap: dict[Any, int] = {}
+        for gi, g in enumerate(o_gaps):
+            for k, _ in g:
+                if k in o_added_gap and o_added_gap[k] != gi:
+                    return None
+                o_added_gap[k] = gi
+        t_added_gap: dict[Any, int] = {}
+        for gi, g in enumerate(t_gaps):
+            for k, _ in g:
+                if k in t_added_gap and t_added_gap[k] != gi:
+                    return None
+                if k in o_added_gap and o_added_gap[k] != gi:
+                    return None
+                t_added_gap[k] = gi
+
+    merged: list[tuple[Any, Any]] = []
+    seen: set[Any] = set()
+    for gi in range(len(base_items) + 1):
+        for k, v in o_gaps[gi] + t_gaps[gi]:
+            if k not in seen:
+                seen.add(k)
+                merged.append((k, v))
+        if gi < len(base_items):
+            bk, bv = base_items[gi]
+            seen.add(bk)
+            merged.append((bk, o_base_vals.get(bk, bv)))
+    return merged
+
+
+def _try_merge_additive_sequence(ours: list[str], base: list[str], theirs: list[str]) -> list[str] | None:
+    """Merge 3-way additive sequence statements (`Assign`, `AnnAssign`, `AugAssign`, `Return`).
+
+    Supports `list`, `tuple`, and `set` values whose elements are string literals, `ast.Name`,
+    or pure `ast.Attribute` chains. Computes deterministic order-preserving set union
+    `(base + added_ours + added_theirs)` only when neither side deletes, mutates, duplicates,
+    or reorders any base element.
+    """
     try:
         t_base = ast.parse(textwrap.dedent("\n".join(base)))
         t_ours = ast.parse(textwrap.dedent("\n".join(ours)))
@@ -340,55 +510,124 @@ def _try_merge_string_list_assign(ours: list[str], base: list[str], theirs: list
     if len(t_base.body) != 1 or len(t_ours.body) != 1 or len(t_theirs.body) != 1:
         return None
     nb, no, nt = t_base.body[0], t_ours.body[0], t_theirs.body[0]
-    if not (isinstance(nb, ast.Assign) and isinstance(no, ast.Assign) and isinstance(nt, ast.Assign)):
-        return None
-    if len(nb.targets) != 1 or len(no.targets) != 1 or len(nt.targets) != 1:
-        return None
-    if not (isinstance(nb.targets[0], ast.Name) and isinstance(no.targets[0], ast.Name) and isinstance(nt.targets[0], ast.Name)):
-        return None
-    target_name = nb.targets[0].id
-    if no.targets[0].id != target_name or nt.targets[0].id != target_name:
+    if type(nb) is not type(no) or type(nb) is not type(nt):
         return None
 
-    def _str_seq(val: ast.AST) -> tuple[str, list[str]] | None:
+    header_prefix: str
+    vb: ast.AST
+    vo: ast.AST
+    vt: ast.AST
+    allowed_kinds: frozenset[str] = frozenset({"list", "tuple", "set"})
+
+    if isinstance(nb, ast.Assign):
+        assert isinstance(no, ast.Assign) and isinstance(nt, ast.Assign)
+        if len(nb.targets) != 1 or len(no.targets) != 1 or len(nt.targets) != 1:
+            return None
+        tb_name = _attr_chain(nb.targets[0])
+        to_name = _attr_chain(no.targets[0])
+        tt_name = _attr_chain(nt.targets[0])
+        if tb_name is None or to_name != tb_name or tt_name != tb_name:
+            return None
+        header_prefix = f"{tb_name} = "
+        vb, vo, vt = nb.value, no.value, nt.value
+    elif isinstance(nb, ast.AnnAssign):
+        assert isinstance(no, ast.AnnAssign) and isinstance(nt, ast.AnnAssign)
+        if nb.value is None or no.value is None or nt.value is None:
+            return None
+        tb_name = _attr_chain(nb.target)
+        to_name = _attr_chain(no.target)
+        tt_name = _attr_chain(nt.target)
+        if tb_name is None or to_name != tb_name or tt_name != tb_name:
+            return None
+        if ast.dump(nb.annotation) != ast.dump(no.annotation) or ast.dump(nb.annotation) != ast.dump(nt.annotation):
+            return None
+        header_prefix = f"{tb_name}: {ast.unparse(nb.annotation)} = "
+        vb, vo, vt = nb.value, no.value, nt.value
+    elif isinstance(nb, ast.AugAssign):
+        assert isinstance(no, ast.AugAssign) and isinstance(nt, ast.AugAssign)
+        tb_name = _attr_chain(nb.target)
+        to_name = _attr_chain(no.target)
+        tt_name = _attr_chain(nt.target)
+        if tb_name is None or to_name != tb_name or tt_name != tb_name:
+            return None
+        if type(nb.op) is not type(no.op) or type(nb.op) is not type(nt.op):
+            return None
+        if isinstance(nb.op, ast.Add):
+            op_sym = "+"
+            allowed_kinds = frozenset({"list", "tuple"})
+        elif isinstance(nb.op, ast.BitOr):
+            op_sym = "|"
+            allowed_kinds = frozenset({"set"})
+        else:
+            return None
+        header_prefix = f"{tb_name} {op_sym}= "
+        vb, vo, vt = nb.value, no.value, nt.value
+    elif isinstance(nb, ast.Return):
+        assert isinstance(no, ast.Return) and isinstance(nt, ast.Return)
+        if nb.value is None or no.value is None or nt.value is None:
+            return None
+        header_prefix = "return "
+        vb, vo, vt = nb.value, no.value, nt.value
+    else:
+        return None
+
+    def _seq_items(val: ast.AST) -> tuple[str, list[tuple[tuple[str, str], str]]] | None:
         if isinstance(val, ast.List):
             kind = "list"
             elts = val.elts
         elif isinstance(val, ast.Tuple):
             kind = "tuple"
             elts = val.elts
+        elif isinstance(val, ast.Set):
+            kind = "set"
+            elts = val.elts
         else:
             return None
-        out: list[str] = []
+        if kind not in allowed_kinds:
+            return None
+        items: list[tuple[tuple[str, str], str]] = []
         for el in elts:
-            if not (isinstance(el, ast.Constant) and isinstance(el.value, str)):
+            if isinstance(el, ast.Constant) and isinstance(el.value, str):
+                items.append((("str", el.value), repr(el.value)))
+            elif isinstance(el, ast.Name):
+                items.append((("name", el.id), el.id))
+            elif isinstance(el, ast.Attribute):
+                chain = _attr_chain(el)
+                if chain is None:
+                    return None
+                items.append((("attr", chain), chain))
+            else:
                 return None
-            out.append(el.value)
-        return kind, out
+        return kind, items
 
-    sb, so, st = _str_seq(nb.value), _str_seq(no.value), _str_seq(nt.value)
+    sb, so, st = _seq_items(vb), _seq_items(vo), _seq_items(vt)
     if sb is None or so is None or st is None:
         return None
     if sb[0] != so[0] or sb[0] != st[0]:
         return None
-    if not set(sb[1]).issubset(set(so[1])) or not set(sb[1]).issubset(set(st[1])):
+
+    merged = _merge_keyed_sequence(sb[1], so[1], st[1], allow_cross_gap_duplicates=(sb[0] == "set"))
+    if merged is None:
+        return None
+    if not merged and sb[0] == "set":
         return None
 
-    merged: list[str] = []
-    seen: set[str] = set()
-    for item in so[1] + st[1]:
-        if item not in seen:
-            seen.add(item)
-            merged.append(item)
-
     indent = _leading_indent(ours) or _leading_indent(base)
-    open_b, close_b = ("[", "]") if sb[0] == "list" else ("(", ")")
+    brackets = {"list": ("[", "]"), "tuple": ("(", ")"), "set": ("{", "}")}
+    open_b, close_b = brackets[sb[0]]
     inner_indent = indent + "    "
-    out = [f"{indent}{target_name} = {open_b}"]
-    for item in merged:
-        out.append(f"{inner_indent}{item!r},")
+    out = [f"{indent}{header_prefix}{open_b}"]
+    for _, rendered in merged:
+        out.append(f"{inner_indent}{rendered},")
     out.append(f"{indent}{close_b}")
+    try:
+        ast.parse(textwrap.dedent("\n".join(out)))
+    except SyntaxError:
+        return None
     return out
+
+
+_try_merge_string_list_assign = _try_merge_additive_sequence
 
 
 def _stmt_start_line(node: ast.stmt) -> int:
@@ -429,11 +668,29 @@ def _stmt_key(node: ast.stmt, counts: dict[tuple[Any, ...], int], *, in_function
         k = ("class", node.name)
         if counts.get(k, 0) == 1:
             return k
-    elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-        k = ("assign", node.targets[0].id)
-        if counts.get(k, 0) == 1:
-            return k
+    elif isinstance(node, ast.Assign) and len(node.targets) == 1:
+        t_name = _attr_chain(node.targets[0])
+        if t_name is not None:
+            k = ("assign", t_name)
+            if counts.get(k, 0) == 1:
+                return k
+    elif isinstance(node, ast.AnnAssign) and node.value is not None:
+        t_name = _attr_chain(node.target)
+        if t_name is not None:
+            k = ("annassign", t_name)
+            if counts.get(k, 0) == 1:
+                return k
+    elif isinstance(node, ast.AugAssign):
+        t_name = _attr_chain(node.target)
+        if t_name is not None:
+            k = ("augassign", t_name, type(node.op).__name__)
+            if counts.get(k, 0) == 1:
+                return k
     if in_function:
+        if isinstance(node, ast.Return) and isinstance(node.value, (ast.List, ast.Tuple, ast.Set)):
+            k = ("return_seq", type(node.value).__name__)
+            if counts.get(k, 0) == 1:
+                return k
         c = _extract_call_from_stmt(node)
         if c is not None:
             k = ("call", type(node).__name__, ast.dump(c.func))
@@ -452,12 +709,25 @@ def _raw_key_counts(stmts: list[ast.stmt], *, in_function: bool = False) -> dict
             k = ("def", node.name)
         elif isinstance(node, ast.ClassDef):
             k = ("class", node.name)
-        elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-            k = ("assign", node.targets[0].id)
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1:
+            t_name = _attr_chain(node.targets[0])
+            if t_name is not None:
+                k = ("assign", t_name)
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            t_name = _attr_chain(node.target)
+            if t_name is not None:
+                k = ("annassign", t_name)
+        elif isinstance(node, ast.AugAssign):
+            t_name = _attr_chain(node.target)
+            if t_name is not None:
+                k = ("augassign", t_name, type(node.op).__name__)
         elif in_function:
-            c = _extract_call_from_stmt(node)
-            if c is not None:
-                k = ("call", type(node).__name__, ast.dump(c.func))
+            if isinstance(node, ast.Return) and isinstance(node.value, (ast.List, ast.Tuple, ast.Set)):
+                k = ("return_seq", type(node.value).__name__)
+            else:
+                c = _extract_call_from_stmt(node)
+                if c is not None:
+                    k = ("call", type(node).__name__, ast.dump(c.func))
         if k is not None:
             counts[k] = counts.get(k, 0) + 1
     return counts
@@ -466,6 +736,10 @@ def _raw_key_counts(stmts: list[ast.stmt], *, in_function: bool = False) -> dict
 def _stmt_defined_names(node: ast.stmt) -> set[str]:
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
         return {node.name}
+    if isinstance(node, ast.Import):
+        return {a.asname or a.name.split(".")[0] for a in node.names}
+    if isinstance(node, ast.ImportFrom):
+        return {a.asname or a.name for a in node.names if a.name != "*"}
     if isinstance(node, ast.Assign):
         out: set[str] = set()
         for t in node.targets:
@@ -805,6 +1079,40 @@ def _try_merge_function_header(
     return out_h
 
 
+def _has_unsafe_local_imports(fn_node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """Return True if a local import shadows an earlier load (`UnboundLocalError`) or conflicts with another."""
+    loaded_before: set[str] = set()
+    bound_so_far: set[str] = set()
+    import_bindings: dict[str, tuple[Any, ...]] = {}
+    for stmt in fn_node.body:
+        if isinstance(stmt, ast.Import):
+            for alias in stmt.names:
+                bound = alias.asname or alias.name.split(".")[0]
+                target: tuple[Any, ...] = (
+                    ("import_alias", alias.name) if alias.asname else ("import_root", alias.name.split(".")[0])
+                )
+                if bound in loaded_before and bound not in bound_so_far:
+                    return True
+                if bound in import_bindings and import_bindings[bound] != target:
+                    return True
+                import_bindings[bound] = target
+                bound_so_far.add(bound)
+        elif isinstance(stmt, ast.ImportFrom):
+            for alias in stmt.names:
+                bound = alias.asname or alias.name
+                target = ("from", stmt.level or 0, stmt.module or "", alias.name)
+                if bound in loaded_before and bound not in bound_so_far:
+                    return True
+                if bound in import_bindings and import_bindings[bound] != target:
+                    return True
+                import_bindings[bound] = target
+                bound_so_far.add(bound)
+        for sub in ast.walk(stmt):
+            if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load):
+                loaded_before.add(sub.id)
+    return False
+
+
 def _try_merge_function_def(
     b_node: ast.FunctionDef | ast.AsyncFunctionDef,
     o_node: ast.FunctionDef | ast.AsyncFunctionDef,
@@ -814,6 +1122,12 @@ def _try_merge_function_def(
     theirs_lines: list[str],
 ) -> list[str] | None:
     if not (b_node.body and o_node.body and t_node.body):
+        return None
+    if (
+        _stmt_start_line(b_node.body[0]) <= b_node.lineno
+        or _stmt_start_line(o_node.body[0]) <= o_node.lineno
+        or _stmt_start_line(t_node.body[0]) <= t_node.lineno
+    ):
         return None
     hdr = _try_merge_function_header(b_node, o_node, t_node, base_lines, ours_lines, theirs_lines)
     if hdr is None:
@@ -832,7 +1146,19 @@ def _try_merge_function_def(
     )
     if merged_body is None:
         return None
-    return hdr + merged_body
+    out = hdr + merged_body
+    first_nb = next((ln for ln in out if ln.strip()), "")
+    parse_src = ("if True:\n" + "\n".join(out)) if (first_nb and first_nb[0].isspace()) else "\n".join(out)
+    try:
+        parsed = ast.parse(parse_src)
+    except SyntaxError:
+        return None
+    fn_nodes = parsed.body[0].body if (len(parsed.body) == 1 and isinstance(parsed.body[0], ast.If)) else parsed.body
+    if len(fn_nodes) != 1 or not isinstance(fn_nodes[0], (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return None
+    if _has_unsafe_local_imports(fn_nodes[0]):
+        return None
+    return out
 
 
 def _is_self_attr_assign(node: ast.stmt) -> bool:
@@ -842,6 +1168,16 @@ def _is_self_attr_assign(node: ast.stmt) -> bool:
     if isinstance(node, ast.AnnAssign):
         t = node.target
         return isinstance(t, ast.Attribute) and isinstance(t.value, ast.Name) and t.value.id == "self"
+    return False
+
+
+def _is_function_gap_insert_safe(node: ast.stmt) -> bool:
+    if _is_self_attr_assign(node):
+        return True
+    if isinstance(node, ast.Import):
+        return True
+    if isinstance(node, ast.ImportFrom) and not any(a.name == "*" for a in node.names):
+        return True
     return False
 
 
@@ -903,9 +1239,12 @@ def _merge_statement_block(
                 out_g.extend(_stmt_slice_lines(theirs_stmts, idx, theirs_lines, block_start_line=theirs_block_start))
             return out_g
 
-        # Inside a function body, concurrent same-gap inserts are allowed ONLY for disjoint `self.<attr> = <rhs>` assignments
+        # Inside a function body, concurrent same-gap inserts are allowed ONLY for disjoint
+        # `self.<attr> = <rhs>` assignments or non-wildcard local imports.
         if in_function:
-            if not all(_is_self_attr_assign(ours_stmts[i]) for i in ins_o) or not all(_is_self_attr_assign(theirs_stmts[j]) for j in ins_t):
+            if not all(_is_function_gap_insert_safe(ours_stmts[i]) for i in ins_o) or not all(
+                _is_function_gap_insert_safe(theirs_stmts[j]) for j in ins_t
+            ):
                 return None
 
         # Both sides inserted in the same gap: dedup exact dumps, union matching new ImportFroms, check disjoint names
@@ -1015,7 +1354,7 @@ def _merge_statement_block(
 
             merged_stmt = (
                 _try_merge_import_from(o_code, b_code, t_code)
-                or _try_merge_string_list_assign(o_code, b_code, t_code)
+                or _try_merge_additive_sequence(o_code, b_code, t_code)
                 or _try_merge_const_dict_assign(o_code, b_code, t_code)
                 or _try_merge_call_kwargs_stmt(o_node, b_node, t_node, o_code, b_code, t_code)
             )
@@ -1118,20 +1457,361 @@ def _try_whole_file_ast_merge(base_src: str, ours_src: str, theirs_src: str) -> 
     return candidate
 
 
-def _try_fold_py_hunk(ours: list[str], base: list[str], theirs: list[str]) -> list[str] | None:
-    """Fold a single Python diff3 hunk if it is pure-additive or a commutative import/export/dict union."""
+def _merge_trailing_comma_tails(ours_tail: list[str], theirs_tail: list[str]) -> list[str]:
+    """Deterministic order-preserving union of appended list/tuple/set lines with trailing-comma normalization."""
+    combined: list[str] = list(ours_tail)
+    seen_norm: set[str] = {ln.strip().rstrip(",") for ln in combined if ln.strip()}
+    distinct_theirs: list[str] = []
+    for ln in theirs_tail:
+        s = ln.strip()
+        if not s:
+            distinct_theirs.append(ln)
+            continue
+        norm = s.rstrip(",")
+        if norm in seen_norm:
+            continue
+        seen_norm.add(norm)
+        distinct_theirs.append(ln)
+
+    if any(ln.strip() for ln in distinct_theirs):
+        last_nonblank = next((i for i in range(len(combined) - 1, -1, -1) if combined[i].strip()), None)
+        if last_nonblank is not None:
+            last_s = combined[last_nonblank].rstrip()
+            if last_s and not last_s.endswith((",", ":", "(", "[", "{", "\\")):
+                combined[last_nonblank] = last_s + ","
+        combined.extend(distinct_theirs)
+    return combined
+
+
+def _has_duplicate_dict_keys_in_lines(lines: list[str]) -> bool:
+    """Return True if `lines` parse as Python dict entries containing duplicate keys or `**` unpacking."""
+    src = "{\n" + "\n".join(lines) + "\n}"
+    try:
+        mod = ast.parse(src)
+    except SyntaxError:
+        return False
+    if len(mod.body) != 1 or not isinstance(mod.body[0], ast.Expr):
+        return False
+    val = mod.body[0].value
+    if not isinstance(val, ast.Dict):
+        return False
+    seen_keys: set[str] = set()
+    for k in val.keys:
+        if k is None:
+            return True
+        kd = ast.dump(k)
+        if kd in seen_keys:
+            return True
+        seen_keys.add(kd)
+    return False
+
+
+def _try_merge_trailing_comma_hunk(
+    ours: list[str],
+    base: list[str],
+    theirs: list[str],
+    *,
+    prev_line: str | None = None,
+) -> list[str] | None:
+    """Fold a trailing-comma additive hunk where `base` is a single non-empty line `X` and both sides append after `X,`.
+
+    Handles both classic `diff3` (both `ours` and `theirs` start with `X,`) and `zdiff3` (git hoists
+    the common `X,` line immediately above the conflict marker as `prev_line`).
+    """
+    if len(base) != 1:
+        return None
+    x_raw = base[0].rstrip()
+    if not x_raw.strip() or x_raw.endswith(","):
+        return None
+    x_comma = x_raw + ","
+    if not ours or not theirs:
+        return None
+    if ours[0].rstrip() == x_comma and theirs[0].rstrip() == x_comma:
+        ours_tail = list(ours[1:])
+        theirs_tail = list(theirs[1:])
+        if not any(ln.strip() for ln in ours_tail) and not any(ln.strip() for ln in theirs_tail):
+            return [x_comma]
+        merged_tails = _merge_trailing_comma_tails(ours_tail, theirs_tail)
+        out = [x_comma] + merged_tails
+        if _has_duplicate_dict_keys_in_lines(out):
+            return None
+        return out
+    if prev_line is not None and prev_line.rstrip() == x_comma:
+        if any(ln.strip() for ln in ours) and any(ln.strip() for ln in theirs):
+            merged_tails = _merge_trailing_comma_tails(list(ours), list(theirs))
+            if _has_duplicate_dict_keys_in_lines([x_comma] + merged_tails):
+                return None
+            return merged_tails
+    return None
+
+
+def _try_fold_py_hunk(
+    ours: list[str],
+    base: list[str],
+    theirs: list[str],
+    *,
+    prev_line: str | None = None,
+) -> list[str] | None:
+    """Fold a single Python diff3 hunk if it is pure-additive or a commutative import/export/sequence/dict union."""
     if not any(ln.strip() for ln in base):
         return _merge_empty_base_hunk(ours, theirs)
+    tc = _try_merge_trailing_comma_hunk(ours, base, theirs, prev_line=prev_line)
+    if tc is not None:
+        return tc
     imp = _try_merge_import_from(ours, base, theirs)
     if imp is not None:
         return imp
-    seq = _try_merge_string_list_assign(ours, base, theirs)
+    seq = _try_merge_additive_sequence(ours, base, theirs)
     if seq is not None:
         return seq
     dct = _try_merge_const_dict_assign(ours, base, theirs)
     if dct is not None:
         return dct
     return None
+
+
+def _try_merge_ordered_line_union(
+    ours: list[str],
+    base: list[str],
+    theirs: list[str],
+    *,
+    key_fn: Any,
+    ensure_trailing_commas: bool = False,
+) -> list[str] | None:
+    """Merge 3-way additive line hunks with strict base-order preservation (no deletions, mutations, or reorders)."""
+
+    def _parse_side(lines: list[str]) -> list[tuple[Any, str]] | None:
+        out_items: list[tuple[Any, str]] = []
+        for ln in lines:
+            if not ln.strip():
+                continue
+            k = key_fn(ln)
+            if k is None:
+                return None
+            out_items.append((k, ln))
+        return out_items
+
+    b_items = _parse_side(base)
+    o_items = _parse_side(ours)
+    t_items = _parse_side(theirs)
+    if b_items is None or o_items is None or t_items is None:
+        return None
+    if not o_items and not t_items:
+        return list(base)
+
+    merged_pairs = _merge_keyed_sequence(b_items, o_items, t_items)
+    if merged_pairs is None:
+        return None
+    merged = [ln for _, ln in merged_pairs]
+
+    if ensure_trailing_commas and len(merged) >= 2:
+        for idx in range(len(merged) - 1):
+            stripped = merged[idx].rstrip()
+            if stripped and not stripped.endswith(","):
+                merged[idx] = stripped + ","
+    return merged
+
+
+def _js_export_spec_key(spec: str) -> tuple[bool, str, str | None] | None:
+    s = spec.strip().rstrip(",").strip()
+    m = _JS_EXPORT_SPEC_RE.match(s)
+    if not m:
+        return None
+    return (bool(m.group("is_type")), m.group("name"), m.group("alias"))
+
+
+def _js_barrel_line_key(line: str) -> tuple[Any, ...] | None:
+    m_star = _JS_EXPORT_STAR_RE.match(line)
+    if m_star:
+        return ("export_star", bool(m_star.group("is_type")), m_star.group("alias") or "", m_star.group("mod"))
+    m_from = _JS_EXPORT_FROM_LINE_RE.match(line)
+    if m_from:
+        raw_specs = [p.strip() for p in m_from.group("body").split(",") if p.strip()]
+        if not raw_specs:
+            return None
+        parsed_specs: list[tuple[bool, str, str | None]] = []
+        for sp in raw_specs:
+            sk = _js_export_spec_key(sp)
+            if sk is None:
+                return None
+            parsed_specs.append(sk)
+        return ("export_from", bool(m_from.group("is_type")), m_from.group("mod"), tuple(parsed_specs))
+    return None
+
+
+def _try_merge_js_export_brace_block(ours: list[str], base: list[str], theirs: list[str]) -> list[str] | None:
+    """Merge 3-way `export [type] { ... } [from '...'];` blocks (single-line or multi-line)."""
+    b_txt = "\n".join(base)
+    o_txt = "\n".join(ours)
+    t_txt = "\n".join(theirs)
+    mb = _JS_EXPORT_BRACE_BLOCK_RE.match(b_txt)
+    mo = _JS_EXPORT_BRACE_BLOCK_RE.match(o_txt)
+    mt = _JS_EXPORT_BRACE_BLOCK_RE.match(t_txt)
+    if not (mb and mo and mt):
+        return None
+
+    def _norm_ws(s: str) -> str:
+        return " ".join(s.split())
+
+    if _norm_ws(mb.group("prefix")) != _norm_ws(mo.group("prefix")) or _norm_ws(mb.group("prefix")) != _norm_ws(mt.group("prefix")):
+        return None
+    if _norm_ws(mb.group("suffix")) != _norm_ws(mo.group("suffix")) or _norm_ws(mb.group("suffix")) != _norm_ws(mt.group("suffix")):
+        return None
+
+    def _parse_specs(body: str) -> list[tuple[tuple[bool, str, str | None], str]] | None:
+        parts = [p.strip() for p in body.split(",") if p.strip()]
+        items: list[tuple[tuple[bool, str, str | None], str]] = []
+        for p in parts:
+            sk = _js_export_spec_key(p)
+            if sk is None:
+                return None
+            is_type, name, alias = sk
+            rendered = f"{'type ' if is_type else ''}{name}{f' as {alias}' if alias else ''}"
+            items.append((sk, rendered))
+        return items
+
+    sb = _parse_specs(mb.group("body"))
+    so = _parse_specs(mo.group("body"))
+    st = _parse_specs(mt.group("body"))
+    if sb is None or so is None or st is None:
+        return None
+
+    merged_pairs = _merge_keyed_sequence(sb, so, st)
+    if merged_pairs is None:
+        return None
+    merged = [rendered for _, rendered in merged_pairs]
+
+    indent = mo.group("indent") or mb.group("indent")
+    prefix = _norm_ws(mo.group("prefix"))
+    suffix = mo.group("suffix").strip()
+    suffix_part = f" {suffix}" if suffix and not suffix.startswith(";") else suffix
+    was_multiline = ("\n" in b_txt) or ("\n" in o_txt) or ("\n" in t_txt)
+    one_line = f"{indent}{prefix} {{ {', '.join(merged)} }}{suffix_part}"
+    if not was_multiline and len(one_line) <= 100:
+        return [one_line]
+    inner_indent = indent + "  "
+    for ln in ours[1:]:
+        if ln.strip() and not ln.strip().startswith("}"):
+            inner_indent = ln[: len(ln) - len(ln.lstrip())]
+            break
+    out = [f"{indent}{prefix} {{"]
+    for item in merged:
+        out.append(f"{inner_indent}{item},")
+    out.append(f"{indent}}}{suffix_part}")
+    return out
+
+
+def _is_inside_js_export_brace(preceding_lines: list[str]) -> bool:
+    """Return True if the nearest unmatched `{` in `preceding_lines` opens an `export [type] {` block."""
+    depth = 0
+    for idx in range(len(preceding_lines) - 1, -1, -1):
+        ln = preceding_lines[idx]
+        code = ln.split("//", 1)[0]
+        for ch in reversed(code):
+            if ch == "}":
+                depth += 1
+            elif ch == "{":
+                if depth == 0:
+                    prefix_text = ln
+                    if not re.match(r"^\s*export\b", ln) and idx > 0:
+                        prefix_text = preceding_lines[idx - 1] + " " + ln
+                    return bool(re.match(r"^\s*export\s+(?:type\s+)?\{", prefix_text))
+                depth -= 1
+    return False
+
+
+def _try_fold_js_ts_hunk(
+    ours: list[str],
+    base: list[str],
+    theirs: list[str],
+    *,
+    inside_export_brace: bool = False,
+    prev_line: str | None = None,
+) -> list[str] | None:
+    """Fold a JS/TS barrel hunk (`export { ... }`, `export * from ...`, or specifiers inside `export { ... }`)."""
+    brace_merged = _try_merge_js_export_brace_block(ours, base, theirs)
+    if brace_merged is not None:
+        return brace_merged
+    if inside_export_brace:
+        eff_base = base
+        if (
+            len(base) == 1
+            and base[0].strip()
+            and not base[0].rstrip().endswith(",")
+            and prev_line is not None
+            and prev_line.rstrip() == base[0].rstrip() + ","
+            and any(ln.strip() for ln in ours)
+            and any(ln.strip() for ln in theirs)
+        ):
+            eff_base = []
+        spec_merged = _try_merge_ordered_line_union(
+            ours,
+            eff_base,
+            theirs,
+            key_fn=_js_export_spec_key,
+            ensure_trailing_commas=True,
+        )
+        if spec_merged is not None:
+            return spec_merged
+    return _try_merge_ordered_line_union(ours, base, theirs, key_fn=_js_barrel_line_key)
+
+
+def _rust_pub_mod_key(line: str) -> tuple[str, str] | None:
+    m = _RUST_PUB_MOD_RE.match(line)
+    if not m:
+        return None
+    return (m.group("vis"), m.group("name"))
+
+
+def _try_fold_rust_hunk(
+    ours: list[str],
+    base: list[str],
+    theirs: list[str],
+    *,
+    prev_line: str | None = None,
+) -> list[str] | None:
+    """Fold a Rust `pub mod ...;` barrel hunk with deterministic order-preserving union.
+
+    Refuses to fold when immediately preceded by a Rust outer attribute (e.g. `#[cfg(test)]`),
+    because an outer attribute hoisted above a conflict hunk applies only to the first item below it.
+    """
+    if prev_line is not None:
+        prev_code = prev_line.split("//", 1)[0].strip()
+        if prev_code.startswith("#[") and prev_code.endswith("]"):
+            return None
+    return _try_merge_ordered_line_union(ours, base, theirs, key_fn=_rust_pub_mod_key)
+
+
+def _has_balanced_braces(text: str) -> bool:
+    """Lightweight brace-balance sanity check ignoring quoted strings and `//` comments."""
+    depth = 0
+    for ln in text.splitlines():
+        in_quote: str | None = None
+        escaped = False
+        i = 0
+        n = len(ln)
+        while i < n:
+            ch = ln[i]
+            if in_quote is not None:
+                if escaped:
+                    escaped = False
+                elif ch == "\\":
+                    escaped = True
+                elif ch == in_quote:
+                    in_quote = None
+            else:
+                if ch == "/" and i + 1 < n and ln[i + 1] == "/":
+                    break
+                if ch in ("'", '"', "`"):
+                    in_quote = ch
+                elif ch == "{":
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+                    if depth < 0:
+                        return False
+            i += 1
+    return depth == 0
 
 
 def _parse_diff3_blocks(text: str) -> list[dict[str, Any]] | None:
@@ -1271,6 +1951,61 @@ def try_ast_disjoint_merge(repo_dir: Path, conflict_paths: list[str]) -> dict[st
             remaining.append(rel)
             continue
 
+        if ext in _JS_TS_EXTS or ext in _RUST_EXTS:
+            new_segs = []
+            folded_here = 0
+            left_here = 0
+            preceding_lines: list[str] = []
+            for s in segments:
+                if s["kind"] == "conflict":
+                    prev_nb = next((ln for ln in reversed(preceding_lines) if ln.strip()), None)
+                    if ext in _JS_TS_EXTS:
+                        inside_brace = _is_inside_js_export_brace(preceding_lines)
+                        folded_lines = _try_fold_js_ts_hunk(
+                            s["ours"],
+                            s["base"],
+                            s["theirs"],
+                            inside_export_brace=inside_brace,
+                            prev_line=prev_nb,
+                        )
+                    else:
+                        folded_lines = _try_fold_rust_hunk(
+                            s["ours"], s["base"], s["theirs"], prev_line=prev_nb
+                        )
+                    if folded_lines is not None:
+                        new_segs.append({"kind": "plain", "lines": folded_lines})
+                        preceding_lines.extend(folded_lines)
+                        folded_here += 1
+                    else:
+                        new_segs.append(s)
+                        preceding_lines.extend(s["ours"])
+                        left_here += 1
+                else:
+                    new_segs.append(s)
+                    preceding_lines.extend(s["lines"])
+
+            if folded_here == 0:
+                remaining.append(rel)
+                continue
+            if left_here == 0:
+                candidate = _render_segments(new_segs, trailing_nl=trailing_nl)
+                if not _ANY_MARKER_RE.search(candidate) and _has_balanced_braces(candidate):
+                    fp.write_text(candidate, encoding="utf-8")
+                    _git(repo_dir, "add", "--", rel)
+                    resolved.append(rel)
+                    hunks_folded += folded_here
+                    continue
+                remaining.append(rel)
+                continue
+            cand_ours = _render_segments(new_segs, trailing_nl=trailing_nl, pick_remaining="ours")
+            cand_theirs = _render_segments(new_segs, trailing_nl=trailing_nl, pick_remaining="theirs")
+            if _has_balanced_braces(cand_ours) and _has_balanced_braces(cand_theirs):
+                fp.write_text(_render_segments(new_segs, trailing_nl=trailing_nl), encoding="utf-8")
+                partially_folded.append(rel)
+                hunks_folded += folded_here
+            remaining.append(rel)
+            continue
+
         if ext != ".py":
             remaining.append(rel)
             continue
@@ -1293,17 +2028,22 @@ def try_ast_disjoint_merge(repo_dir: Path, conflict_paths: list[str]) -> dict[st
         new_segs = []
         folded_here = 0
         left_here = 0
+        py_preceding: list[str] = []
         for s in segments:
             if s["kind"] == "conflict":
-                folded_lines = _try_fold_py_hunk(s["ours"], s["base"], s["theirs"])
+                prev_nb = next((ln for ln in reversed(py_preceding) if ln.strip()), None)
+                folded_lines = _try_fold_py_hunk(s["ours"], s["base"], s["theirs"], prev_line=prev_nb)
                 if folded_lines is not None:
                     new_segs.append({"kind": "plain", "lines": folded_lines})
+                    py_preceding.extend(folded_lines)
                     folded_here += 1
                 else:
                     new_segs.append(s)
+                    py_preceding.extend(s["ours"])
                     left_here += 1
             else:
                 new_segs.append(s)
+                py_preceding.extend(s["lines"])
 
         if folded_here == 0:
             remaining.append(rel)

@@ -12,7 +12,8 @@ import { homedir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { predicates, verdicts, saveTest, savedCheck, savedPlay, type Keypoint } from "./contract.ts";
 
-export const NATIVE = ["godot", "unity", "unreal"] as const;
+import { NATIVE } from "./mcp-meta.ts";
+export { NATIVE };
 export type NativeEngine = (typeof NATIVE)[number];
 export const isNative = (e: unknown): e is NativeEngine => NATIVE.includes(e as NativeEngine);
 const NAME: Record<NativeEngine, string> = { godot: "Godot", unity: "Unity", unreal: "Unreal" };

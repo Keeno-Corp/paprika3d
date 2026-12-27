@@ -4,14 +4,15 @@
 // own to see a page in another browser; Firefox draws hardware WebGL headless on Apple silicon (T1 2026-10-17, and the
 // puppeteer spike of 2026-10-19). Nothing is downloaded: with no Firefox, an open in it fails with one line, as Chrome's
 // does. The page is puppeteer's own; asPage covers what BiDi answers differently from Chrome.
-import puppeteer, { type Browser, type HTTPRequest, type Page } from "puppeteer-core";
+import type { Browser, HTTPRequest, Page } from "puppeteer-core";
 import { existsSync, writeFileSync } from "node:fs";
 import type { HarnessPage } from "./browser.ts";
 
 export type EngineName = "firefox";
 
 /** `open`'s `browser` words for the engines, the one place they map: Chrome is chromium (browser.ts). */
-export const BROWSERS = { chrome: "chromium", firefox: "firefox" } as const;
+import { BROWSERS } from "./mcp-meta.ts";
+export { BROWSERS };
 export type BrowserWord = keyof typeof BROWSERS;
 /** What agents call each engine. */
 export const SAID: Record<EngineName, string> = { firefox: "firefox" };
@@ -22,6 +23,8 @@ export const inSharedChrome = (browser?: BrowserWord): boolean => browser === un
 /** Whether a play's motion probes (pacing, response) can replay it: they run on the shared Chrome, so a page in another
  *  engine would be measured in a different one. */
 export const probesReplay = (e: { name: "chromium" | EngineName }): boolean => e.name === "chromium";
+/** Whether `interact` `record: "review"` runs in this engine: Chrome alone until the Firefox port passes the same tests. */
+export const motionReview = (e: { name: "chromium" | EngineName }): boolean => e.name === "chromium";
 /** Whether a saved visual check (`interact` `expectVisual`) is saved and replayed in this engine: Chrome alone until the
  *  browser cases of test/feedback/visual-replay.test.ts have passed in Firefox on a GPU, since a count one pixel apart
  *  turns a threshold. Then this is the one place to open it. */
@@ -177,6 +180,7 @@ export interface Rack {
     emulation. */
 export async function rack(name: EngineName, o: { window?: boolean; reducedMotion?: boolean; viewport: { width: number; height: number; deviceScaleFactor?: number } }): Promise<Rack> {
   const executablePath = engine(name);
+  const { default: puppeteer } = await import("puppeteer-core");
   const browser: Browser = await puppeteer.launch({ browser: "firefox", executablePath, headless: !o.window, defaultViewport: o.viewport,
     extraPrefsFirefox: { ...FIREFOX_PREFS, ...o.reducedMotion && { "ui.prefersReducedMotion": 1 } } });
   try {
