@@ -1,40 +1,64 @@
 {
   "schemaVersion": 1,
   "protocolVersion": "1.0.0",
-  "upstreamSha": "f73376abb94255436ff7b5099d24e889bc7c34ec",
-  "laterFiles": {
-    "src/swarm_coordinator/merge_resolver.py": "24069cd20",
-    "src/swarm_coordinator/merge_train.py": "24069cd20"
-  },
-  "fileCount": 39,
+  "upstreamSha": "e33de14c88149a5b766afa193b3dfa6ae894bbff",
+  "fileCount": 63,
   "files": [
     [
+      "src/swarm_coordinator/baseline.py",
+      "fb323020a38666e1abecc5f330b72f2a890b4e7e4dca70ff1fff8abec39c6db5"
+    ],
+    [
+      "src/swarm_coordinator/policy.py",
+      "322b1cd08b5bca89571edb9f0901c5d78c2b9db26b4f3a4a752d77499ed4d77b"
+    ],
+    [
       "src/swarm_coordinator/review.py",
-      "1b58385eebbbb491fcfd49bb237b68126a86334baf9fc86d2f3d293d8dbe67ce"
+      "8d387f3084fb3566ebe20172b8903c3ba4ca2404b77ec38321b6ed62f6f73ba2"
     ],
     [
       "src/swarm_coordinator/judge.md",
-      "259239d62a06824f6314c3a6037a26b9495c559264ed11e9d6cfd90cc7c592fa"
+      "f0821d216f6a349f81e7fd93ef6fbaec94a85728d264ab0de926105fe55ad17b"
     ],
     [
       "src/swarm_coordinator/run_control.py",
-      "514ef9bd0ccf0d23af3b3d0f8793534755e62b94f05d6375bf077316cd01adb3"
+      "eda967fe2c0e6aee314a3c80a1768419ac9f870cd620b681a38c63342678361e"
     ],
     [
       "src/swarm_coordinator/event_contract.py",
       "30f91d04901b049c05a0501dc35ae349b6815d43087e1ed550b2b7dbc6820686"
     ],
     [
+      "src/swarm_coordinator/recovery.py",
+      "08fbe37720eca76b7e1bd7267ac59db0501a93009eabb22be0e9c96aa3bb1b07"
+    ],
+    [
+      "src/swarm_coordinator/selective.py",
+      "37f9ae07e8840278ecbd7b22717afbf1c5d52468623220ed56b46fdff4122a82"
+    ],
+    [
       "scripts/paprika_swarm_smoke.py",
-      "51211352adaff6ee9f5222ab944f5b48436f7d9aae3523924ae8c91317a807e4"
+      "dd6febdde250144096dbf38dbb6853a5b6f90ce3273243617a9aa6e24bf711b7"
     ],
     [
       "src/swarm_coordinator/__init__.py",
-      "c52af8c34388b10f98a3a656cf318614798475fd141563fe0f8b85e4e90b9d57"
+      "33aee0f02b601e59d8252a2203cdd4c98bd96397f09a272bc6a005bba664fdd4"
+    ],
+    [
+      "src/swarm_coordinator/_ast_board.py",
+      "d325ccba5c9701e221e92e13b468eb1e5d9ce271f1cc77d9dc0b4c39e6c82293"
+    ],
+    [
+      "src/swarm_coordinator/affordance_field.py",
+      "b0d886050ef524dfe60e0bd3034b62fe208e4d56a117791e7aa6632817837c71"
+    ],
+    [
+      "src/swarm_coordinator/behavioral_advisory.py",
+      "689f15f14da178c61ab7e3d8fd69e89d90c0ab14662420bf785eb93784fe0f6e"
     ],
     [
       "src/swarm_coordinator/behavioral_claims.py",
-      "3e61c3048e33eea5a43bc4d63f6d89c866976c492e099fe630125af3d1c67dc6"
+      "27e9b50056b5f06f2389453ffa1f8a117104e5b8641a64c39672731e7b2dea45"
     ],
     [
       "src/swarm_coordinator/behavioral_value_flow.py",
@@ -42,23 +66,31 @@
     ],
     [
       "src/swarm_coordinator/board.py",
-      "0d53da3ba5601bf8e668af40e737a1691f219e9594bd9533e1e1ae400caf5faf"
+      "2a9ddce5247dfd4d6194af6d2fc053aa8bbb26bd3a6c33e01bbe6d994f4d8236"
     ],
     [
       "src/swarm_coordinator/caller_repair.py",
       "decc534b6e882a20e1bdc0c8ec68cdafba9e8d90e82004b161427b993c3a51da"
     ],
     [
+      "src/swarm_coordinator/claude_oauth_config.py",
+      "361efcd9a6da093c67dc6705f16f3f14bc230037cb697c58f0506b82322b48f8"
+    ],
+    [
       "src/swarm_coordinator/cli.py",
-      "48023694259d5a02baf7868df679959f5c6d78d545a4802625072ad599dff7c7"
+      "d3b57fbe41c41301a30195f717e4763a6a6b6916a1b3887033ba95dfae129480"
     ],
     [
       "src/swarm_coordinator/cloud_board_server.py",
-      "5cb52ac5e17de0aa3d8e565f5327d1f9ecdfa5e1df344df8362d3ae276e6eae9"
+      "8d05b1d362284e3cd86f5f0984610c48354f82b0cfad610fd70a9fc4bc352464"
+    ],
+    [
+      "src/swarm_coordinator/decision_board.py",
+      "1b957f2bbc84b8712022c0f94cc853ccb7dc97e3e9c3f5ddafc6b96bafb418bc"
     ],
     [
       "src/swarm_coordinator/decision_critic.py",
-      "9759867e22c12dc7350b3132c4944b918a2731d0a48606a1cab024fe880f5490"
+      "fd2dc4efbcd84ab9ffd269c249b2b818326b7339a38a3ab6315190863bb6fc9e"
     ],
     [
       "src/swarm_coordinator/decision_wave.py",
@@ -82,11 +114,11 @@
     ],
     [
       "src/swarm_coordinator/import_graph.py",
-      "70629ab007373eb64948db60c4ff709dcd93fa79bb727468179c46b787185345"
+      "c448be24d264e8b6158caee434f69eecf6c8872fdbfe09a1097f9f57792bc29f"
     ],
     [
       "src/swarm_coordinator/js_contract.py",
-      "884b79ef02cfb07d03acd548d93a71503a41214e719db976b02fdfc602db2c98"
+      "8eb97f0066937f6ad10af12e16fa4c16e8bbb9cd6c31face3986c05e228d5fc3"
     ],
     [
       "src/swarm_coordinator/mcp_server.py",
@@ -94,15 +126,31 @@
     ],
     [
       "src/swarm_coordinator/merge_resolver.py",
-      "5d5f8ee20e1f9efb22a2dece0d956c60c83033661434eb61801e978771dcc4dd"
+      "eee5585c3ddb52c35b4a7e867566f206c7187fc4a796d590689ea0ff501deb79"
     ],
     [
       "src/swarm_coordinator/merge_train.py",
-      "715237fcb07dbc1e70b27d9cfa3ef5ee100d177dfe851199a5ec1fa1c848f271"
+      "59f565e50722efe61404bfa73f151ea99e58ac10433eab4cdaa7013c61d974d7"
     ],
     [
       "src/swarm_coordinator/middleware.py",
       "a31123226ced2799e9a8dd0aa2fad3f9223d4340ac35f67c074c78aea79e917e"
+    ],
+    [
+      "src/swarm_coordinator/modes/__init__.py",
+      "5c1fa50db9ac04ad2624f70d2affebea6402358ad73ff81732c3bb3a1851f86c"
+    ],
+    [
+      "src/swarm_coordinator/modes/build_mode.py",
+      "24367645eef6b8cba51725a23fb2c956593db4d8fd26ad5519d5b7db0e8f0fdc"
+    ],
+    [
+      "src/swarm_coordinator/modes/paprika_mode.py",
+      "02081a3cafb118ef359ed73b793a5c4c620b33461c2e80ca8d382987e0c1be0a"
+    ],
+    [
+      "src/swarm_coordinator/modes/research_mode.py",
+      "737f01d1ee1ca1479ebe0efdf2fb0f0b80a23f8c275dbc2c9a98a6cbea7e5c07"
     ],
     [
       "src/swarm_coordinator/paired_parent.py",
@@ -110,11 +158,11 @@
     ],
     [
       "src/swarm_coordinator/paprika_checkpoint.py",
-      "83befa59210c5e5bfd445b2b272bbb344189ae3614909f7fd7e609eb91a3853d"
+      "15c2003deae15df3ab570e197ba3c4fdeb79e472c42b2e3a87955587745ca08a"
     ],
     [
       "src/swarm_coordinator/paprika_swarm.py",
-      "901c00fed39f4e6ac7dc438edab91183d89c6e5f8a5a8a7e963cb00320e373cd"
+      "45866978ce730f1ca951527d1b0c5c8e6aa299488a375139e7a2ba4b8d505595"
     ],
     [
       "src/swarm_coordinator/pretest.py",
@@ -125,6 +173,14 @@
       "92ebd40cc3d208104752b44635e5a919c4a2bd99dc409d4a46a603742afbe21a"
     ],
     [
+      "src/swarm_coordinator/rcu_hooks.py",
+      "2f08e209cae442b135efaeae67581365e96a9bc65e7541b7e5d407a9b19e22e5"
+    ],
+    [
+      "src/swarm_coordinator/rcu_overlay.py",
+      "2603b13fc534c604c6f00ecaad6de50d0aa434aecaf159421aab281c098f8285"
+    ],
+    [
       "src/swarm_coordinator/replay_bench.py",
       "7cb3215240b3afa0443cfafae11e8ea8b0d139714486884f7b6a8d4c638c35d7"
     ],
@@ -133,12 +189,32 @@
       "8b8ee535b5065cf170058935a83f2eb381745edfd8fa548ffe5d5480630ffe8a"
     ],
     [
+      "src/swarm_coordinator/runtime_trace.py",
+      "0d0c8ae7a1e982ead1baaf8e0227f05f16afed78c8c7d83d12945202603e99fc"
+    ],
+    [
       "src/swarm_coordinator/sandbox.py",
-      "2993bb651357b3b09e80fe3a99be33f749174c05c23def7a63bb8f35a4360604"
+      "670b37e0bb93b25146a34c64718f5521abd82f28ce3c37c38739c03ead49a0e9"
     ],
     [
       "src/swarm_coordinator/sandbox_modal.py",
       "a89234fd695b25547d926dd8842e8e26b8f2960503cfee71750f93e9dee5c141"
+    ],
+    [
+      "src/swarm_coordinator/shadow_sidecar.py",
+      "ac33e156ef85fe60d3548bbeb81baf480939ca9037cbe731d739257302c4f9e1"
+    ],
+    [
+      "src/swarm_coordinator/sidecar.py",
+      "6cb8208da3dac5e475e4e098c9e46f54ec4ec3f866789e0a0f20eb95def7fbeb"
+    ],
+    [
+      "src/swarm_coordinator/smat_lifecycle.py",
+      "f850fe9842dd40ecabb6f6919580b5fb689c58f78a4009b2a2b66fb3cf1e6b44"
+    ],
+    [
+      "src/swarm_coordinator/smat_worker_runner.py",
+      "f0bd75db26c6ddbb2bbbd56240a430944351aced1236cfefd96602992e8761a9"
     ],
     [
       "src/swarm_coordinator/store.py",
@@ -153,16 +229,32 @@
       "14c8ffec7023d7fbeefddf2780792c0db806930d6fda23c5bcd2a4c091944e7c"
     ],
     [
+      "src/swarm_coordinator/subprocess_priority.py",
+      "a568d54a92904f3c58fe986763709ffcc15f083106bf7d38470ae915f7066a60"
+    ],
+    [
       "src/swarm_coordinator/swarm_runner.py",
-      "7d5b1e444273779bba706fbe0f04e50583a4ba90431cf21b393d1ab8df7ee6d7"
+      "83cd11542fe6bc20b2b6218e25d6d2029e6f94cd4eb7eda9ab9025929c7873fb"
     ],
     [
       "src/swarm_coordinator/symbols.py",
-      "efb361e909531ca42ee2d0f94b8ef21228a25fe4e82871aa7598027b02621cb4"
+      "995f0cabc5c7dacf9857b97f7c723a67784250ca7c78f4167bf36f47db7f0ec1"
+    ],
+    [
+      "src/swarm_coordinator/test_observations.py",
+      "93da3a1b09bf3aedd9ad947134b6081e7d68945a73b666893064df0dfb139457"
+    ],
+    [
+      "src/swarm_coordinator/ts_extractor.py",
+      "b6508544e46749c460231febef146fa7687c00de00fff79ca4fb345f0af4ebec"
     ],
     [
       "src/swarm_coordinator/wave2_hook.py",
-      "79cd312f997051c76b14d3fae357c2d38bc7b32b32fc65509a31848f07a73598"
+      "e4bd65afe305bbc1c025337bb84a39caf320630e936cb1c67cfa30fda97bf03b"
+    ],
+    [
+      "src/swarm_coordinator/witness_abi.py",
+      "9fc852c6f67d396e17b74ae4dbf44377aa5cb0ebcec5360e943b731b19377386"
     ]
   ]
 }

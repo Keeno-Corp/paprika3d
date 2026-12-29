@@ -440,17 +440,34 @@ async function requestInvite(cwd: string, api: string, rawEmail: string, slugOpt
 /** Builds and publishes the project in `cwd`; returns the reply text. Refusals throw with words the agent can relay. */
 export async function publish(cwd: string, who: Who, opts: { slug?: string; rotate?: boolean; playtest?: boolean; feedback?: boolean; email?: string } = {}): Promise<string> {
   const t0 = Date.now(), api = apiBase();
+  checkPublishOrigin(api);
+  return publishChecked(cwd, who, opts, t0, api);
+}
+function checkPublishOrigin(api: string) {
   // the key goes only over https (http to this machine, for `wrangler dev`), and a key from the environment only to the
   // default API unless the person says otherwise: a project's .mcp.json or settings can set PAPRIKA3D_PUBLISH_API
   if (!/^https:\/\//.test(api) && !(/^http:\/\//.test(api) && isLocal(api)))
     throw new Error(`Nothing was published: the publish server ${scrub(api)} (PAPRIKA3D_PUBLISH_API) is not an https URL; only localhost may be plain http.`);
   if (process.env.PAPRIKA3D_PUBLISH_KEY?.trim() && api !== DEFAULT_API && !isLocal(api) && process.env.PAPRIKA3D_PUBLISH_API_TRUST !== "1")
     throw new Error(`Nothing was published: PAPRIKA3D_PUBLISH_KEY is sent only to ${DEFAULT_API}, and PAPRIKA3D_PUBLISH_API points at ${scrub(api)}. Tell the person: they can set PAPRIKA3D_PUBLISH_API_TRUST=1 if they trust that server.`);
+}
+export async function inboxPage(cwd: string, slug: string, params: URLSearchParams) {
+  const api = apiBase();
+  checkPublishOrigin(api);
+  const owner = slugFor(cwd, api), key = savedKey(api);
+  if (!owner.kept || owner.slug !== slug || !key) throw Error("missing saved publishing key or project binding");
+  params.set("slug", slug); params.set("paged", "1");
+  return call("/v1/feedback?" + params, { secret: key.secret });
+}
+async function publishChecked(cwd: string, who: Who, opts: NonNullable<Parameters<typeof publish>[2]>, t0: number, api: string): Promise<string> {
   if (opts.rotate) return rotateKey(api, who);
   if (!existsSync(cwd) || !statSync(cwd).isDirectory()) throw new Error(`publish: ${cwd} is not a folder`);
   if (opts.feedback) return readFeedback(cwd, api);
   if (opts.email !== undefined) return requestInvite(cwd, api, opts.email, opts.slug);
   await ready(api, !savedKey(api)); // a server that is not there, or a mint that would be refused, is said before a build
+  const tracking = opts.playtest && process.env.PAPRIKA3D_PLAYTEST_INBOX === "1";
+  let initial: string | undefined;
+  if (tracking) try { initial = (await import("./cases.ts")).buildId(cwd); } catch { /* leave the build unbound */ }
   const built = await build(cwd);
   if (!built.files.has("index.html")) throw new Error(built.kind === "vite" ? "The Vite build has no index.html at its top; nothing was published." : "The project has no index.html at its top: publish serves a folder whose page is index.html. Nothing was published.");
   if (built.files.size > MAX_FILES) throw new Error(`The project has ${built.files.size} files to publish; the most a game holds is ${MAX_FILES}. Nothing was published.`);
@@ -498,6 +515,13 @@ export async function publish(cwd: string, who: Who, opts: { slug?: string; rota
     }));
     const done = await call(`/v1/publish/${s.session}/finalize`, { json: opts.playtest ? { playtest: true } : {}, secret: key.secret });
     keepSlug(cwd, slug, api);
+    if (tracking && done.playtest_url) {
+      try {
+        if (!initial || built.kind !== "plain") throw Error("unsupported snapshot");
+        await (await import("./playtest-inbox.ts")).pin(cwd, slug, done.version, manifest, initial);
+      }
+      catch { built.warnings.push("Local playtest mapping unavailable. Do not infer the tested build."); }
+    }
     if (key.unsaved) { // a rotated key only in memory (rotateKey): saved now if the file can be written
       await withKeyLock(api, async () => {
         const cur = unsaved.get(`${configDir()} ${api}`);

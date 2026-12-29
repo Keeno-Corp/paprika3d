@@ -29,7 +29,7 @@ import { isNative, nativeTool, openNative, nativeOpenText, runNative, type Nativ
 import { capAct, observe } from "./scene.ts";
 import { AFTER_STOP, evaluate, sceneEdit } from "./eval.ts";
 import { act, hover, sweepRates, type Step } from "./input.ts";
-import { withVisualEvidence, FRAME, look, lookFrom, lookText, faultLines, faultDiff, faultsNow, coversText, views, cameras, namedCam, sheet, viewports, viewportsText, sheetText, shortText, scrollSweep, zoom, zoomOutside, probe, opening, saveBaseline, compareBaseline, colours, type Cover, type Look, type SheetItem } from "./look.ts";
+import { withVisualEvidence, FRAME, baselinePath, look, lookFrom, lookText, faultLines, faultDiff, faultsNow, coversText, views, cameras, namedCam, sheet, viewports, viewportsText, sheetText, shortText, scrollSweep, zoom, zoomOutside, probe, opening, saveBaseline, compareBaseline, colours, type Cover, type Look, type SheetItem } from "./look.ts";
 import { feel } from "./feel.ts";
 import { COLOUR_SPACES } from "./lighting.ts";
 import { pageAssets, pageRan, perf, compare, comparePaired, underReadNote, RUN_S, RUN_WARM_MS, RUNS_FLOOR, RUNS_CAP, CALL_CAP_S, passesText, costsText, fillText, overlayText, variantSetup, variantUrl, firstFrame, NETWORKS, LIGHTS, manyLights, lightsText, type Lights, type Variant, type PerfResult, type Network } from "./perf.ts";
@@ -55,7 +55,7 @@ import { toolBit } from "./public-usage.ts";
 import { clearPulse, writePulse } from "./statusline.ts";
 import type { CheckReply, Edit } from "./control.ts";
 import { BROWSERS, COMPACT, CONTRACT, GROUPS, HIDDEN, LEAN, LISTED, MORE_TOOL, NATIVE, shown as defaultShown, TOOLS, VIDEO } from "./mcp-meta.ts";
-export { allKeypointsExecuted, check, drewOn, openGame, reapChromes };
+export { allKeypointsExecuted, check, drewOn, openGame, prepareKeypoint, reapChromes };
 
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 type Result = { content: Content[]; isError?: boolean };
@@ -216,6 +216,7 @@ async function shot(g: Game, kind: string) {
   return path;
 }
 
+const REVIEW_ONLY = process.env.PAPRIKA3D_REVIEW_ONLY === "1";
 const RUNTIME = resolve(import.meta.dirname, "../runtime/dist/index.js");
 /** Puts the built @paprika3d/three-runtime in the project as three-runtime.js, only once `perf` with optimize needs it, so the agent imports it without copying it out of
     the plugin (Claude Code refuses that copy as a sensitive file, and the agent then reads a 110 KB bundle into its context). */
@@ -232,6 +233,7 @@ function ensureRuntime(dir: string) {
     replaced three-runtime.js and made game-runtime.json for a run the guard then refused. Checks of the state alone
     run nothing here. */
 export async function offerRuntime(g: Game, cwd: string, tests: Contract | null): Promise<Result> {
+  if (REVIEW_ONLY) return text("The runtime is unavailable. Review sessions leave runtime files untouched.");
   if (tests?.keypoints.some(k => k.expectVisual)) {
     // the last check leaves the page where it ended, so the next call reloads it
     const blind = blindChecks(tests, await check(g, tests, { cwd, tests: true }).finally(() => owed.add(g)));
@@ -250,6 +252,8 @@ function ensureBundles(dir: string): { wrote: string[]; kept: { name: string; ha
   const wrote: string[] = [], kept: { name: string; have: string; ours?: string }[] = [];
   for (const from of BUNDLES) {
     const to = join(dir, basename(from));
+    // Games often ignore these files. Supply missing dependencies, but judge existing ones byte for byte.
+    if (REVIEW_ONLY && existsSync(to)) continue;
     if (!existsSync(from)) continue;
     const ours = readFileSync(from), have = existsSync(to) ? readFileSync(to) : null;
     if (have?.equals(ours)) continue;
@@ -761,7 +765,8 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     // ensureBundles writes them on every open; agents found two files they never wrote (4 of 5)
     // and that the page ships them: agents read "kept current" as code changing under the game; one
     // deleted them with paprika3d/ as clutter, which silenced the Stop hook (#65), so the line says to leave them
-    const geo = `\ngeo.js, fx.js, fx.d.ts and navmesh.js (fx's signatures and docs: read it, not fx.js) are here, written on the first open and replaced when the plugin's copy changes, never by an older version (each starts with the plugin version that wrote it): they are the plugin's, part of the project like node_modules: leave them in place.`
+    const geo = REVIEW_ONLY ? "\nReview mode preserves existing game helpers and supplies only missing ones." :
+      `\ngeo.js, fx.js, fx.d.ts and navmesh.js (fx's signatures and docs: read it, not fx.js) are here, written on the first open and replaced when the plugin's copy changes, never by an older version (each starts with the plugin version that wrote it): they are the plugin's, part of the project like node_modules: leave them in place.`
       + (existsSync(join(STATE_DIST, "game-state.js")) ? `\ngame-state.js and physics-worker.js are in ${STATE_DIST}: copy them next to the entry file only for a game that uses game-state (the skill's Game state).` : "")
       + (existsSync(join(MP_DIST, "paprika-mp.js")) ? `\npaprika-mp.js and paprika-mp.d.ts are in ${MP_DIST}: copy them next to the entry file only for a multiplayer game (published via paprika-publish).` : "")
       + `\nProcedural geometry: import { geo, scatter } from "./geo.js" (see the skill's geometry reference).`
@@ -769,7 +774,8 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
       // unminified fx.js finds (5 of 6 testers' agents called the reply a manual)
       + `\nEffects: import { stage, tex, field, place, instances, sfx, burst, trail, shake, uv, picture, bake, handoff, unrealScript, trace, heightfield, water, foliage, sow, crown, post } from "./fx.js". Each one's signature, options and docs: fx.d.ts here. Paths for enemies: import { navmesh } from "./navmesh.js".`;
     // a reopen's reply had no bundle line, so copies deleted from a built dist/ came back unsaid and nearly shipped
-    const rewrote = (names: string[], dir: string) => `\nWrote ${names.join(", ")} in ${dir} again (open rewrites them when missing or different from the plugin's, unless newer): leave them in a source folder; a build folder whose page imports neither can drop them before a deploy.`;
+    const rewrote = (names: string[], dir: string) => REVIEW_ONLY ? `\nSupplied missing ${names.join(", ")} in ${dir}.` :
+      `\nWrote ${names.join(", ")} in ${dir} again (open rewrites them when missing or different from the plugin's, unless newer): leave them in a source folder; a build folder whose page imports neither can drop them before a deploy.`;
     // a dev build's fx.js lost water, post and foliage to an older server's open (#339)
     const keptText = kept.length ? `\nKept ${kept.map(k => `${k.name} ${k.have}`).join(", ")} in ${s.cwd}: newer than this plugin's ${uniq(kept.map(k => k.ours ?? "copy"), 2).join(", ")}, so open left ${kept.length > 1 ? "them" : "it"} in place; what ${kept.length > 1 ? "they export" : "it exports"} can go past this plugin's references.` : "";
     // describe() is the same on most reopens (an edit rarely changes it), and it is ~1 KB on a full game
@@ -1100,6 +1106,14 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     const named = typeof a.budget === "string" && Object.hasOwn(BUDGETS, a.budget) ? (BUDGETS as Record<string, Budget>)[a.budget] : typeof a.budget === "string" ? undefined : a.budget;
     if (typeof a.budget === "string" && !named) { refusedAs("invalid value"); return fail(`unknown budget ${a.budget}; use ${Object.keys(BUDGETS).join(", ")}`); }
     const g = need();
+    if (a.scenario !== undefined) {
+      if ((await import("./enterprise.ts")).isEnterprise() || Object.keys(a).some(k => !["scenario", "budget", "cwd"].includes(k))) return fail("scenario accepts only a check ID and budget in a local game");
+      const s = (await import("./perf-scenario.ts")).scenario(S().cwd, a.scenario);
+      const errors = g.errors.length;
+      const p = await (await import("./perf-scenario.ts")).leased(S().cwd, () => perf(g, { ...BUDGETS.desktop, ...named }, { scenario: s, signal: callSignal.getStore() }));
+      if (g.errors.length !== errors) return fail("inconclusive gameplay sample, game threw an error");
+      return text(JSON.stringify({ gameplay: p.gameplay, median: p.median, p95: p.p95, noiseMs: p.noiseMs, hitches: p.gcPauses, overBudget: p.overBudget }));
+    }
     if (a.optimize) {
       // a measuring field would be dropped without a word, so it is refused: an argument is honoured or refused, never dropped (#150)
       const extra = ["variants", "costs", "throttle", "network", "ready"].filter(k => a[k] != null);
@@ -1352,7 +1366,7 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
   },
 
   async asset_search(a) {
-    const { search, pick } = await import("./asset.ts");
+    const { isStyleRefFile, search, pick } = await import("./asset.ts");
     const agent = a.model || client; // Claude Code tells a server its own name, never the model's
     if (a.pick) {
       request.getStore()?.progress?.(0, 1, `Downloading ${a.kind ?? "model"} asset`);
@@ -1364,7 +1378,32 @@ const TOOL_FNS: Record<string, (a: Record<string, any>) => Promise<Result>> = {
     const shared = async () => { await sharedChrome(); return chrome!; };
     let cut: string | undefined;
     if (a.image) { const { file, name } = pictureFile(resolve(a.cwd), a.image); cut = (await reference(shared(), { file, crop: a.crop }, name)).jpeg; }
-    const s = await search({ ...a, image: cut }, agent, a.cwd && resolve(a.cwd), a.sheet === false ? undefined : shared);
+    let styleRef: string | undefined = a.styleRef;
+    let styleRefImage: { data: Uint8Array; mime: string; hash: string } | undefined;
+    if (typeof a.styleRef === "string" && a.styleRef) {
+      const readStyleImage = (file: string) => {
+        const data = readFileSync(file);
+        if (data.byteLength > 10_000_000) throw new Error(`styleRef: ${a.styleRef} is over 10 MB`);
+        const ext = file.toLowerCase();
+        const mime = ext.endsWith(".png") ? "image/png" : ext.endsWith(".webp") ? "image/webp" : "image/jpeg";
+        return { data, mime, hash: createHash("sha1").update(data).digest("hex") };
+      };
+      if (isStyleRefFile(a.styleRef)) {
+        if (!a.cwd) throw new Error("`asset_search` needs `cwd` when `styleRef` is a file path");
+        const { file } = pictureFile(resolve(a.cwd), a.styleRef);
+        styleRefImage = readStyleImage(file);
+        styleRef = undefined;
+      } else if (a.cwd && /^[\w-]{1,64}$/.test(a.styleRef)) {
+        // If styleRef matches a saved look baseline under cwd, use it; otherwise treat as a catalog model UID.
+        const baseFile = `${baselinePath(resolve(a.cwd), a.styleRef)}.png`;
+        if (existsSync(baseFile)) {
+          const { file } = pictureFile(resolve(a.cwd), a.styleRef);
+          styleRefImage = readStyleImage(file);
+          styleRef = undefined;
+        }
+      }
+    }
+    const s = await search({ ...a, image: cut, styleRef, styleRefImage }, agent, a.cwd && resolve(a.cwd), a.sheet === false ? undefined : shared);
     const jpeg = (data: string): Content => ({ type: "image", data, mimeType: "image/jpeg" });
     return { content: [{ type: "text", text: s.text }, ...cut ? [jpeg(cut)] : [], ...s.sheet ? [jpeg(s.sheet)] : []] };
   },
@@ -1822,8 +1861,8 @@ export function checkArgs(name: string, args: Record<string, any>, openCwd: stri
   const missing: string[] = [];
   for (const f of required) if (args[f] == null) {
     if (f === "cwd" && openCwd) args.cwd = openCwd;
-    // a plain search writes nothing into a project: only a pick or an image crop needs one
-    else if (f === "cwd" && name === "asset_search" && !args.pick && !args.image) continue;
+    // a plain search writes nothing into a project: only a pick, an image crop, or a file-path styleRef needs one
+    else if (f === "cwd" && name === "asset_search" && !args.pick && !args.image && !(typeof args.styleRef === "string" && (/[\\/]/.test(args.styleRef) || args.styleRef.includes("..") || /\.(jpe?g|png|webp|gif)$/i.test(args.styleRef)))) continue;
     else missing.push(`\`${name}\` needs \`${f}\`${about(props[f]!)}`);
   }
   if (missing.length) return missing.join("\n");
@@ -2126,7 +2165,7 @@ async function handleToolCall(params: any, raw?: string): Promise<Result> {
 export async function runMcpToolCall(ctx: McpRequest, params: any, line: string, send: (msg: unknown) => void, id: unknown): Promise<void> {
   try {
     const result = await request.run(ctx, () => handleToolCall(params, line));
-    // the dev notice: decided as an explicit open's successful reply goes out, before its run folder line, and marked
+    // the dev build's notice, or the stable plugin's of a newer release: decided as an explicit open's successful reply goes out, before its run folder line, and marked
     // shown at once, so of two replies sent together only one holds it, and an open that failed never marks it
     const r = result as Partial<Result> | undefined, c = ctx.runAt && r && !r.isError ? r.content?.[0] : undefined;
     const t = c?.type === "text" && typeof c.text === "string" ? c.text : "", at = t ? t.lastIndexOf(ctx.runAt!) : -1;

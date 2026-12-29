@@ -4,14 +4,14 @@
 // last call's names kept in memory only. Public usage pilot builds also use usage-consent.ts for daily flags.
 // Stable build only: one ping per install and version, to count public installs
 // (`installed()`), and one per UTC day on which a tool ran, to tell used installs from unused ones (`usedToday()`,
-// 2026-11-12). Names, counts and the schema's own enum values only: never an argument's value, code, a path, page text
+// 2026-11-12); and the Claude Code plugin's update notice, from npm's latest version. Names, counts and the schema's own enum values only: never an argument's value, code, a path, page text
 // or a picture. On only when the build names its channel, so a source checkout, the bench arms and the tests send
 // nothing; DO_NOT_TRACK=1, PAPRIKA3D_TELEMETRY=0 or enterprise strict security (PAPRIKA3D_ENTERPRISE_STRICT=1) turns both off. Nothing here throws, and no reply waits on its disk:
 // the install id, the notice's mark and the event batches are read and written in the background, so a telemetry folder
 // that is stuck, full or refused costs observations, never a call.
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { link, lstat, mkdir, open, readdir, rename, rm, writeFile, type FileHandle } from "node:fs/promises";
+import { link, lstat, mkdir, open, readdir, readFile, rename, rm, writeFile, type FileHandle } from "node:fs/promises";
 import { platform } from "node:os";
 import { join, resolve } from "node:path";
 import { harnessHome } from "./state.ts";
@@ -484,6 +484,7 @@ export async function installed(client: string) {
   mcpClient = client.slice(0, 64);
   if (!FEEDBACK || isOff()) return;
   void installId();
+  void updateRead();
   if (process.env.PAPRIKA3D_CHANNEL === "dev" && ON) noticeRead();
   if (process.env.PAPRIKA3D_CHANNEL !== "stable") return; // folds at build time: the dev bundle holds no ping
   try {
@@ -528,16 +529,64 @@ function noticeRead() {
 /** The notice for an explicit `open`'s successful reply, or "" once it was shown: src/server.ts asks as it sends that
     reply and calls `shown()` right after, with nothing between, so two replies sent at once cannot both hold it. */
 export function told(): string {
+  if (process.env.PAPRIKA3D_CHANNEL === "stable") return update();
   if (process.env.PAPRIKA3D_CHANNEL !== "dev" || !ON || isOff()) return ""; // the channel test folds at build time, so the stable bundle holds no dev disclosure
   if (notice === "seen" || noticeShown) return "";
   return "\npaprika3d dev build: it sends the team which tools ran, with which options, how long they took and their errors; never your code, files or pictures. PAPRIKA3D_TELEMETRY=0 turns it off. `send_feedback` sends the team a bug or feedback.";
 }
 /** After a reply that held the notice was written out: not again in this session, and the install's mark in the background. */
 export function shown() {
+  if (process.env.PAPRIKA3D_CHANNEL === "stable") return updateShown();
   if (process.env.PAPRIKA3D_CHANNEL !== "dev" || !ON || noticeShown) return;
   noticeShown = true;
   const dir = telemetryDir();
   void mkdir(dir, { recursive: true }).then(() => writeFile(join(dir, "told"), new Date().toISOString(), { flag: "wx", mode: 0o600 })).catch(() => {});
+}
+
+// The Claude Code plugin's update notice, once per release (2026-12-27): Claude Code leaves auto-update off for a
+// marketplace like ours, and a marketplace cannot turn it on, so a plugin install stays on the version it began with.
+// npx and Codex installs update themselves and are never told. Stable build only, off with the pings' own switches.
+let newer = "";
+const plugin = () => /[\\/]plugins[\\/]cache[\\/]([\w.-]+)[\\/]paprika3d[\\/][^\\/]+[\\/]?$/.exec(process.env.CLAUDE_PLUGIN_ROOT ?? "")?.[1];
+/** Whether release `a` is later than `b`; false for anything but three plain numbers, so npm's answer is never repeated otherwise. */
+export function later(a: string, b: string): boolean {
+  const [x, y] = [a, b].map(v => /^(\d{1,6})\.(\d{1,6})\.(\d{1,6})$/.exec(v)?.slice(1).map(Number));
+  if (!x || !y) return false;
+  const i = x.findIndex((n, k) => n !== y[k]);
+  return i >= 0 && x[i]! > y[i]!;
+}
+/** At `initialize`, in the background: npm's latest version, asked at most once per UTC day and install. */
+async function updateRead() {
+  const market = plugin();
+  if (process.env.PAPRIKA3D_CHANNEL !== "stable" || isOff() || isEnterprise() || !market || !mcpClient.startsWith("claude")) return;
+  try {
+    // known_marketplaces.json holds what `/plugin`'s auto-update switch writes; Anthropic's own marketplace has it on by default
+    const known = await readFile(join(process.env.CLAUDE_PLUGIN_ROOT!, "../../../../known_marketplaces.json"), "utf8").then(JSON.parse).catch(() => null);
+    if (known?.[market]?.autoUpdate ?? market === "claude-plugins-official") return;
+    const f = join(telemetryDir(), "latest"), day = new Date().toISOString().slice(0, 10), mark = await readOwn(f, 256);
+    if (mark === null) return;
+    let [asked, latest = "", told = ""] = (mark?.text ?? "").split(" ");
+    if (asked !== day) {
+      const r = await guardedFetch("https://registry.npmjs.org/-/package/paprika3d/dist-tags", { signal: AbortSignal.timeout(5_000) }, { purpose: "update check" });
+      if (!r.ok) return;
+      latest = String((await r.json())?.latest ?? "");
+      if (!later(latest, "0.0.0")) return;
+      await mkdir(telemetryDir(), { recursive: true });
+      await writeOwn(f, `${day} ${latest} ${told}`);
+    }
+    if (told !== latest && later(latest, process.env.PAPRIKA3D_VERSION ?? "")) newer = latest;
+  } catch {}
+}
+/** The update notice for an explicit `open`'s successful reply, or "": asked and marked shown as the dev notice is. */
+function update(): string {
+  if (process.env.PAPRIKA3D_CHANNEL !== "stable" || !newer || isOff()) return "";
+  const market = plugin();
+  return `\npaprika3d ${newer} is out; this is ${process.env.PAPRIKA3D_VERSION}. Tell the user, once, at the end of your reply: \`claude plugin update paprika3d@${market}\` in a terminal updates it, and /plugin > Marketplaces > ${market} > Enable auto-update keeps it updated. Carry on with the task; do not run either yourself unless they ask.`;
+}
+function updateShown() {
+  const v = newer;
+  newer = "";
+  if (v) void writeOwn(join(telemetryDir(), "latest"), `${new Date().toISOString().slice(0, 10)} ${v} ${v}`).catch(() => {});
 }
 
 /** The finish hook's reason codes: the only values a stop's event carries (hooks/before-stop.ts). */

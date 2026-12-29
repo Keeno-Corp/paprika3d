@@ -20,6 +20,18 @@ From 0.6.0, public builds share basic daily usage by default. Diagnostics are op
 
 An open world game is one big connected place the player can walk across in any order, instead of a row of levels played one after another. The games people have in mind when they ask, such as GTA, were made by large teams over years. The way in for one person is a small world with the same parts: land to walk on, things to find anywhere on it, a map, and a few tricks that keep the computer from drawing the whole world every frame. This page builds that as an island with five beacons to light, in one file, and then says plainly what a game like GTA adds.
 
+To let an AI agent walk the island, picture it from above and count what each frame draws, install paprika3d (it needs Google Chrome and Node 20.11 or later). In Claude Code:
+
+```bash
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+```
+
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=openworld)):
+
+```bash
+npx -y paprika3d serve
+```
+
 ## The parts of an open world
 
 1. **The land.** A height function: give it a spot (x across, z forward) and it returns how high the ground is there. The ground's mesh, the player's feet and the map all ask the same function, so they agree.
@@ -321,6 +333,8 @@ The timings in these lines (184 ms a frame) come from a machine with no graphics
 claude plugin marketplace add Keeno-Corp/paprika3d
 claude plugin install paprika3d@paprika3d
 ```
+
+Other MCP clients run `npx -y paprika3d serve`; the [install page](/install?ref=openworld) has every client step by step.
 
 ## Next steps
 

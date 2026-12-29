@@ -11,6 +11,9 @@ export interface SkillMatch {
 
 const THREE_CONTEXT = /\b(three\.?js|threejs|react[- ]three[- ]fiber|\br3f\b|webgl2?|webgpu|3d\s+(games?|scenes?|worlds?|pages?|sites?|viewers?|dioramas?|models?|assets?|props?|characters?|islands?|forests?|cities|city|dungeons?|shaders?|configurators?|portfolios?|animations?|trees?|buildings?|rocks?)|glb|gltf|usdz|shaders?|post[- ]?process|mesh(es)?|geometry|camera|orbitcontrols|rapier|instancedmesh)\b/i;
 const BUILD_VERB = /\b(make|build|create|generate|write|add|fix|debug|test|playtest|inspect|screenshot|profile|optimize|improve|extend|render|animate|export|convert|turn|style|restyle|scatter|fill|look\s+like)\b/i;
+// Inside a three.js project a build word alone is not 3D work ("make a plan", "fix what the review finds"):
+// the prompt must also name something of a scene, a game or a picture.
+const REPO_SUBJECT = /\b(3d|games?|gameplay|scenes?|levels?|worlds?|players?|characters?|enem(?:y|ies)|npcs?|balls?|models?|mesh(?:es)?|textures?|materials?|lights?|lighting|shadows?|sky|fog|water|terrain|cameras?|animat\w*|particles?|sprites?|hud|canvas|render\w*|frames?|fps|jump\w*|collisions?|physics|playtest\w*|screenshots?|viewer|visuals?|graphics|paprika\w*)\b/i;
 const SCENE_CONTEXT = /\b(scene|terrain|island|canyon|level|city\s+block|tenements?|dungeons?|tile\s+village|forest\s+of)\b/i;
 const STYLE_CONTEXT = /\b(look\s+like|look|style|render|scene|effect|filter)\b/i;
 const PIXELCORE = /\b(pixelcore|2d\s*(deferred[- ]?lit\s*)?pixel[- ]?art|deferred[- ]?lit\s*pixel|16[- ]?bit\s*2d\s*(game|scene|platformer|side[- ]?scroller)|(?:top[- ]down|side[- ]scrolling)\s+pixel[- ]art\s+game)\b/i;
@@ -165,7 +168,7 @@ export function matchSkills(prompt: string, cwd?: string): SkillMatch[] {
   const allow3d = !has2dContext || EXPLICIT_3D.test(text);
   const features = allow3d && (build || /\buse\b/i.test(text)) && (explicitThree || !(/\b2d\b/i.test(text) || PIXELCORE.test(text)))
     ? FEATURE_RULES.filter(r => r.re.test(text) && (explicitThree || inThreeRepo || !r.context || r.context.test(text))) : [];
-  const has3dContext = allow3d && (explicitThree || named.some(r => !r.non3d) || features.length > 0 || (inThreeRepo && build));
+  const has3dContext = allow3d && (explicitThree || named.some(r => !r.non3d) || features.length > 0 || (inThreeRepo && build && REPO_SUBJECT.test(text)));
   const assetContext = has3dContext || (build && (SCENE_CONTEXT.test(text) || /\b(?:(?:add|generate)\s+(?:some\s+)?trees|procedural\s+(?:trees?|rocks?|buildings?))\b/i.test(text)));
   const telemetry = TELEMETRY_REQUEST.test(text);
   const styleContext = has3dContext || ((build || /\bgive\b/i.test(text)) && STYLE_CONTEXT.test(text));

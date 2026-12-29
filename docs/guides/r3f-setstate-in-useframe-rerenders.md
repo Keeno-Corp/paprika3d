@@ -19,6 +19,77 @@ reviewed: 2026-11-09
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
 
 
+## Copy-paste: move per-frame values out of state
+
+The rule: anything that changes every frame lives in a ref or on the three.js object, and React state only changes when something a person sees in React changes (a click, a load, a score). Four replacements cover the usual cases.
+
+**1. Animate through a ref, not state.**
+
+```tsx
+function Spinner() {
+  const mesh = useRef<THREE.Mesh>(null!);
+  useFrame((_, delta) => {
+    mesh.current.rotation.y += Math.min(delta, 0.1); // no setState, so no React render
+  });
+  return (
+    <mesh ref={mesh}>
+      <torusKnotGeometry args={[0.8, 0.25, 128, 16]} /> {/* made once, disposed on unmount */}
+      <meshStandardMaterial color="#e07a3f" />
+    </mesh>
+  );
+}
+```
+
+**2. A HUD that shows a per-frame value: write its DOM node from `useFrame`, only when the shown text changes.**
+
+```tsx
+function Speedometer({ label }: { label: RefObject<HTMLDivElement | null> }) {
+  const car = useRef<THREE.Group>(null!);
+  const shown = useRef('');
+  useFrame(() => {
+    const text = `${Math.round(car.current.userData.speed ?? 0)} km/h`;
+    if (text !== shown.current && label.current) {
+      shown.current = text;
+      label.current.textContent = text;
+    }
+  });
+  return <group ref={car}>{/* ... */}</group>;
+}
+// outside the <Canvas>: <div ref={label} className="hud" />
+```
+
+**3. If the value must be React state, set it only when it crosses a step.**
+
+```tsx
+const [lap, setLap] = useState(0);
+const lastLap = useRef(0);
+useFrame(() => {
+  const now = Math.floor(progress.current); // progress is a ref updated every frame
+  if (now !== lastLap.current) { lastLap.current = now; setLap(now); } // a few renders a minute, not 60 a second
+});
+```
+
+**4. Shared values in a store: read them in `useFrame` with `getState()` instead of subscribing the component.**
+
+```tsx
+import { create } from 'zustand';
+const useGame = create<{ speed: number; setSpeed: (s: number) => void }>((set) => ({
+  speed: 0,
+  setSpeed: (speed) => set({ speed }),
+}));
+
+function Wheel() {
+  const wheel = useRef<THREE.Mesh>(null!);
+  useFrame((_, delta) => {
+    wheel.current.rotation.x += useGame.getState().speed * delta; // reads without re-rendering <Wheel />
+  });
+  return <mesh ref={wheel}>{/* ... */}</mesh>;
+}
+```
+
+Also in a render path: no `new THREE.*Geometry`, `new THREE.*Material` or `new THREE.Vector3` in the component body (use `useMemo`, a JSX element, or a module-level scratch vector), and a scroll or pointer handler stores its value in a ref that `useFrame` reads rather than calling `setState` per event. To check the fix took, count renders and `gl.info.memory.geometries` as in the tool calls below: both should stop climbing after the mount.
+
+
 ## What a setState in useFrame costs
 
 `useFrame` runs once per frame, outside React's rendering. A `setState` inside it asks React to render the component that owns the state, and everything below it, again. When the state lives high up so that a heading or a HUD can show it, that is the whole tree: the `<Canvas>`'s children are rendered again too, and every line in their function bodies runs again.

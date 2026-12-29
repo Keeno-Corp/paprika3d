@@ -1,4 +1,4 @@
-// @paprika3d/mp 0.9.1, written by paprika3d's open tool: ship it with the page; each open rewrites it unless it is newer
+// @paprika3d/mp 0.9.2, written by paprika3d's open tool: ship it with the page; each open rewrites it unless it is newer
 export declare const STARTING_RATING: number;
 export declare const PLACEMENTS: number;
 export declare function eloDelta(us: number, them: number, games: number, outcome: 0 | 0.5 | 1): number;

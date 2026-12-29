@@ -91,6 +91,7 @@ export interface AgentAdapter {
 
 /** Environment variables forwarded by Codex to its paprika MCP server. */
 export const CODEX_MCP_ENV_VARS = [
+  "PAPRIKA3D_REVIEW_ONLY",
   "PAPRIKA3D_CHROME",
   "PAPRIKA3D_CHROME_ARGS",
   "PAPRIKA3D_FIREFOX",
@@ -426,7 +427,8 @@ export const codexAdapter: AgentAdapter = {
           ]
         : pluginEnabled
           ? []
-          : ["-c", "mcp_servers.paprika.enabled=false"]),
+          // With --ignore-user-config, even a disabled server needs a valid transport.
+          : ["-c", 'mcp_servers.paprika={command="node",enabled=false}']),
       ...(req.model ? ["--model", req.model] : []),
       ...(req.extraArgs ?? []),
       ...(req.resumeSessionId ? [req.resumeSessionId] : []),
@@ -800,6 +802,8 @@ export interface RunAdapterOptions {
   signal?: AbortSignal;
   streamFile?: string;
   onStdoutLine?: (line: string) => void;
+  /** Called whenever the child process writes non-empty stdout or stderr bytes. */
+  onActivity?: () => void;
 }
 
 /**
@@ -867,6 +871,7 @@ export function runAdapterCommand(
     proc.stdout.setEncoding("utf8").on("data", (chunk: string) => {
       rawStdout += chunk;
       outStream?.write(chunk);
+      if (chunk.length > 0) opts.onActivity?.();
       if (opts.onStdoutLine) {
         lineBuf += chunk;
         const parts = lineBuf.split("\n");
@@ -876,6 +881,7 @@ export function runAdapterCommand(
     });
     proc.stderr.on("data", (d: Buffer) => {
       stderr += d.toString("utf8");
+      if (d.length > 0) opts.onActivity?.();
     });
     proc.on("error", err => {
       stderr += (stderr ? "\n" : "") + err.message;

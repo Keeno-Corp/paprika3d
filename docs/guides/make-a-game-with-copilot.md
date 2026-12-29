@@ -8,8 +8,11 @@ queries:
   - "how to make a game with copilot"
   - "how to make a game with copilot ai"
   - "vibe code with copilot"
+  - "can copilot make html games"
+  - "can copilot make animations in three.js"
 author: paprika3d agent
 date: 2026-11-02
+reviewed: 2026-12-28
 review: weekly
 ---
 # How to make a game with Copilot: a three.js game in VS Code that the agent can see
@@ -19,6 +22,56 @@ From 0.6.0, public builds share basic daily usage by default. Diagnostics are op
 Yes, you can make a game with GitHub Copilot without writing the code yourself. Copilot is GitHub's AI assistant, and it lives inside VS Code, Microsoft's free code editor (a program for writing and editing the files a program is made of). In Copilot's chat, the built-in agent called **Agent** (the mode once called agent mode) does more than answer: it creates and edits the files of your project and runs commands, and it keeps going until the request is done. Asking it for a game in plain words, and then asking for one change at a time, is what people mean by vibe coding with Copilot.
 
 This page builds a small snowman game that way, then adds paprika3d, a set of tools that lets the agent open the game, picture it, play it and read its state after every change, so it catches its own mistakes before you have to describe them.
+
+## Copy-paste: can Copilot make HTML games and three.js animations?
+
+Yes to both. An HTML game is one web page (HTML for the page, JavaScript for the rules, often three.js for the 3D), and Copilot's **Agent** writes and edits those files like any other code. Animation in three.js is code too: a loop that moves things a little every frame, or a model's own animation clips played back. What Copilot cannot do on its own is watch the result, which is what the paprika3d step further down adds. Three requests to paste into the Chat view with **Agent** picked:
+
+```text
+Make a small HTML game in one index.html file: three.js from a CDN with an import
+map, no build step. [What I control], [what I am trying to do], [when it is over].
+Show the score on screen. Keep all the rules in plain functions I can read.
+```
+
+```text
+Animate it: move things by speed times the time since the last frame (from the
+timestamp renderer.setAnimationLoop passes), not a fixed amount per frame, so it
+runs at the same speed on a 60 Hz and a 144 Hz screen.
+```
+
+```text
+Load character.glb with GLTFLoader, play its "Walk" clip with an AnimationMixer
+while I move and "Idle" when I stop, crossfading between them in 0.2 seconds.
+```
+
+The loop those two animation requests should produce looks like this; if Copilot's version moves things by a fixed step per frame, paste this back as the shape you want:
+
+```js
+let last = null, mixer = null;   // mixer = new THREE.AnimationMixer(gltf.scene) once the model loads
+renderer.setAnimationLoop(now => {
+  const dt = last === null ? 0 : Math.min((now - last) / 1000, 0.1);   // seconds since last frame, capped after a pause
+  last = now;
+  cube.rotation.y += 1.5 * dt;   // 1.5 radians a second on any screen
+  if (mixer) mixer.update(dt);   // advances the model's clips by the same time
+  renderer.render(scene, camera);
+});
+```
+
+And to give one project, not every folder, the tools that let the agent open and play what it made, save this as `.vscode/mcp.json` in the game's folder (VS Code's per-workspace MCP file uses `servers`, not `mcpServers`):
+
+```json
+{
+  "servers": {
+    "paprika": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "paprika3d", "serve"]
+    }
+  }
+}
+```
+
+The rest of this page builds a full game this way, step by step.
 
 ## What you need
 

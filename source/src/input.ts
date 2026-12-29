@@ -538,6 +538,19 @@ export const play = (
     state each 1/60 s, and steps not started by the deadline are not played. A step that sends the page to another URL
     is followed: the steps after it run on the new document; `offset` is the steps before these in the agent's list. With
     `film` (for a video), every frame is drawn, one evaluate each, and filmed after it. */
+export async function timedInputs(game: Game, steps: Step[], deadline: number, signal?: AbortSignal) {
+  const times: number[] = [], start = Date.now();
+  const r = await run(game, steps, deadline, 0, undefined, signal, undefined, undefined, () => times.push(Date.now() - start));
+  if (r.aborted || r.hint || times.length !== steps.length || Date.now() > deadline) throw Error("incomplete scenario input");
+  return times;
+}
+
+/** Probes share one play so paired keys and zero-frame inputs survive between observations. */
+export type PlayProbe = { before(i: number): Promise<void>; after(i: number): Promise<void> };
+export function probePlay(game: Game, steps: Step[], signal: AbortSignal, probes: PlayProbe) {
+  return run(game, steps, undefined, 0, undefined, signal, undefined, undefined, undefined, probes);
+}
+
 function run(
   game: Game,
   steps: Step[],
@@ -547,6 +560,8 @@ function run(
   signal?: AbortSignal,
   progress?: (done: number, total: number, line: string) => void,
   dt?: number,
+  started?: () => void,
+  probes?: PlayProbe,
 ): Promise<{ hint?: string; frames: number; released?: number; aborted?: boolean }> {
   return game.queue(async () => {
     // the tool descriptions show a step ({ key, ... }) first, and agents sent one without the steps array around it
@@ -590,6 +605,7 @@ function run(
     const step = async (n: number, draw = false) => {
       if (signal?.aborted) return;
       // in real time, the frames the game actually ran (a slow page runs fewer than 1/60 s each), as the clip counts them
+      if (real && started) { await wall(n * 1000 / 60); frame += n; return; }
       if (real) { const k = Math.max(0, Math.floor(n)); if (k) { await wall(k * 1000 / 60); frame = Math.max(frame, await page.evaluate(REC_FRAMES).catch(() => 0) as number); reportProgress(); } return; }
       if (film) {
         for (let k = Math.max(0, Math.floor(n)); k > 0; k--) {
@@ -839,7 +855,9 @@ function run(
       if (real && Date.now() >= deadline) { cut = i; break; }
       const kind = kindOf(s), v = (s as Record<string, unknown>)[kind];
       if (!["state", "until", "wait", "clock"].includes(kind)) input = `${kind === "key" ? v : typeof v === "string" ? `${kind} ${v}` : kind} (step ${offset + i + 1})`;
-      try { await one(s, i); } catch (e) {
+      if (probes) await probes.before(i);
+      started?.();
+      try { await one(s, i); if (probes) await probes.after(i); } catch (e) {
         if (signal?.aborted) { await releaseOnAbort(); break; }
         // a recording is not followed: its clip and running clock are the old document's, so act() fails and answer() runs it again
         if (real || !(e instanceof Error && NAV_LOST.test(e.message))) throw e;

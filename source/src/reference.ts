@@ -3,8 +3,8 @@
 // colours at points, and the page's look beside the picture with their differences. In the 2026-10-24 scene loops every one
 // of eight Opus sessions wrote its own Python crop, grid and colour-sampling toolkit (20-30 minutes, dozens of turns each)
 // before writing any three.js, because nothing here read a picture.
-import { existsSync, readFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Browser, Page } from "puppeteer-core";
 import { baselinePath } from "./look.ts";
 
@@ -93,13 +93,37 @@ async function inPage(a: { pic: string; look: string | null; crop: number[] | nu
   return { W, H, box, scale: +scale.toFixed(2), outW: out.width, outH: out.height, samples, compare, jpeg: out.toDataURL("image/jpeg", 0.85).split(",")[1]! };
 }
 
+function isContainedInDir(rootReal: string, candidate: string): boolean {
+  const real = realpathSync(candidate);
+  const rel = relative(rootReal, real);
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
 /** The picture `f` names under `dir`, or the baseline of that name from look { save } (the page against its own earlier
- * look), with how the reply calls it. */
+ * look), with how the reply calls it. Enforces realpath containment under `dir` so `../` and symlinks cannot escape cwd. */
 export function pictureFile(dir: string, f: unknown): { file: string; name: string } {
-  const file = typeof f === "string" && f ? resolve(dir, f) : "";
-  if (file && existsSync(file)) return { file, name: f as string };
-  const base = typeof f === "string" && /^[\w-]{1,64}$/.test(f) && `${baselinePath(dir, f)}.png`;
-  if (base && existsSync(base)) return { file: base, name: `baseline ${f}` };
+  const rootAbs = resolve(dir);
+  const rootReal = existsSync(rootAbs) ? realpathSync(rootAbs) : rootAbs;
+  if (typeof f === "string" && f) {
+    const file = resolve(rootAbs, f);
+    if (existsSync(file)) {
+      if (!isContainedInDir(rootReal, file)) {
+        throw new Error(`reference: ${f} is outside ${dir}: give a path under cwd, or a baseline name from look { save }`);
+      }
+      return { file, name: f };
+    }
+    const lexRel = relative(rootAbs, file);
+    if (lexRel === ".." || lexRel.startsWith(`..${sep}`) || isAbsolute(lexRel)) {
+      throw new Error(`reference: ${f} is outside ${dir}: give a path under cwd, or a baseline name from look { save }`);
+    }
+  }
+  const base = typeof f === "string" && /^[\w-]{1,64}$/.test(f) && `${baselinePath(rootAbs, f)}.png`;
+  if (base && existsSync(base)) {
+    if (!isContainedInDir(rootReal, base)) {
+      throw new Error(`reference: ${f} is outside ${dir}: give a path under cwd, or a baseline name from look { save }`);
+    }
+    return { file: base, name: `baseline ${f}` };
+  }
   throw new Error(`reference: no file ${f ?? ""} under ${dir}: give the picture's path relative to cwd, or a baseline name from look { save }`);
 }
 

@@ -105,3 +105,5 @@ Once per session, on the first delivery only (never in a session with no person 
 > Built with [paprika3d](https://paprika3d.com). Want a public paprika3d.app link? Say publish.
 
 Publish only on a yes, through the paprika-publish skill.
+
+When the developer opts into saved preferences, consult `paprika3d memory context` privately before choosing the initial design. Current instructions and the game brief take priority. With PAPRIKA3D_DESIGN_MEMORY=1, selected defaults become visible to the configured builder provider. Keep preferences out of public briefs and release notes.

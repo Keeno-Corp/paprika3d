@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { link, lstat, mkdir, open, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { link, lstat, mkdir, open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { platform } from "node:os";
 import { join, resolve } from "node:path";
 import { harnessHome } from "./state.js";
@@ -222,7 +222,7 @@ function installId() {
     return loading = null, v;
   }, () => (loading = null, ""));
 }
-var base = (install) => ({ v: 1, at: (/* @__PURE__ */ new Date()).toISOString(), install, run, version: "0.9.1", os: platform(), node: process.versions.node.split(".")[0] }), FAILURES = [
+var base = (install) => ({ v: 1, at: (/* @__PURE__ */ new Date()).toISOString(), install, run, version: "0.9.2", os: platform(), node: process.versions.node.split(".")[0] }), FAILURES = [
   [/^(?:no game (?:"[^"\n]*" )?is open|game "[^"\n]*" was closed when)/m, "no game open"],
   [/answered nothing for|without finishing|did not answer/, "timed out"],
   [/ needs chrome: reopen with browser: chrome/, "needs chrome"],
@@ -280,7 +280,7 @@ function event(tool, args, r, ms, schema, open, refused) {
       at: (/* @__PURE__ */ new Date()).toISOString(),
       run,
       seq: ++seq,
-      version: "0.9.1",
+      version: "0.9.2",
       os: platform(),
       node: process.versions.node.split(".")[0],
       project,
@@ -518,17 +518,17 @@ async function report(kind, text, runDir) {
 async function installed(client) {
   if (mcpClient = client.slice(0, 64), !FEEDBACK || isOff())
     return;
-  installId();
+  installId(), updateRead();
   try {
     let f = join(telemetryDir(), "pinged"), mark = await readOwn(f, 256);
-    if (mark === null || mark?.text === "0.9.1")
+    if (mark === null || mark?.text === "0.9.2")
       return;
     let install = await installId();
     if (!install)
       return;
     let answer = await postStatus("/install", JSON.stringify({ ...base(install), client: mcpClient }));
     if (answer && answer < 500)
-      await writeOwn(f, "0.9.1");
+      await writeOwn(f, "0.9.2");
   } catch {}
 }
 var mcpClient = "", today = "";
@@ -559,10 +559,53 @@ async function usedToday() {
 }
 var notice, noticeShown = !1;
 function told() {
-  return "";
+  return update();
 }
 function shown() {
-  return;
+  return updateShown();
+}
+var newer = "", plugin = () => /[\\/]plugins[\\/]cache[\\/]([\w.-]+)[\\/]paprika3d[\\/][^\\/]+[\\/]?$/.exec(process.env.CLAUDE_PLUGIN_ROOT ?? "")?.[1];
+function later(a, b) {
+  let [x, y] = [a, b].map((v) => /^(\d{1,6})\.(\d{1,6})\.(\d{1,6})$/.exec(v)?.slice(1).map(Number));
+  if (!x || !y)
+    return !1;
+  let i = x.findIndex((n, k) => n !== y[k]);
+  return i >= 0 && x[i] > y[i];
+}
+async function updateRead() {
+  let market = plugin();
+  if (isOff() || isEnterprise() || !market || !mcpClient.startsWith("claude"))
+    return;
+  try {
+    if ((await readFile(join(process.env.CLAUDE_PLUGIN_ROOT, "../../../../known_marketplaces.json"), "utf8").then(JSON.parse).catch(() => null))?.[market]?.autoUpdate ?? market === "claude-plugins-official")
+      return;
+    let f = join(telemetryDir(), "latest"), day = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10), mark = await readOwn(f, 256);
+    if (mark === null)
+      return;
+    let [asked, latest = "", told = ""] = (mark?.text ?? "").split(" ");
+    if (asked !== day) {
+      let r = await guardedFetch("https://registry.npmjs.org/-/package/paprika3d/dist-tags", { signal: AbortSignal.timeout(5000) }, { purpose: "update check" });
+      if (!r.ok)
+        return;
+      if (latest = String((await r.json())?.latest ?? ""), !later(latest, "0.0.0"))
+        return;
+      await mkdir(telemetryDir(), { recursive: !0 }), await writeOwn(f, `${day} ${latest} ${told}`);
+    }
+    if (told !== latest && later(latest, "0.9.2"))
+      newer = latest;
+  } catch {}
+}
+function update() {
+  if (!newer || isOff())
+    return "";
+  let market = plugin();
+  return `
+paprika3d ${newer} is out; this is 0.9.2. Tell the user, once, at the end of your reply: \`claude plugin update paprika3d@${market}\` in a terminal updates it, and /plugin > Marketplaces > ${market} > Enable auto-update keeps it updated. Carry on with the task; do not run either yourself unless they ask.`;
+}
+function updateShown() {
+  let v = newer;
+  if (newer = "", v)
+    writeOwn(join(telemetryDir(), "latest"), `${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)} ${v} ${v}`).catch(() => {});
 }
 var STOP_CODES = ["unplayed", "changed", "faults"];
 async function stopEvent(asked) {
@@ -595,6 +638,7 @@ export {
   installId,
   installed,
   isOff,
+  later,
   locked,
   post,
   postStatus,

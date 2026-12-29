@@ -2649,6 +2649,25 @@ class DeterministicBoard:
                 }
                 for r in conn.execute("SELECT * FROM merge_queue ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()
             ]
+            latest_rows = conn.execute(
+                "SELECT agent_id, status FROM merge_queue WHERE id IN (SELECT MAX(id) FROM merge_queue GROUP BY agent_id)"
+            ).fetchall()
+            latest_by_agent = {
+                str(r["agent_id"]): str(r["status"])
+                for r in latest_rows
+                if str(r["agent_id"] or "").strip()
+            }
+            ever_failed_agents = {
+                str(r["agent_id"])
+                for r in conn.execute("SELECT DISTINCT agent_id FROM merge_queue WHERE status = 'failed'").fetchall()
+                if str(r["agent_id"] or "").strip()
+            }
+            unresolved_failed_agents = sorted(
+                aid for aid, st in latest_by_agent.items() if st == "failed"
+            )
+            recovered_failed_agents = sorted(
+                aid for aid in ever_failed_agents if latest_by_agent.get(aid) in ("merged", "skipped")
+            )
             return {
                 "integration_branch": self.store.get_str(conn, "integration_branch"),
                 "integration_head": self.store.get_str(conn, "integration_head"),
@@ -2657,6 +2676,10 @@ class DeterministicBoard:
                 "integrating": counts.get("integrating", 0),
                 "merged": counts.get("merged", 0),
                 "failed": counts.get("failed", 0),
+                "unresolved_failed": len(unresolved_failed_agents),
+                "unresolved_failed_agents": unresolved_failed_agents,
+                "recovered_failed": len(recovered_failed_agents),
+                "recovered_failed_agents": recovered_failed_agents,
                 "skipped": counts.get("skipped", 0),
                 "tombstoned": counts.get("tombstoned", 0),
                 "queued_by_lane": lane_counts,

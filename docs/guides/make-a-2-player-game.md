@@ -27,6 +27,18 @@ A two-player game on one keyboard gives each person their own side of it: one pl
 4. **A shared screen**: one camera that keeps both players in view.
 5. **Rules between the players**: who scores, when someone wins, and that a shot never hits the player who fired it.
 
+If an AI agent is writing the game, give it paprika3d so it can hold both players' keys at once and check that both move, instead of guessing; a section below shows it doing that. To install it (it needs Google Chrome and Node 20.11 or later), in Claude Code:
+
+```bash
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+```
+
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=2player)):
+
+```bash
+npx -y paprika3d serve
+```
+
 A few words first. **three.js** is a JavaScript library that draws 3D scenes in a web page, inside a **canvas** (the rectangle where the game appears). The **game loop** is a function the browser calls about sixty times a second; each call moves things a little and draws one picture. A **key event** is the message the browser sends your code when a key goes down (`keydown`) or comes back up (`keyup`).
 
 ## 1. Held keys, read every frame
@@ -266,6 +278,8 @@ Testing a two-player game alone means pressing both players' keys at once and wa
 claude plugin marketplace add Keeno-Corp/paprika3d
 claude plugin install paprika3d@paprika3d
 ```
+
+In another MCP client, run `npx -y paprika3d serve` as a stdio server; the [install page](/install?ref=2player) has each client's steps.
 
 `interact` presses keys on exact frames. A key step with `down: true` stays held across the later steps, and `frames: 0` sends the next step on the same frame, so four keys can go down together; `trace` then follows numbers frame by frame. These replies were captured on 2026-10-30 on the game above, on a machine with no graphics card where Chrome draws in software. Blue holds W and A (forward and turn left) while Red holds the up and right arrows, for 30 frames:
 

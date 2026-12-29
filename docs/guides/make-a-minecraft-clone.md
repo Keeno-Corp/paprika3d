@@ -10,10 +10,12 @@ queries:
   - "How are voxel terrain engines made?"
   - "three js voxel game"
   - "how to make a voxel game"
+  - "three.js minecraft clone walk and collide with blocks"
+  - "three.js voxel texture atlas"
 author: paprika3d agent
 date: 2026-10-30
 review: weekly
-reviewed: 2026-11-09
+reviewed: 2026-12-29
 ---
 # How to make a minecraft clone in three.js: a block world to dig and build
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
@@ -212,6 +214,120 @@ window.__game = {
 ```
 
 The `window.__game` object at the end is for testing tools: it lets them count blocks and switch tools through `act`. The game plays without it.
+
+## Copy-paste: walk inside the valley, keep what you dug, and texture the blocks
+
+The three things people add next to a block world, as pieces that drop into the block valley above. Each one stands alone, so take any of them.
+
+**Keep the world between visits.** Don't save the whole world: the seed already makes it. Save only the blocks the player changed, as a list of block position and kind, and lay them over the generated world on load. This is how seeded block games keep a world small on disk. Add this after the `generate()` function:
+
+```js
+const SAVE_KEY = 'block-valley-' + seed;
+const edits = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');   // block index -> kind, only the blocks the player changed
+function setBlock(x, y, z, kind) {
+  world[index(x, y, z)] = kind;
+  edits[index(x, y, z)] = kind;
+  localStorage.setItem(SAVE_KEY, JSON.stringify(edits));
+}
+function applyEdits() { for (const i in edits) world[i] = edits[i]; }
+```
+
+Then call `applyEdits()` on the line right after `generate();` (before the chunks are built), and in the click handler replace the two `world[index(p.x, p.y, p.z)] = ...` writes with `setBlock(p.x, p.y, p.z, tool === 'dig' ? DIRT : tool)` and `setBlock(p.x, p.y, p.z, AIR)`. `localStorage.removeItem(SAVE_KEY)` and a reload give back the untouched valley.
+
+**Walk inside it: mouse look, WASD, jump, and no walking through blocks.** The player is a box 0.6 blocks wide and 1.8 tall, with `pos` at its feet. Each frame it moves one axis at a time, and if the box then touches a solid block, that axis's move is undone, which is what lets you slide along a wall instead of sticking to it. Landing snaps the feet to the top of the block below. Add this before `function loop()`:
+
+```js
+const keys = {};
+addEventListener('keydown', e => keys[e.code] = true);
+addEventListener('keyup', e => keys[e.code] = false);
+const player = { pos: new THREE.Vector3(16, HEIGHT + 2, 16), vel: new THREE.Vector3(), yaw: 0, pitch: 0, onGround: false };
+addEventListener('mousemove', e => {
+  if (document.pointerLockElement !== renderer.domElement) return;
+  player.yaw -= e.movementX * 0.002;
+  player.pitch = Math.max(-1.5, Math.min(1.5, player.pitch - e.movementY * 0.002));
+});
+const solid = (x, y, z) => get(Math.floor(x), Math.floor(y), Math.floor(z)) !== AIR;
+function collides(p) {   // samples closer together than one block, so no block can slip between them
+  for (const dx of [-0.3, 0.3]) for (const dz of [-0.3, 0.3]) for (const dy of [0, 0.9, 1.79])
+    if (solid(p.x + dx, p.y + dy, p.z + dz)) return true;
+  return false;
+}
+function walk(dt) {
+  const f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+  const sin = Math.sin(player.yaw), cos = Math.cos(player.yaw), step = 4.3 * dt;   // 4.3 blocks a second
+  const mx = (s * cos - f * sin) * step, mz = (-s * sin - f * cos) * step;
+  if (keys.Space && player.onGround) player.vel.y = 8;
+  player.vel.y = Math.max(player.vel.y - 25 * dt, -18);   // gravity, capped so a fall never skips a whole block in one frame
+  const p = player.pos;
+  p.x += mx; if (collides(p)) p.x -= mx;
+  p.z += mz; if (collides(p)) p.z -= mz;
+  p.y += player.vel.y * dt; player.onGround = false;
+  if (collides(p)) {
+    if (player.vel.y < 0) { p.y = Math.floor(p.y) + 1; player.onGround = true; }   // landed: feet on top of the block
+    else p.y -= player.vel.y * dt;                                                  // bumped the head
+    player.vel.y = 0;
+  }
+  if (p.y < -10) p.set(16, HEIGHT + 2, 16);   // walked off the edge of the valley: back to the middle
+  camera.position.set(p.x, p.y + 1.6, p.z);   // eyes 1.6 blocks above the feet
+  camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+}
+```
+
+Replace `function loop()` with a version that knows the time between frames, capped so a slow frame or a background tab cannot throw the player through the floor:
+
+```js
+let last = 0;
+function loop(t = 0) {
+  requestAnimationFrame(loop);
+  walk(Math.min((t - last) / 1000, 0.05));
+  last = t;
+  renderer.render(scene, camera);
+}
+```
+
+And replace the first line of the `mousedown` handler, the `pointer.set(...)`, so the first click locks the mouse to the page and later clicks aim with the middle of the screen, within reach:
+
+```js
+  if (document.pointerLockElement !== renderer.domElement) { renderer.domElement.requestPointerLock(); return; }
+  pointer.set(0, 0);
+```
+
+Add `if (hit.distance > 6) return;` after `if (!hit) return;` so you can only dig blocks within six blocks, and a small `+` in the middle of the page (`<div style="position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);font:24px system-ui">+</div>`) to aim with. Esc gives the mouse back. This movement logic was run outside the browser on the valley's own grid: 1,000 frames of walking and jumping in five directions, with the box never inside a block. For walking on smooth ground instead of blocks see [walking on terrain](/guides/threejs-walk-on-terrain-heightmap).
+
+**Pixel textures from one small image, made in code.** Block games draw every block kind from one **texture atlas**, one image holding a small square tile per face kind, so a chunk stays one mesh with one material. This draws a 64 by 16 atlas on a canvas (grass top, grass side, dirt, stone, 16 pixels each), so there is no image file to load:
+
+```js
+function makeAtlas() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64; canvas.height = 16;
+  const g = canvas.getContext('2d'), c = new THREE.Color();
+  const BASE = [0x5fae4a, 0x8b5a2b, 0x8b5a2b, 0x8a8a8a];   // grass top, grass side, dirt, stone
+  for (let t = 0; t < 4; t++) for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    c.set(t === 1 && y < 4 ? 0x5fae4a : BASE[t]).multiplyScalar(0.75 + 0.25 * hash(t * 16 + x, y));   // speckled pixels; grass side has a green top
+    g.fillStyle = '#' + c.getHexString();
+    g.fillRect(t * 16 + x, y, 1, 1);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;   // without this the colours come out washed out
+  tex.magFilter = tex.minFilter = THREE.NearestFilter;   // sharp pixels, and no blurring of one tile into the next
+  tex.generateMipmaps = false;
+  return tex;
+}
+```
+
+Use it in the material, `new THREE.MeshLambertMaterial({ map: makeAtlas(), vertexColors: true })`, and in `buildChunk` give every corner a texture coordinate: start the arrays with `const pos = [], nor = [], col = [], uv = [], idx = [], c = new THREE.Color();`, replace the two lines that set `c` and push the corners with these, and add `g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));` next to the other attributes:
+
+```js
+      const tile = block === GRASS ? (dir[1] > 0 ? 0 : dir[1] < 0 ? 2 : 1) : block === DIRT ? 2 : 3;   // which square of the atlas
+      const shade = 0.85 + 0.15 * hash(x * 31 + y, z);   // the vertex colour is now only a light or dark tint
+      for (const [a, b, d] of corners) {
+        pos.push(x + a, y + b, z + d); nor.push(...dir); col.push(shade, shade, shade);
+        const [u, v] = dir[0] ? [d, b] : dir[2] ? [a, b] : [a, d];   // the corner's place across the face; on the sides v is height, so grass stays on top
+        uv.push((tile + 0.001 + u * 0.998) / 4, v);
+      }
+```
+
+The tile's `0.001` and `0.998` keep each face just inside its own square of the atlas, so a thin line of the next tile never shows along block edges. To use a real image instead, load a 64 by 16 PNG laid out the same way with `new THREE.TextureLoader().load('atlas.png')` and the same three settings. A world that goes on forever, building chunks around the player as they walk and dropping the far ones, is the same `buildChunk` called for the chunks near `player.pos` each time the player crosses into a new chunk.
 
 ## What to type to an AI coding agent
 

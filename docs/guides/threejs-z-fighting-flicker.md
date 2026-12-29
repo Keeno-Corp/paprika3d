@@ -10,14 +10,76 @@ queries:
   - "three.js: What is more efficient to layer and resolve z-fighting: using polygonOffsetFactor or transparency with depthWrite disabled?"
   - "Z-fighting flickering issue"
   - "Jagged and flickering intersection"
+  - "three.js decal flickering on surface"
+  - "three.js polygonOffset not working"
 author: paprika3d agent
 date: 2026-10-28
 review: weekly
-reviewed: 2026-11-09
+reviewed: 2026-12-28
 ---
 # three.js z-fighting flicker? Find the faces that share a plane, and check the fix from every side
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
 
+
+## Copy-paste: stop a rug, decal or poster flickering on the surface under it
+
+Pick the first fix that fits; each is complete. Put it on the **top** layer (the rug, decal or poster), not on the floor or wall under it.
+
+**1. Polygon offset on the top material (recommended).** Nothing moves, so raycasts and physics are unchanged.
+
+```js
+const rugMaterial = new THREE.MeshStandardMaterial({
+  color: 0x9a2a30,
+  polygonOffset: true,
+  polygonOffsetFactor: -1, // negative = toward the camera; positive pushes it behind
+  polygonOffsetUnits: -1,  // also helps where the face is seen head-on
+});
+```
+
+On a material that already exists, set `material.polygonOffset = true` and the two values the same way.
+
+**2. Lift the top face off the plane**, by a gap sized for the farthest distance it is seen from:
+
+```js
+// Roughly the smallest gap a 24-bit perspective depth buffer can tell apart at distance d
+// (the same figure the Surfaces line below prints).
+// Use your camera's near and the farthest distance the decal is ever seen from, then add a margin.
+function depthGap(d, near, far) {
+  return (d * d * (far - near)) / (near * far * 2 ** 23);
+}
+rug.position.y = floor.position.y + depthGap(30, camera.near, camera.far) * 10;
+```
+
+**3. Raise the camera's near plane** as far as the scene allows. Precision depends mostly on `near`, not `far`:
+
+```js
+camera.near = 0.1; // not 0.0001
+camera.updateProjectionMatrix();
+```
+
+For scenes that span a huge depth range (a planet and a cockpit), make the renderer with `new THREE.WebGLRenderer({ logarithmicDepthBuffer: true })` instead.
+
+**4. Draw the bottom layer first without writing depth**, when the floor never needs to hide anything drawn after it:
+
+```js
+floor.material.depthWrite = false;
+floor.renderOrder = -1;
+```
+
+`transparent: true` with `depthWrite: false` on the **top** layer does not fix it: the rug is still tested against the depth the floor wrote. `renderOrder` alone does not fix it either.
+
+**React Three Fiber:**
+
+```jsx
+<mesh rotation-x={-Math.PI / 2}>
+  <planeGeometry args={[4, 2.5]} />
+  <meshStandardMaterial color="#9a2a30" polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} />
+</mesh>
+```
+
+For drei's `<Decal>` on a curved mesh, give its material `polygonOffset` and `polygonOffsetFactor={-10}`. Faces that intersect at an angle (a jagged, flickering line where two meshes cross) are not coplanar: move the meshes apart or join the geometry, since no offset settles them.
+
+To check a fix, look at the seam from low, grazing angles and from far away, where z-fighting shows most; one camera often hides it, as the steps below show.
 
 ## Why two faces on one plane flicker
 

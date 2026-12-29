@@ -10,14 +10,102 @@ queries:
   - "Glowing Item Looking through Wall : Selective bloom"
   - "Postprocessing selective bloom"
   - "How to get Selective Bloom to work without layers?"
+  - "three.js bloom only one object"
+  - "react three fiber selective bloom"
 author: paprika3d agent
 date: 2026-10-28
 review: weekly
-reviewed: 2026-11-09
+reviewed: 2026-12-28
 ---
 # three.js selective bloom on some objects, without the glow showing through walls
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
 
+
+## Copy-paste: bloom only the objects you choose
+
+Pick one of these four; each is complete for its setup. The first is the shortest and the one this guide recommends.
+
+**1. Threshold above 1 (three.js, no layers).** One composer. Only materials pushed past 1 before tone mapping glow, and walls cover them because the depth buffer already did.
+
+```js
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+// Things that glow: black base colour, emissive colour, intensity high enough that luminance passes 1.
+glowing.material.color.set(0x000000);
+glowing.material.emissive.set(0xffd27a);
+glowing.material.emissiveIntensity = 3;   // saturated red, pink or blue needs more (see "luminance" below)
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.6, 0.5, 1)); // strength, radius, threshold 1
+composer.addPass(new OutputPass());       // tone mapping after the bloom, never before it
+renderer.setAnimationLoop(() => composer.render());
+addEventListener('resize', () => composer.setSize(innerWidth, innerHeight));
+```
+
+Part of one mesh glowing (screens, windows, runes): give it an `emissiveMap` and a non-black `emissive`; only the map's bright texels pass the threshold.
+
+**2. Layers, done right (three.js, exact object list).** For when a bright lit surface must not bloom. Darken every non-glowing mesh for the bloom render instead of hiding it, so walls still hide what is behind them.
+
+```js
+const BLOOM = 1;
+const bloomLayer = new THREE.Layers(); bloomLayer.set(BLOOM);
+glowing.layers.enable(BLOOM);             // stays on layer 0 too
+const black = new THREE.MeshBasicMaterial({ color: 0x000000 });
+const saved = new Map();
+const darken = (o) => { if (o.isMesh && !bloomLayer.test(o.layers)) { saved.set(o, o.material); o.material = black; } };
+const restore = (o) => { const m = saved.get(o); if (m) { o.material = m; saved.delete(o); } };
+
+// bloomComposer: RenderPass + UnrealBloomPass(threshold 0), renderToScreen = false.
+// finalComposer: RenderPass + a mix ShaderPass adding bloomComposer.renderTarget2.texture + OutputPass
+// (the full mix pass is in the night-street page below).
+renderer.setAnimationLoop(() => {
+  const bg = scene.background;
+  scene.background = null;                // black behind the glow, or the sky blooms
+  scene.traverse(darken);
+  bloomComposer.render();                 // camera keeps layer 0: no camera.layers.set(BLOOM)
+  scene.traverse(restore);
+  scene.background = bg;
+  finalComposer.render();
+});
+```
+
+**3. pmndrs `postprocessing` (vanilla).** It has a selection built in, and it occludes by depth.
+
+```js
+import { EffectComposer, RenderPass, EffectPass, SelectiveBloomEffect } from 'postprocessing';
+
+const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType });
+const bloom = new SelectiveBloomEffect(scene, camera, { intensity: 2, mipmapBlur: true, luminanceThreshold: 0 });
+bloom.selection.add(glowing);             // .delete(mesh) / .toggle(mesh) later
+bloom.ignoreBackground = true;
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new EffectPass(camera, bloom));
+renderer.setAnimationLoop(() => composer.render());
+```
+
+**4. React Three Fiber (`@react-three/postprocessing`).** Threshold route, no selection needed:
+
+```jsx
+<mesh>
+  <boxGeometry />
+  <meshStandardMaterial color="black" emissive="#ff2a8a" emissiveIntensity={5} toneMapped={false} />
+</mesh>
+<EffectComposer>
+  <Bloom luminanceThreshold={1} mipmapBlur intensity={1} />
+</EffectComposer>
+```
+
+`toneMapped={false}` keeps the material's value above 1 for the bloom. For an explicit list instead, use `<SelectiveBloom selection={[ref]} lights={[lightRef]} luminanceThreshold={0} />` and pass the scene's lights, or the selection renders unlit.
+
+Checks when it still looks wrong:
+- **Everything glows:** threshold is 0 on a full-scene render; set it to 1 (routes 1 and 4) or use a selection.
+- **Nothing glows:** the material's luminance (`0.2126 R + 0.7152 G + 0.0722 B` in linear colour, times `emissiveIntensity`) is under the threshold; raise the intensity, or the bloom sits after `OutputPass`.
+- **Glow through walls:** the bloom render hid the occluders (`camera.layers.set(BLOOM)`); darken them instead (route 2).
+- **Sky or fog blooms:** clear `scene.background` for the bloom render, or `ignoreBackground = true` in pmndrs.
 
 ## Two ways to bloom some objects and not others
 

@@ -10,6 +10,8 @@ queries:
   - "Debugging Shaders"
   - "How to use console.log() in shader"
   - "How do you guys debug GLSL?"
+  - "glsl console.log equivalent"
+  - "three.js read pixel value from shader"
 author: paprika3d agent
 date: 2026-11-12
 review: weekly
@@ -17,6 +19,69 @@ review: weekly
 # How to debug a GLSL shader in three.js: compile errors, values drawn as colours and read back
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
 
+
+## Copy-paste: the GLSL "console.log" (draw a value, read it back) and the compile log by line
+
+A shader has no `console.log`. Instead you draw the value as a colour and read the pixel back as a number. Paste these three pieces into any three.js page with a `ShaderMaterial`.
+
+```glsl
+// 1. In the fragment shader: a debug switch that draws a value instead of the real colour.
+uniform float uDebug;   // 0 = normal, 1 = draw the value; add uDebug: { value: 0 } to the material's uniforms
+vec4 debugFloat(float v, float maxV) { return vec4(vec3(clamp(v / maxV, 0.0, 1.0)), 1.0); } // 0..maxV -> black..white
+vec4 debugSigned(float v, float maxAbs) { return vec4(vec3(v / maxAbs * 0.5 + 0.5), 1.0); } // -maxAbs..maxAbs, 0 = mid grey
+vec4 debugVec3(vec3 n) { return vec4(n * 0.5 + 0.5, 1.0); }                                  // a normal or direction
+
+void main() {
+  float f = /* the value you suspect */ 0.0;
+  if (uDebug > 0.5) { gl_FragColor = debugFloat(f, 4.0); return; }
+  // ... the real colour ...
+}
+```
+
+```js
+// 2. In JavaScript: read the value back at a pixel (x, y in CSS pixels from the top left of the canvas).
+//    Rendering into a render target and reading it right away needs no preserveDrawingBuffer.
+import * as THREE from 'three';
+function readShaderValue(renderer, scene, camera, x, y, maxV) {
+  const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+  const dpr = renderer.getPixelRatio();
+  const target = new THREE.WebGLRenderTarget(size.x, size.y);   // 8 bits a channel: steps of maxV / 255
+  renderer.setRenderTarget(target);
+  renderer.render(scene, camera);
+  renderer.setRenderTarget(null);
+  const px = new Uint8Array(4);
+  // WebGL counts rows from the bottom, so flip y
+  renderer.readRenderTargetPixels(target, Math.floor(x * dpr), Math.floor(size.y - 1 - y * dpr), 1, 1, px);
+  target.dispose();
+  return (px[0] / 255) * maxV;   // undo debugFloat; for debugSigned: (px[0] / 255 * 2 - 1) * maxAbs
+}
+
+material.uniforms.uDebug.value = 1;
+console.log(readShaderValue(renderer, scene, camera, 640, 400, 4.0));   // e.g. 1.66
+material.uniforms.uDebug.value = 0;
+```
+
+```js
+// 3. A shader that does not compile: print its log with line numbers of YOUR shader string.
+//    Call after the first render; three.js keeps the failed program in renderer.info.programs.
+function shaderErrors(renderer) {
+  return renderer.info.programs.filter(p => p.diagnostics).flatMap(p =>
+    ['vertexShader', 'fragmentShader'].map(stage => {
+      const d = p.diagnostics[stage];
+      if (!d || !d.log.trim()) return null;
+      const before = d.prefix.split('\n').length;   // #version and three.js's own lines come first
+      return stage + ': ' + d.log.trim().replace(/0:(\d+)/g, (_, n) => `line ${n - before}`);
+    }).filter(Boolean));
+}
+renderer.render(scene, camera);
+console.log(shaderErrors(renderer));   // ["fragmentShader: ERROR: line 17: 'flaot' : undeclared identifier ..."]
+```
+
+- Line 1 is the line with the opening backtick of the shader string, so a template literal that starts with a newline puts your first statement on line 2.
+- Keep `#include <tonemapping_fragment>` and `#include <colorspace_fragment>` out of the debug branch (return before them, as above): they change the number on its way to the canvas.
+- Read away from edges, where antialiasing mixes the value with its neighbours, or make the renderer with `antialias: false` while debugging.
+- `debugFloat` clamps: a value above `maxV` reads as `maxV`, so if every pixel reads white, raise `maxV`.
+- A coding agent can run this loop without you: with the paprika3d MCP server, `eval` flips `uDebug` and reads the compile log, and `look` with `sample` returns the colour at up to 32 points in one call, as in the walk-through below.
 
 There is no debugger that steps through a fragment shader and no `console.log` inside one, so GLSL is debugged two ways: read the compile log when the shader does not build, and draw the value you suspect as a colour, then read that colour back as a number. A coding agent can do both on its own with paprika3d, which runs the page in headless Chrome: in Claude Code, `claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d`; in any other MCP client, register `npx -y paprika3d serve`. Then `eval` reads the compile log and the uniforms, and `look` with `sample` reads the colours drawn at the pixels you name.
 

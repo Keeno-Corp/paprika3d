@@ -15,6 +15,7 @@ import {
 } from "./agent.ts";
 import { isEnterprise } from "./enterprise.ts";
 import { codexBudgets, resolveAgent } from "./loop.ts";
+import { combineReviews, partialGrade, partialRequest, reviewCopy, reviewPlan, type Criterion } from "./swarm-review.ts";
 import { MAX_REQUEST_CHARS, newRunId, realish, startRun, swarmsDir } from "./swarm-run.ts";
 import { matchSkills } from "../hooks/route-skills-lib.ts";
 
@@ -32,6 +33,12 @@ export interface SwarmCliArgs {
   maxWaves?: number;
   targetScore?: number;
   plateauWaves?: number;
+  plateauRecovery?: boolean;
+  blindAb?: boolean;
+  repeatFindingThreshold?: number;
+  failedFixThreshold?: number;
+  reassessThreshold?: number;
+  maxReassessments?: number;
   agent?: "claude" | "codex" | "agy";
   model?: string;
   billing?: "api";
@@ -84,6 +91,8 @@ export interface SwarmLocalResult {
     structuralRecheck: boolean;
     typescriptJs: string | null;
     criticPromotion: boolean;
+    plateauRecovery: boolean;
+    blindAb: boolean;
     matchedSkills: string[];
     command: string[];
     env: Record<string, string>;
@@ -107,7 +116,7 @@ const THIS_FILE = fileURLToPath(import.meta.url);
 const THIS_DIR = dirname(THIS_FILE);
 export const REPO_ROOT = resolve(THIS_DIR, "..");
 
-/** Env vars that could silently enable a System 1 model or Decision HTTP server if inherited. */
+/** Env vars that could silently enable a System 1 model, Decision HTTP server, or sidecar/remote board if inherited. */
 export const SCRUBBED_SYSTEM1_ENV = [
   "SWARM_DECISION_URL",
   "SWARM_DECISION_HOOK_TOKEN",
@@ -117,6 +126,15 @@ export const SCRUBBED_SYSTEM1_ENV = [
   "PAPRIKA_ENABLE_DECISION_CRITIC",
   "PAPRIKA_DISABLE_DECISION_CRITIC",
   "PAPRIKA_SWARM_CRITIC_PROMOTES_BEST",
+  "SWARM_SIDECAR_URL",
+  "SWARM_SIDECAR_HOOK_TOKEN",
+  "SWARM_SIDECAR_SESSION_TOKEN",
+  "SWARM_SIDECAR_MODE",
+  "SWARM_SIDECAR_PROFILE",
+  "SWARM_BOARD_ID",
+  "SWARM_COORDINATOR_URL",
+  "SWARM_COORDINATOR_TOKEN",
+  "SWARM_COORDINATOR_ADMIN_TOKEN",
 ] as const;
 
 /** Files/folders safe to coexist in a non-git projectDir before initial swarm scaffolding. */
@@ -372,7 +390,17 @@ export function buildPublicAdapterRequest(
   if (opts.agent === "codex" && opts.reasoningEffort) {
     extraArgs.push("-c", `model_reasoning_effort="${opts.reasoningEffort}"`);
   }
+  if (opts.agent === "codex" && opts.role === "critic" && process.env.PAPRIKA_REVIEW_KIND === "blind-ab") {
+    extraArgs.push("--skip-git-repo-check");
+  }
+  if (opts.agent === "claude" && opts.role === "worker") {
+    const recUsd = Number(process.env.PAPRIKA_RECOVERY_MAX_USD);
+    if (Number.isFinite(recUsd) && recUsd > 0) {
+      extraArgs.push("--max-budget-usd", String(Math.max(0.01, Math.floor(recUsd * 100) / 100)));
+    }
+  }
   const env: Record<string, string | undefined> = {};
+  if (readOnly) env.PAPRIKA3D_REVIEW_ONLY = "1";
   if (opts.billing === "api") {
     if (opts.agent === "claude" && !process.env.ANTHROPIC_API_KEY) {
       throw new Error("paprika3d swarm: --billing api with Claude requires ANTHROPIC_API_KEY");
@@ -448,7 +476,7 @@ function newestLookShot(cwd: string, sinceMs: number): string | null {
  * `screenshots/wave-<n>.png`. Best effort: a failed write never fails the agent.
  */
 export function trackLiveAgent(liveDir: string, agentId: string, role: "worker" | "critic", cwd: string) {
-  const wave = Number(/^(?:w|critic-)(\d+)/.exec(agentId)?.[1] ?? 0);
+  const wave = Number(/^(?:w|critic-|blind-ab-w)(\d+)/.exec(agentId)?.[1] ?? 0);
   const name = agentId.replace(/[^A-Za-z0-9_.-]+/g, "-");
   const startedMs = Date.now();
   const startedAt = new Date(startedMs).toISOString();
@@ -482,17 +510,66 @@ export function trackLiveAgent(liveDir: string, agentId: string, role: "worker" 
   };
 }
 
-function hasVerdict(text: string): boolean {
+function hasVerdict(text: string, blindAb = false): boolean {
   try {
     const grade = JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, ""));
+    if (blindAb) {
+      const w = typeof grade.winner === "string" ? grade.winner.trim().toUpperCase() : "";
+      if (typeof grade.summary !== "string" || !grade.summary.trim()) return false;
+      if (w === "TIE") return true;
+      const pair = grade.regression ?? grade;
+      return (w === "A" || w === "B") && (grade.split || grade.retest ||
+        ["inputs", "a", "b"].every(key => typeof pair[key] === "string" && pair[key].trim()));
+    }
     return typeof grade.score === "number" && grade.score >= 1 && grade.score <= 10 &&
       typeof grade.summary === "string" && grade.summary.trim() !== "";
   } catch { return false; }
 }
 
-// Keep the coordinator's process-group timeout as the hard stop. End the inspection
-// early enough to reap Codex and resume its thread once, with the game tools off.
-async function codexReview(req: AgentRequest, opts: AdapterExecOptions, deadline: number): Promise<AgentResult> {
+function createAdapterHeartbeat(intervalMs?: number): () => void {
+  const raw = intervalMs ?? Number(process.env.PAPRIKA_ADAPTER_HEARTBEAT_MS ?? 15_000);
+  const stepMs = Number.isFinite(raw) ? Math.max(0, raw) : 15_000;
+  let lastEmitAt = Date.now();
+  return () => {
+    if (stepMs <= 0) return;
+    const now = Date.now();
+    if (now - lastEmitAt < stepMs) return;
+    lastEmitAt = now;
+    process.stderr.write("[heartbeat] active\n");
+  };
+}
+
+// Only inspection needs the game tools. A wrap-up may use the same session's
+// evidence once, within the original time, turn and dollar limits.
+function wrapUp(group?: Criterion[], blindAb = false) {
+  return blindAb
+    ? 'Stop investigating. Do not use tools. Return only the requested JSON blind A/B verdict from evidence already collected. ' +
+      'Include winner ("A", "B", or "TIE"), confidence, summary, criteria_winners, glitches, and lane_tasks. ' +
+      'Report matched inputs, a and b. For a reproduced failure include regression with side, inputs, a and b. Include split or retest if supported. Genuine ties are allowed.'
+    : group
+      ? "Stop investigating. Do not use tools. Return the assigned JSON only, including summary, glitches, lane_tasks " +
+        "and criteria with id, score and evidence for precisely these IDs: " + group.map(c => c.id).join(", ") +
+        ". Use only collected evidence. Mark missing scores null."
+      : "Stop investigating. Do not use tools. Return only the requested JSON verdict from evidence already collected. " +
+        "Include score, summary with criterion ratings and evidence, glitches and lane_tasks. Mark unknowns unverified. " +
+        "If there is insufficient evidence to grade, return a null score.";
+}
+
+function combinedUsage(first: AgentResult, verdict: AgentResult): AgentResult {
+  const costUsd = typeof first.costUsd === "number" && typeof verdict.costUsd === "number"
+    ? first.costUsd + verdict.costUsd : "unknown";
+  const tokens = first.tokens + verdict.tokens;
+  return {
+    ...verdict, costUsd, tokens, turns: first.turns + verdict.turns,
+    usage: {
+      costUsd, tokens,
+      inputTokens: (first.usage.inputTokens ?? 0) + (verdict.usage.inputTokens ?? 0),
+      outputTokens: (first.usage.outputTokens ?? 0) + (verdict.usage.outputTokens ?? 0),
+    },
+  };
+}
+
+async function codexReview(req: AgentRequest, opts: AdapterExecOptions, deadline: number, group?: Criterion[], blindAb = false, onActivity?: () => void): Promise<AgentResult> {
   const adapter = resolveAdapter({ agent: "codex" });
   const remaining = deadline - Date.now();
   if (remaining <= 0) throw new Error("Review deadline expired");
@@ -506,29 +583,190 @@ async function codexReview(req: AgentRequest, opts: AdapterExecOptions, deadline
     first = await runAdapterCommand(adapter, {
       ...req,
       prompt: req.prompt + `\nFinish by ${new Date(inspectUntil).toISOString()}. Prioritize changed systems. Stop testing early enough to return the JSON verdict, marking any unsupported findings unverified.`,
-    }, { signal: stop.signal });
+    }, { signal: stop.signal, onActivity });
   } finally { clearTimeout(timer); }
   if (!first.sessionId || first.rateLimited || (!first.ok && !stop.signal.aborted) ||
-      (first.ok && hasVerdict(first.text))) return first;
+      (first.ok && (group ? partialGrade(first.text, group) : hasVerdict(first.text, blindAb)))) return first;
   const timeoutMs = Math.min(reserve, deadline - Date.now() - Math.min(1_500, margin));
   if (timeoutMs <= 0) return first;
+  const resumePrompt = wrapUp(group, blindAb);
   const verdict = await runAdapterCommand(adapter, {
     ...req, resumeSessionId: first.sessionId, plugin: false, readOnly: true, allowWeb: false, timeoutMs,
-    prompt: "Stop investigating. Do not use tools. Return only the requested JSON verdict from evidence already collected. " +
-      "Include score, summary with criterion ratings and evidence, glitches and lane_tasks. Mark unknowns unverified. " +
-      "If there is insufficient evidence to grade, return a null score.",
+    prompt: resumePrompt,
+  }, { onActivity });
+  return combinedUsage(first, verdict);
+}
+
+function reviewAllowance(pool: number, count: number, perAgent: number) {
+  const share = Math.min(pool / count, perAgent > 0 ? perAgent : Infinity);
+  return Math.floor(share * 100) / 100;
+}
+
+type FinishReview = (available: number) => Promise<AgentResult>;
+
+async function claudeReview(req: AgentRequest, deadline: number, allowance: number,
+  group: Criterion[] | undefined, blind: boolean, onActivity?: () => void,
+  defer?: (finish: FinishReview) => void): Promise<AgentResult> {
+  const adapter = resolveAdapter({ agent: "claude" });
+  const valid = (text: string) => group ? !!partialGrade(text, group) : hasVerdict(text, blind);
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw new Error("Review deadline expired");
+  if (Number.isFinite(allowance) && allowance < 0.01) throw new Error("Review budget exhausted");
+  const reserve = Math.min(90_000, Math.floor(remaining / 3));
+  const finish = deadline - reserve;
+  const args = (amount: number) => [...(req.extraArgs ?? []),
+    ...(Number.isFinite(amount) ? ["--max-budget-usd", String(amount)] : [])];
+  const prompt = req.prompt + `\nCheck the assigned items first. Finish testing by ${new Date(finish).toISOString()}.` +
+    (req.turns ? ` Return the JSON by turn ${Math.max(1, req.turns - 2)} of ${req.turns}.` : "") +
+    " Give the verdict as soon as you have evidence. Mark untested items unverified.";
+  // Once wrap-up begins, deny more inspections without terminating the process.
+  const deny = 'if(Date.now()>=' + finish + '){console.error("Time to finish. Stop using tools and return the JSON verdict from your observations now.");process.exit(2)}';
+  const settingsJson = JSON.stringify({ hooks: { PreToolUse: [{ matcher: ".*", hooks: [
+    { type: "command", command: "node -e " + shellQuote(deny), timeout: 4 },
+  ] }] } });
+  let limit = "";
+  async function run(request: AgentRequest) {
+    let terminal = "";
+    const result = await runAdapterCommand(adapter, request, { onActivity, onStdoutLine(line) {
+      // The terminal JSON can follow a progress note in the assistant stream.
+      try {
+        const event = JSON.parse(line);
+        if (event.type !== "result") return;
+        limit = event.subtype === "error_max_turns" || event.subtype === "error_max_budget_usd" ? event.subtype : "";
+        terminal = !event.is_error && typeof event.result === "string" ? event.result : "";
+      } catch { /* stream diagnostics */ }
+    } });
+    return result.ok && valid(terminal) ? { ...result, text: terminal } : result;
+  }
+  const first = await run({
+    ...req, prompt, env: { ...req.env, SWARM_TASK: prompt }, settingsJson, timeoutMs: remaining,
+    turns: req.turns && req.turns > 1 ? req.turns - 1 : req.turns, extraArgs: args(allowance),
   });
-  const costUsd = typeof first.costUsd === "number" && typeof verdict.costUsd === "number"
-    ? first.costUsd + verdict.costUsd : "unknown";
-  const tokens = first.tokens + verdict.tokens;
-  return {
-    ...verdict, costUsd, tokens, turns: first.turns + verdict.turns,
-    usage: {
-      costUsd, tokens,
-      inputTokens: (first.usage.inputTokens ?? 0) + (verdict.usage.inputTokens ?? 0),
-      outputTokens: (first.usage.outputTokens ?? 0) + (verdict.usage.outputTokens ?? 0),
-    },
+  if (first.ok && valid(first.text)) return first;
+  if (!first.sessionId || first.rateLimited || (!first.ok && !limit) || typeof first.costUsd !== "number" ||
+      (req.turns && first.turns >= req.turns)) return first;
+  const finishReview: FinishReview = async available => {
+    const timeoutMs = Math.min(reserve, deadline - Date.now());
+    if (!Number.isFinite(available) || available < 0.01 || timeoutMs < 250) return first;
+    const verdictPrompt = wrapUp(group, blind);
+    const verdict = await run({
+      ...req, resumeSessionId: first.sessionId, plugin: false, readOnly: true, allowWeb: false,
+      prompt: verdictPrompt, env: { ...req.env, SWARM_TASK: verdictPrompt }, turns: 1, timeoutMs,
+      extraArgs: [...args(available), "--strict-mcp-config", "--tools", ""],
+    });
+    return combinedUsage(first, verdict);
   };
+  if (defer && limit === "error_max_budget_usd") {
+    defer(finishReview);
+    return first;
+  }
+  return finishReview(reviewAllowance(allowance - first.costUsd, 1, 0));
+}
+
+async function fullReview(req: AgentRequest, opts: AdapterExecOptions, deadline: number, cleanups: (() => void)[], onActivity?: () => void) {
+  const adapter = resolveAdapter({ agent: opts.agent });
+  const blindAb = process.env.PAPRIKA_REVIEW_KIND === "blind-ab";
+  const budget = Number(process.env.PAPRIKA_REVIEW_USD);
+  const perAgent = Number(process.env.PAPRIKA_REVIEW_AGENT_USD);
+  const time = deadline - Date.now();
+  if (time <= 0) throw new Error("Review deadline expired");
+  // Leave the coordinator time to validate the revision, save usage and emit JSON.
+  const end = deadline - Math.min(5_000, Math.floor(time / 12));
+  const pending = new Map<number, FinishReview>();
+  function inspect(request: AgentRequest, count: number, group?: Criterion[], index?: number) {
+    const timeoutMs = end - Date.now();
+    if (timeoutMs <= 0) throw new Error("Review deadline expired");
+    if (opts.agent === "codex") return codexReview(request, opts, end, group, blindAb, onActivity);
+    if (opts.agent === "claude") return claudeReview(request, end, reviewAllowance(budget, count, perAgent),
+      group, blindAb, onActivity, index === undefined ? undefined : finish => pending.set(index, finish));
+    return runAdapterCommand(adapter, { ...request, timeoutMs }, { onActivity });
+  }
+  const single = () => inspect(req, 1);
+  if (blindAb) return single();
+  const builders = Number(process.env.PAPRIKA_REVIEW_BUILDERS);
+  if (!(builders >= 4) || (opts.agent === "claude" && !(budget > 0))) return single();
+  const dirs = [req.cwd];
+  let plan: ReturnType<typeof reviewPlan>;
+  try {
+    plan = reviewPlan(req.cwd, builders, process.env.PAPRIKA_REVIEW_BASE ?? "");
+    if (!plan.groups.length || (opts.agent === "claude" && budget < plan.groups.length * 0.01)) return single();
+    for (let i = 1; i < plan.groups.length; i++) {
+      const dir = reviewCopy(req.cwd, plan.sha);
+      cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+      if (opts.agent === "agy") cleanups.push(stageAgySwarmGuards(dir, true));
+      dirs.push(dir);
+    }
+  } catch {
+    // Repositories without a checked-in brief or an isolatable snapshot still get the regular judge.
+    return single();
+  }
+  const { sha, groups } = plan;
+  const wave = /^critic-(\d+)$/.exec(process.env.SWARM_AGENT_ID ?? "")?.[1];
+  const startedAt = Date.now();
+  const saved: (AgentResult | undefined)[] = groups.map(() => undefined);
+  function save(unchanged?: boolean) {
+    if (!opts.liveDir || !wave) return;
+    try {
+      const folder = join(opts.liveDir, "reviews");
+      mkdirSync(folder, { recursive: true });
+      const reviewers = saved.map((part, i) => {
+        const marks = part?.ok ? partialGrade(part.text, groups[i]) : null;
+        return { criteria: groups[i].map(item => item.id), tokens: part?.tokens, costUsd: part?.costUsd,
+          complete: !!marks, marks, status: !part ? "pending" : marks ? "complete" : part.rateLimited
+            ? "rate limited" : part.ok ? "unusable verdict" : "session failed" };
+      });
+      const path = join(folder, `wave-${wave}.json`);
+      const temp = path + "." + process.pid + ".tmp";
+      writeFileSync(temp, JSON.stringify({ sha, unchanged, elapsedMs: Date.now() - startedAt, reviewers }));
+      renameSync(temp, path);
+    } catch { /* Only the combined verdict can promote a revision. */ }
+  }
+  const settled = await Promise.allSettled(groups.map(async (group, i) => {
+    const part = partialRequest(req, dirs[i], group, i, groups.length);
+    const id = i === 0 ? process.env.SWARM_AGENT_ID : `review-${wave ?? 0}-${i + 1}`;
+    part.env = { ...part.env, SWARM_AGENT_ID: id, SWARM_TASK: part.prompt };
+    const started = Date.now();
+    const result = await inspect(part, groups.length, group, i);
+    saved[i] = result;
+    save();
+    if (i && opts.liveDir && wave) {
+      try {
+        const shot = newestLookShot(dirs[i], started);
+        if (shot) {
+          mkdirSync(join(opts.liveDir, "screenshots"), { recursive: true });
+          copyFileSync(shot, join(opts.liveDir, "screenshots", `${id}.png`));
+        }
+      } catch { /* A missing screenshot cannot change the grade. */ }
+    }
+    return result;
+  }));
+  // Do not tear down any browser's directory until all of the children are done.
+  const parts = settled.map((part): AgentResult => part.status === "fulfilled" ? part.value : {
+    kind: opts.agent, ok: false, text: "", turns: 0, tokens: 0, costUsd: "unknown", usage: { tokens: 0, costUsd: "unknown" },
+    rateLimited: false, rateLimitMessage: null, exitCode: 1,
+  });
+  const sameRevision = () => dirs.every(cwd => {
+    const head = spawnSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" });
+    return head.status === 0 && head.stdout.trim() === sha &&
+      spawnSync("git", ["diff", "--quiet", "HEAD", "--"], { cwd }).status === 0;
+  });
+  // Once all receipts are in, an exhausted share may borrow unused capacity for
+  // a verdict only. Never guess at the cost of an interrupted session.
+  if (pending.size && sameRevision()) {
+    const spent = parts.reduce((sum, p) => sum + (typeof p.costUsd === "number" ? p.costUsd : Infinity), 0);
+    const share = reviewAllowance(budget - spent, pending.size, 0);
+    if (share >= 0.01) await Promise.all([...pending].map(async ([i, finish]) => {
+      const cap = perAgent > 0 ? perAgent - Number(parts[i].costUsd) : Infinity;
+      const available = reviewAllowance(Math.min(share, cap), 1, 0);
+      parts[i] = await finish(available);
+      saved[i] = parts[i];
+      save();
+    }));
+  }
+  const unchanged = sameRevision();
+  parts.forEach((part, i) => { saved[i] = part; });
+  save(unchanged);
+  return combineReviews(groups, parts, unchanged);
 }
 
 export async function runPublicAdapterExec(argv: string[]): Promise<number> {
@@ -572,9 +810,13 @@ export async function runPublicAdapterExec(argv: string[]): Promise<number> {
   };
 
   const cwd = process.cwd();
-  const req = buildPublicAdapterRequest(opts, prompt, cwd);
+  const memoryRoot = process.env.PAPRIKA3D_DESIGN_ROOT;
+  const guidance = role === "worker" && memoryRoot && process.env.PAPRIKA3D_DESIGN_MEMORY === "1"
+    ? await (await import("./design-memory.ts")).builderDefaults(memoryRoot, true) : undefined;
+  const req = buildPublicAdapterRequest(opts, prompt + (guidance?.hint ?? ""), cwd);
   const adapter = resolveAdapter({ agent: opts.agent as AgentKind });
-  const cleanup = opts.agent === "agy" ? stageAgySwarmGuards(cwd, role === "critic") : () => {};
+  const cleanups = opts.agent === "agy" ? [stageAgySwarmGuards(cwd, role === "critic")] : [];
+  const cleanup = () => { for (const fn of cleanups.splice(0).reverse()) fn(); };
   const agentId = process.env.SWARM_AGENT_ID;
   const live = opts.liveDir && agentId ? trackLiveAgent(opts.liveDir, agentId, role, cwd) : null;
   // The coordinator stops an agent by signalling its whole process group, so the agent CLI gets this too.
@@ -583,12 +825,14 @@ export async function runPublicAdapterExec(argv: string[]): Promise<number> {
     cleanup();
     process.exit(143);
   };
-  if (live) process.once("SIGTERM", onTerm);
+  if (live || role === "critic") process.once("SIGTERM", onTerm);
   try {
+    const onActivity = createAdapterHeartbeat();
     const deadline = Number(process.env.PAPRIKA_REVIEW_DEADLINE_MS);
-    const res = role === "critic" && agentRaw === "codex" && Number.isFinite(deadline)
-      ? await codexReview(req, opts, deadline)
-      : await runAdapterCommand(adapter, req);
+    const res = role === "critic" && Number.isFinite(deadline)
+      ? await fullReview(req, opts, deadline, cleanups, onActivity)
+      : await runAdapterCommand(adapter, req, { onActivity });
+    if (guidance) { res.text = guidance.redact(res.text); if (res.stderr) res.stderr = guidance.redact(res.stderr); }
     live?.end(res.ok, {
       costUsd: typeof res.costUsd === "number" ? res.costUsd : undefined,
       tokens: typeof res.tokens === "number" ? res.tokens : undefined,
@@ -616,6 +860,7 @@ export async function runPublicAdapterExec(argv: string[]): Promise<number> {
     throw e;
   } finally {
     process.off("SIGTERM", onTerm);
+    guidance?.close();
     cleanup();
   }
 }
@@ -734,6 +979,8 @@ export async function runSwarmCli(cli: SwarmCliArgs): Promise<{ ok: boolean; tex
     ...pythonPrefixArgs,
     scriptPath,
     "--mode", "swarm",
+    "--harness", resolvedAgent,
+    "--run-id", runId,
     "--claude-model", model ?? "opus",
     "--out-dir", outDir,
     "--workers", String(cli.workers ?? 8),
@@ -742,7 +989,7 @@ export async function runSwarmCli(cli: SwarmCliArgs): Promise<{ ok: boolean; tex
     "--max-wave2-lanes", String(cli.maxWave2Lanes ?? 3),
     "--worker-timeout-s", String(cli.workerTimeoutS ?? 480),
     "--heavy-worker-timeout-s", String(cli.heavyWorkerTimeoutS ?? 600),
-    "--idle-timeout-s", String(cli.idleTimeoutS ?? 150),
+    "--idle-timeout-s", String(cli.idleTimeoutS ?? 240),
     "--max-turns", String(cli.maxTurns ?? 18),
     "--paprika-bin", paprikaBin,
     "--paprika-root", paprikaRoot,
@@ -750,7 +997,7 @@ export async function runSwarmCli(cli: SwarmCliArgs): Promise<{ ok: boolean; tex
     "--critic-command-override", criticCmd,
   ];
   if (metered) {
-    command.push("--max-agent-usd", String(cli.maxAgentUsd ?? 4));
+    if (cli.maxAgentUsd !== undefined) command.push("--max-agent-usd", String(cli.maxAgentUsd));
     command.push("--max-swarm-usd", String(cli.maxSwarmUsd ?? 25));
   }
   if (structuralRecheck) command.push("--structural-recheck");
@@ -761,6 +1008,22 @@ export async function runSwarmCli(cli: SwarmCliArgs): Promise<{ ok: boolean; tex
   if (cli.maxWaves !== undefined && cli.maxWaves > 0) command.push("--max-waves", String(cli.maxWaves));
   if (cli.targetScore !== undefined && cli.targetScore > 0) command.push("--target-score", String(cli.targetScore));
   if (cli.plateauWaves !== undefined && cli.plateauWaves > 0) command.push("--plateau-waves", String(cli.plateauWaves));
+  const plateauRecovery = Boolean(cli.plateauRecovery);
+  const blindAb = Boolean(cli.blindAb);
+  if (plateauRecovery) command.push("--plateau-recovery");
+  if (blindAb) command.push("--blind-ab");
+  if (cli.repeatFindingThreshold !== undefined && cli.repeatFindingThreshold > 0) {
+    command.push("--repeat-finding-threshold", String(Math.floor(cli.repeatFindingThreshold)));
+  }
+  if (cli.failedFixThreshold !== undefined && cli.failedFixThreshold > 0) {
+    command.push("--failed-fix-threshold", String(Math.floor(cli.failedFixThreshold)));
+  }
+  if (cli.reassessThreshold !== undefined && cli.reassessThreshold > 0) {
+    command.push("--reassess-threshold", String(Math.floor(cli.reassessThreshold)));
+  }
+  if (cli.maxReassessments !== undefined && cli.maxReassessments >= 0) {
+    command.push("--max-reassessments", String(Math.floor(cli.maxReassessments)));
+  }
   if (cli.waveCheckpointDir) command.push("--wave-checkpoint-dir", resolve(cli.waveCheckpointDir));
   if (matchedSkills.length) command.push("--style-skills", matchedSkills.join(","));
   if (cli.preset) command.push("--preset", cli.preset);
@@ -776,6 +1039,8 @@ export async function runSwarmCli(cli: SwarmCliArgs): Promise<{ ok: boolean; tex
     criticPromotion,
   });
 
+  delete env.PAPRIKA3D_DESIGN_ROOT;
+  if (projectDir && env.PAPRIKA3D_DESIGN_MEMORY === "1") env.PAPRIKA3D_DESIGN_ROOT = projectDir;
   if (cli.dryRun) {
     const plan = {
       coordinatorRoot: coordRoot,
@@ -792,6 +1057,8 @@ export async function runSwarmCli(cli: SwarmCliArgs): Promise<{ ok: boolean; tex
       structuralRecheck,
       typescriptJs,
       criticPromotion,
+      plateauRecovery,
+      blindAb,
       matchedSkills,
       command,
       env: {
@@ -824,6 +1091,10 @@ export async function runSwarmCli(cli: SwarmCliArgs): Promise<{ ok: boolean; tex
     );
   }
   const waves = cli.waves ?? 2;
+  const evidence = projectDir && process.env.PAPRIKA3D_VERIFIED_ISSUES === "1"
+    ? await (await import("./loop-evidence.ts")).assignment(projectDir,cli.minutes ?? 60) : undefined;
+  const assignment = (request ?? "") + (evidence?.hint ?? "");
+  if (assignment.length > MAX_REQUEST_CHARS) { await evidence?.finish(); throw Error("request leaves no room for a verified issue"); }
   const run = await startRun({
     v: 1,
     id: runId,
@@ -844,13 +1115,14 @@ export async function runSwarmCli(cli: SwarmCliArgs): Promise<{ ok: boolean; tex
     finishedAt: null,
     status: "running",
     message: null,
-  }, request);
+  }, assignment || request);
   if (projectDir) {
     try {
       if (cli.prepareGit) prepareProjectGit(projectDir);
       preflightProjectDir(projectDir, { allowDirty: Boolean(cli.allowDirty) });
     } catch (e) {
       run.discard();
+      await evidence?.finish();
       throw e;
     }
   }
@@ -862,13 +1134,18 @@ export async function runSwarmCli(cli: SwarmCliArgs): Promise<{ ok: boolean; tex
     console.error("paprika3d swarm: --system1 requested but GEMINI_API_KEY is unset; continuing with the sighted Chrome agent critic alone.");
   }
   if (!metered) {
-    console.error(`paprika3d swarm: ${resolvedAgent} cost is unknown (unmetered harness; bounded by wall-clock --minutes, --max-waves, and worker timeouts).`);
+    console.error(`[swarm] ${resolvedAgent} cost is unknown (unmetered harness; bounded by wall-clock --minutes, --max-waves, and worker timeouts).`);
   }
   if (structuralRecheck) {
     console.error(
       typescriptJs
-        ? `paprika3d swarm: structural repair active (zero-LLM JS/TS AST repair via ${typescriptJs}).`
-        : "paprika3d swarm: structural repair active (no TypeScript 5.x lib/typescript.js found; JS/TS mismatches will use short isolated agent fallback).",
+        ? `[swarm] structural repair active (zero-LLM JS/TS AST repair via ${typescriptJs}).`
+        : "[swarm] structural repair active (no TypeScript 5.x lib/typescript.js found; JS/TS mismatches will use short isolated agent fallback).",
+    );
+  }
+  if (plateauRecovery || blindAb) {
+    console.error(
+      `[swarm] adaptive features active (plateau-recovery=${plateauRecovery ? "on" : "off"}, blind-ab=${blindAb ? "drops and close scores" : "drops"}).`,
     );
   }
 
@@ -899,6 +1176,14 @@ export async function runSwarmCli(cli: SwarmCliArgs): Promise<{ ok: boolean; tex
     try { return (JSON.parse(readFileSync(reportPath, "utf8")) as { export_ok?: boolean }).export_ok === true; } catch { return false; }
   })();
   run.finish(stopped ? "stopped" : exported ? "succeeded" : "failed", stopped || exported ? null : (tail.trim().split("\n").at(-1) ?? "").slice(0, 300) || null);
+  if (evidence) {
+    let selected: string | undefined;
+    if (exported && !stopped) try {
+      const report = JSON.parse(readFileSync(reportPath, "utf8"));
+      if (report.export_ok === true && /^[a-f0-9]{40}$/.test(report.best_sha)) selected = report.best_sha;
+    } catch { /* no verified output */ }
+    await evidence.finish(selected);
+  }
   const result: SwarmLocalResult = {
     runner: "local",
     ok,

@@ -154,6 +154,27 @@ def find_conflict_hunks(
     return hunks
 
 
+def _git_diff_py_paths(repo_dir: Path, rev_range: str) -> set[str] | None:
+    proc = subprocess.run(
+        ["git", "diff", "--name-only", "-z", rev_range],
+        cwd=str(repo_dir),
+        capture_output=True,
+        check=False,
+        timeout=120.0,
+    )
+    if proc.returncode != 0:
+        return None
+    paths: set[str] = set()
+    for raw in proc.stdout.split(b"\0"):
+        if not raw or not raw.endswith(b".py"):
+            continue
+        try:
+            paths.add(raw.decode("utf-8"))
+        except UnicodeDecodeError:
+            continue
+    return paths
+
+
 def _find_in_progress_duplicate_symbol_conflicts(
     repo_dir: Path,
     already_bad: set[str],
@@ -171,28 +192,17 @@ def _find_in_progress_duplicate_symbol_conflicts(
     merge_base = _git(repo_dir, "merge-base", ours_head, merge_head).stdout.strip()
     if not merge_base:
         return []
-    ours_delta = {
-        p.strip()
-        for p in _git(repo_dir, "diff", "--name-only", f"{merge_base}..{ours_head}").stdout.splitlines()
-        if p.strip()
-    }
+    ours_delta = _git_diff_py_paths(repo_dir, f"{merge_base}..{ours_head}")
     if not ours_delta:
         return []
-    theirs_delta = {
-        p.strip()
-        for p in _git(repo_dir, "diff", "--name-only", f"{merge_base}..{merge_head}").stdout.splitlines()
-        if p.strip()
-    }
-    both_touched = sorted(
-        p for p in (ours_delta & theirs_delta) if p.endswith(".py") and p not in already_bad
-    )
+    theirs_delta = _git_diff_py_paths(repo_dir, f"{merge_base}..{merge_head}")
+    if not theirs_delta:
+        return []
+    both_touched = sorted(p for p in (ours_delta & theirs_delta) if p not in already_bad)
     if not both_touched:
         return []
 
-    try:
-        from swarm_coordinator.rcu_overlay import _py_introduces_duplicate_scope_symbol
-    except ImportError:
-        return []
+    from swarm_coordinator.rcu_overlay import _py_introduces_duplicate_scope_symbol
 
     dup_paths: list[str] = []
     for rel in both_touched:

@@ -13,7 +13,7 @@ import subprocess
 
 from swarm_coordinator.py_contract import _CLAIM_LIMIT, _contract_claims_for_dedupe
 
-JS_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".d.ts")
+JS_SUFFIXES = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".d.ts")
 JS_IDENTIFIER = r"[A-Za-z_$][\w$]*"
 JS_PROPOSAL_CALL_LIMIT = 64
 JS_PROPOSAL_CALL_BYTES = 32_768

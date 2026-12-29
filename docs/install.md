@@ -42,6 +42,8 @@ claude plugin marketplace add Keeno-Corp/paprika3d
 claude plugin install paprika3d@paprika3d
 ```
 
+**Turn on auto-update once:** in Claude Code, open `/plugin`, go to the **Marketplaces** tab, select `paprika3d` and choose **Enable auto-update**. New releases then download in the background and load the next time you start Claude Code. Claude Code leaves this off for marketplaces other than Anthropic's; without it, `claude plugin update paprika3d@paprika3d` in a terminal gets the newest release.
+
 The plugin adds the [tools](/tools) (`open`, `look`, `interact` and the rest; their full names start `mcp__plugin_paprika3d_paprika__`), the skills and the hooks to Claude Code.
 
 **Start here:** `/paprika3d:paprika-make <request>`, for example `/paprika3d:paprika-make a small three.js game about a frog on a skateboard`. It asks a few questions for a short brief, gathers references, writes the sheets and builds the page; [How it works](/how-it-works) says what each stage writes and what needs a key. Then `/paprika3d:paprika-loop <request> for <time>` keeps improving it unattended. To fix or extend a page you already have, just ask the agent: the `threejs-game` skill, which Claude loads by itself, says what each tool shows.

@@ -13,6 +13,7 @@ import { usdzImageDim } from "./usd.ts";
 
 /** What perf() measured; times in ms, sizes in MB, overBudget names the budget keys exceeded. */
 export interface PerfResult {
+  gameplay?: { times: number[]; elapsed: number; probes: number; samples: number };
   median: number; p95: number; fps: number;
   calls: number; triangles: number; textureMB: number; programs: number;
   longTasks: number; gcPauses: number; heapMB: number | null; noiseMs: number;
@@ -487,14 +488,14 @@ const SETTLED = `(() => { const p = __perf, n = p.t.length - 1, h = n >> 1;
 
 /** Pipeline-windowed frame times (ms) from now until they settle (SETTLED) or `timeoutMs` passes, as two halves, and the long tasks seen meanwhile. */
 async function sample(page: HarnessPage, timeoutMs: number, game?: Game, signal?: AbortSignal) {
-  await page.evaluate("__perf.t = [], __perf.c = [], __perf.g = [], __perf.long = 0");
+  if (timeoutMs >= 0) await page.evaluate("__perf.t = [], __perf.c = [], __perf.g = [], __perf.long = 0");
   for (const end = Date.now() + timeoutMs; !signal?.aborted && Date.now() < end && !await page.evaluate(SETTLED);) {
     if (game?.progress) game.progress.at = Date.now();
     await sleep(50);
   }
   const count = () => page.evaluate("__perf.t.length") as Promise<number>;
   // a frame slower than the window leaves one stamp: wait up to 15 s for the next, so only a page that draws nothing has no frames
-  for (let i = 0; !signal?.aborted && await count() < 2 && i < 15; i++) {
+  for (let i = 0; timeoutMs >= 0 && !signal?.aborted && await count() < 2 && i < 15; i++) {
     if (game?.progress) game.progress.at = Date.now();
     await sleep(1000);
   }
@@ -642,7 +643,7 @@ const OVERLAY_MS = 15_000;
 /** Waits, the clock running, until no element covers the canvas (FIRST_POLL's covers, polled every 100 ms) or `limitMs` from
     `from` has passed: a judge's `perf` timed a loading poster as the scene, "1 draw calls, 2 triangles"
     (#164). What covered it, and when it went or the wait ended; undefined when nothing covered it. */
-async function overlayOf(page: HarnessPage, from: number, limitMs: number, signal?: AbortSignal): Promise<PerfResult["overlay"]> {
+export async function overlayOf(page: HarnessPage, from: number, limitMs: number, signal?: AbortSignal): Promise<PerfResult["overlay"]> {
   const over = async () => ((await page.evaluate(FIRST_POLL) as { covers: { key: string; what: string }[] } | null)?.covers ?? []).map(c => c.what);
   const what = await over();
   if (!what.length) return undefined;
@@ -854,7 +855,7 @@ export function variantSetup(v: Variant): string {
     the budget's firstSceneFrameMs is judged only on fast-4g, the network it is set for. After the warm-up, the sample
     waits for an element over the canvas to go (overlayOf()), at most `overlayMs` from the clock's start (0: no wait);
     `costs` reads the scene's content by named group after the sample (COSTS). */
-export function perf(game: Game, budget: Budget, { seconds = 2, warmMs = 1000, state, clock, setup, url, passes = false, work = false, throttle, network, ready, costs = false, overlayMs = OVERLAY_MS, signal }: { seconds?: number; warmMs?: number; state?: object; clock?: string; setup?: string; url?: string; passes?: boolean; work?: boolean; throttle?: number; network?: Network; ready?: string; costs?: boolean; overlayMs?: number; signal?: AbortSignal } = {}): Promise<PerfResult> {
+export function perf(game: Game, budget: Budget, { seconds = 2, warmMs = 1000, state, clock, setup, url, passes = false, work = false, throttle, network, ready, costs = false, overlayMs = OVERLAY_MS, signal, scenario }: { scenario?: import("./perf-scenario.ts").Scenario; seconds?: number; warmMs?: number; state?: object; clock?: string; setup?: string; url?: string; passes?: boolean; work?: boolean; throttle?: number; network?: Network; ready?: string; costs?: boolean; overlayMs?: number; signal?: AbortSignal } = {}): Promise<PerfResult> {
   return game.queue(async () => {
     if (!throttle || throttle <= 1) return measure();
     const cdp = await game.page.createCDPSession();
@@ -878,6 +879,10 @@ export function perf(game: Game, budget: Budget, { seconds = 2, warmMs = 1000, s
     checkAbort();
     await game.reload(undefined, url);
     checkAbort();
+    if (scenario) {
+      if (setup || state || network || ready || clock) throw Error("unsupported scenario combination");
+      await (await import("./perf-scenario.ts")).setupScenario(game, scenario, signal);
+    }
     if (state) await game.page.evaluate(s => (window as any).__game.setState(s), state);
     try {
       await game.page.evaluate(START);
@@ -885,14 +890,17 @@ export function perf(game: Game, budget: Budget, { seconds = 2, warmMs = 1000, s
       const ran = Date.now();
       await abortableSleep(warmMs); // warm-up: shader compiles and first uploads
       checkAbort();
-      const overlay = overlayMs ? await overlayOf(game.page, ran, overlayMs, signal) : undefined;
+      const overlay = overlayMs && !scenario?.menu ? await overlayOf(game.page, ran, overlayMs, signal) : undefined;
       checkAbort();
       // a `perf` variant, once the game has built its scene: hide objects, lower the pixel ratio, run the agent's code
       if (setup) { await game.page.evaluate(setup); await abortableSleep(300); }
       checkAbort();
       // a variant samples one baseline half (the span the noise is measured over), not both: on an animated page every
       // sample runs to its limit, and 4 s a variant made a 5-variant call 40 s (#163; a no-op variant read the same either way)
-      const { a, b, long } = await sample(game.page, (setup ? seconds : seconds * 2) * 1000, game, signal);
+      if (scenario && overlay && !overlay.cleared) throw Error("gameplay covered by overlay");
+      const gameplay = scenario && await (await import("./perf-scenario.ts")).during(game, scenario, signal);
+      const { a, b, long } = await sample(game.page, gameplay ? -1 : (setup ? seconds : seconds * 2) * 1000, game, signal);
+      if (gameplay && a.length + b.length < 4) throw Error("too few gameplay frames");
       checkAbort();
       const all = sortNum([...a, ...b]);
       const why = all.length ? "" : await game.page.evaluate(NO_FRAMES) as string; // before STOP pauses the clock
@@ -917,6 +925,7 @@ export function perf(game: Game, budget: Budget, { seconds = 2, warmMs = 1000, s
       const measured = { frameMs: tick ? workMs : median, triangles: info.triangles, drawCalls: info.calls, assetMB: assets.assetMB, textureMax, pixelRatioMax: info.pixelRatio,
         ...first && { scriptMB: first.scriptMB }, ...first && network === "fast-4g" && { firstSceneFrameMs: (first.firstVisibleFrameMs ?? first.ms) ?? Infinity } };
       return {
+        ...gameplay && { gameplay: { ...gameplay, samples: all.length } },
         median: round(median),
         p95: round(pick(all, 0.95)),
         fps: Math.round(all.length / (all.reduce((s, x) => s + x, 0) / 1000)), // "1536.78 fps" was false precision

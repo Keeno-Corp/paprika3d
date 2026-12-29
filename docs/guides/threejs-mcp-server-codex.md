@@ -34,7 +34,7 @@ Start a new Codex session on the machine that has Node and Chrome. Codex then ha
 ## What the plugin adds
 
 - **`$paprika-make`** builds a game or 3D page from one request: a few questions for a short brief, references, then the build, opened and played as it goes.
-- **`$paprika-loop`** keeps improving it for a set time with fresh signed-in Codex sessions, a builder then a judge, keeping the best-scored commit. From a shell: `npx -y paprika3d loop --agent codex --minutes 60 --prompt-file paprika-loop/PROMPT.md`.
+- **`$paprika-loop`** keeps improving it for a set time with fresh signed-in Codex sessions, a builder then a judge, keeping the commit judged best. From a shell: `npx -y paprika3d loop --agent codex --minutes 60 --prompt-file paprika-loop/PROMPT.md`.
 - **Hooks** that rerun your saved checks after an edit and remind the agent to playtest before it ends a turn. Codex asks you to review and trust them: run `/hooks` once. Codex runs them after individual edit or shell tool calls.
 
 ## Tools only: codex mcp add or config.toml

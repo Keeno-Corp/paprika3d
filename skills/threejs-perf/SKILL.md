@@ -18,3 +18,5 @@ After `open`, `perf` measures the frame against a budget (`desktop` by default; 
 A `Slow start` line is usually shader compiles: draw a plain first frame, then add effects (shadows, `foliage()`, `water()`, `post()`) in separate `renderer.compileAsync` batches (`../threejs-game/references/optimize.md`, Load time).
 
 If `open` and `perf` are missing, install the paprika3d MCP server: `npx -y paprika3d serve` (stdio), https://paprika3d.com/docs/install?ref=skill.
+
+Use `scenario` with a local check ID for 30–600 frames of timed key holds, clicks, taps or waits. Assert the phase first and the outcome next. Prefix deliberate menu IDs with menu-.

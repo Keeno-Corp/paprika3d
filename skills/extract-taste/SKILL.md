@@ -221,3 +221,5 @@ Space-drag, middle-drag or two-finger scroll; zoom with ⌘/Ctrl-scroll, pinch, 
 
 The canvas is light grey; for a dark source set, in `<head>`:
 `--canvas: #141414; --canvas-ink: #8a8a8a; --canvas-ink-strong: #ededed; --canvas-panel: rgba(28,28,28,.92); --canvas-line: rgba(255,255,255,.1)`.
+
+Save only a developer-confirmed choice using `paprika3d memory add --topic camera --preference "Prefer a high fixed camera"`. Keep it project-local unless the developer explicitly asks for --user. A style example, playtester note or score alone cannot confirm a rule. Use memory list, disable or forget to manage saved choices.

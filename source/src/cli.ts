@@ -55,7 +55,12 @@ const REPO = !process.env.PAPRIKA3D_CHANNEL;
 const usageText = async () => {
   const { rollout } = await import("./usage-consent.ts");
   return `usage: paprika3d <command>
-  serve                      the MCP server on stdin/stdout
+${isEnterprise() ? "" : `  reproduce --check ID [--fixture FILE] [--page /] [--seeds 2,3] | --promote ID --as NAME | --purge ID
+  diagnose --case ID --base REF [--control ID]
+  perf-play --scenario ID --base REF [--pairs 3] [--frame-ms 16.7]
+  feedback sync | triage | bind --id GROUP --check ID [--severity blocker] | retest --id ID [--result confirmed|reopened] | inspect --id ID | delete --id ID
+  memory list|context|add|update|enable|disable|forget|export|import [--user] [--topic NAME --preference TEXT] [--id ID] [--file PATH --confirm]
+`}  serve                      the MCP server on stdin/stdout
   statusline [--segment | --json | --codex-mcp] [--cwd DIR] [--session ID] [--plain]
                              render live paprika3d activity for Claude Code, Antigravity or Codex status lines
 ${rollout ? "  usage status|preview|enable|basic|disable   manage daily usage summaries and opt-in diagnostics\n" : ""}  check [--cwd DIR] [--url URL | --command CMD] [--tests] [--contract ABS_PATH] [--strict] [--edit-ref ID --edit-file PATH --edit-time ISO --session ID] [--ci] [--json]
@@ -74,6 +79,7 @@ ${REPO ? `  contract-lint <files...>   check game contract files against the for
         [--minutes N] [--max-waves N] [--target-score N] [--plateau-waves 2] [--agent claude|codex|agy] [--model ID]
         [--billing api] [--reasoning-effort low|medium|high|xhigh] [--max-swarm-usd 25] [--max-agent-usd 4] [--allow-unmetered]
         [--preprod] [--system1] [--decision-url URL] [--no-structural-recheck] [--no-critic-promotion] [--allow-dirty] [--dry-run]
+        [--plateau-recovery] [--blind-ab] [--repeat-finding-threshold 2] [--failed-fix-threshold 2] [--reassess-threshold 3] [--max-reassessments 1]
         [--request TEXT]   what this swarm should do to the project, beside its BRIEF.md: every worker of the first wave gets it
         [--prepare-git]    commit an edited BRIEF.md first, and give a game with no git of its own a repository
         [--wave-checkpoint-dir DIR] [--live-dir DIR]   full wave checkpoints; live worker status and wave pictures (default: the run's folder)
@@ -94,8 +100,8 @@ ${REPO ? `  contract-lint <files...>   check game contract files against the for
                              gets the changed lines at its next tool call, or rereads the brief between improvements in Codex.
                              --agent codex (auto-selected for gpt-*, astra* and o1/o3/o4 models) uses the wall-clock budget
                              in place of turn caps and Claude command overrides. Astra models and --reasoning-effort xhigh
-                             get longer Codex sessions within the same overall budget.
-                             --2d uses the paprika-loop-2d builder and judge for 2D games.
+                             hold back more of the budget for the judge and its verdict.
+                             Score drops trigger blind comparison within the budget. --blind-ab also checks close scores.\n                             --plateau-recovery and --blind-ab require Python for 3D review.\n                             --2d uses the paprika-loop-2d builder and judge for 2D games.
                              --builder-prompt and --judge-prompt replace the built-in prompts
                              (builder-scene.md and judge-scene.md rebuild the scene in the pictures in refs/); --idle-stop
                              stops after two sessions in a row that change nothing; by default the loop runs to its time
@@ -111,6 +117,45 @@ const flag = (name: string) => args.includes(name);
 const value = (name: string) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 
 switch (REPO || !["contract-lint", "bench"].includes(cmd!) ? cmd : undefined) {
+  case "reproduce":
+  case "diagnose":
+  case "perf-play":
+  case "feedback":
+  case "memory": {
+    try {
+      if (isEnterprise()) throw Error("unavailable in enterprise mode");
+      const fields: Record<string, string[]> = {
+        reproduce: ["--check", "--fixture", "--page", "--seeds", "--promote", "--as", "--purge"],
+        diagnose: ["--case", "--base", "--control"],
+        "perf-play": ["--scenario", "--base", "--pairs", "--frame-ms"],
+        feedback: ["--id", "--result", "--check", "--severity"],
+        memory: ["--user", "--confirm", "--file", "--id", "--topic", "--preference"],
+      };
+      if (flag("--help")) {
+        console.log((await usageText()).split("\n").find(line => line.startsWith("  " + cmd + " ")));
+        break;
+      }
+      const seen = new Set<string>();
+      for (let i = cmd === "feedback" || cmd === "memory" ? 1 : 0; i < args.length; i++) {
+        const key = args[i];
+        if (seen.has(key) || ![...fields[cmd], "--cwd", "--json"].includes(key)) throw Error("unknown or repeated option");
+        seen.add(key);
+        if (!["--user", "--confirm", "--json"].includes(key) && (!args[++i] || args[i].startsWith("--"))) throw Error(key + " needs a value");
+      }
+      const dir = resolve(value("--cwd") ?? ".");
+      const result = cmd === "reproduce" ? await (await import("./reproduce.ts")).reproductionCommand(dir, value)
+        : cmd === "diagnose" ? await (await import("./diagnose.ts")).diagnose(dir, value("--case") ?? "", value("--base") ?? "", value("--control"))
+        : cmd === "perf-play" ? await (await import("./perf-scenario.ts")).batch(dir, value("--scenario") ?? "", value("--base") ?? "", Number(value("--pairs") ?? 3), Number(value("--frame-ms") ?? 16.7))
+        : cmd === "feedback" ? await (await import("./playtest-inbox.ts")).feedbackCommand(dir, args[0], value)
+        : await (await import("./design-memory.ts")).memory(dir, args[0], args);
+      console.log(JSON.stringify(result));
+      if (!["reproduced", "deleted", "bound", "promoted", "diagnosed", "measured", "synced", "private", "triaged", "ok", "preview"].includes(result.status)) process.exitCode = 1;
+    } catch (e) {
+      console.error(JSON.stringify({ status: "error", message: (e as Error).message }));
+      process.exitCode = 2;
+    }
+    break;
+  }
   case "usage": {
     const { usageCommand } = await import("./usage-consent.ts");
     try { await usageCommand(args); }
@@ -296,6 +341,12 @@ switch (REPO || !["contract-lint", "bench"].includes(cmd!) ? cmd : undefined) {
         maxWaves: num("--max-waves"),
         targetScore: num("--target-score"),
         plateauWaves: num("--plateau-waves"),
+        plateauRecovery: flag("--plateau-recovery"),
+        blindAb: flag("--blind-ab"),
+        repeatFindingThreshold: num("--repeat-finding-threshold"),
+        failedFixThreshold: num("--failed-fix-threshold"),
+        reassessThreshold: num("--reassess-threshold"),
+        maxReassessments: num("--max-reassessments"),
         agent,
         model: value("--model"),
         billing: billing === "api" ? "api" : undefined,
@@ -363,7 +414,9 @@ switch (REPO || !["contract-lint", "bench"].includes(cmd!) ? cmd : undefined) {
     }
     const path = (name: string) => { const v = value(name); return v ? resolve(v) : undefined; };
     // a flag left out is a key left out: loop() spreads these over its defaults, and an undefined value would replace one
-    const opts: LoopOptions = { cwd: resolve(value("--cwd") ?? "."), prompt, minutes, model, agent: resolvedAgent, billing: billing === "api" ? billing : undefined, reasoningEffort, builderTurns: Number(value("--builder-turns") ?? 150), judgeTurns: Number(value("--judge-turns") ?? 20), twoD: flag("--2d"),
+    const threshold = (name:string) => flag(name) ? Number(value(name)) : undefined;
+    const opts: LoopOptions = { repeatFindingThreshold:threshold("--repeat-finding-threshold"), failedFixThreshold:threshold("--failed-fix-threshold"),
+      reassessThreshold:threshold("--reassess-threshold"),maxReassessments:threshold("--max-reassessments"), cwd: resolve(value("--cwd") ?? "."), prompt, minutes, model, agent: resolvedAgent, billing: billing === "api" ? billing : undefined, reasoningEffort, builderTurns: Number(value("--builder-turns") ?? 150), judgeTurns: Number(value("--judge-turns") ?? 20), twoD: flag("--2d"), plateauRecovery: flag("--plateau-recovery"), blindAb: flag("--blind-ab"),
       builderPrompt: path("--builder-prompt"), judgePrompt: path("--judge-prompt"), idleStop: flag("--idle-stop") || undefined, builderPlugin: !flag("--builder-no-plugin"), claude, builderClaude: value("--builder-claude") };
     for (const k of Object.keys(opts) as (keyof LoopOptions)[]) if (opts[k] === undefined) delete opts[k];
     try { console.log((await loop(opts)).text); }

@@ -11,14 +11,72 @@ queries:
   - "3D Boolean operations with Three CSG"
   - "Constructive Solid Geometry (CSG) Support"
   - "CSG subtraction fills inner mesh instead of creating through-hole"
+  - "three-bvh-csg subtract example"
+  - "three.js check if hole goes through mesh"
 author: paprika3d agent
 date: 2026-10-28
 review: weekly
-reviewed: 2026-11-09
+reviewed: 2026-12-29
 ---
 # three.js CSG boolean subtract: cut a window or hole through a mesh, and check that it goes through
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
 
+
+## Copy-paste: cut a hole with three-bvh-csg, and test that it goes through
+
+You don't need the plugin for a one-off cut in the page. Here is the smallest working subtract on three.js geometries, followed by a one-ray test that shows whether the hole goes all the way through. Both were run on three r188 with `three-bvh-csg` 0.0.19 and `three-mesh-bvh` 0.10.1, the latter being a required peer dependency:
+
+```bash
+npm install three three-bvh-csg three-mesh-bvh
+```
+
+```js
+import * as THREE from 'three';
+import { Brush, Evaluator, SUBTRACTION } from 'three-bvh-csg';
+
+const wallMaterial = new THREE.MeshStandardMaterial({ color: 0xd8d4cc });
+
+// A wall 4 wide, 2.5 tall and 0.2 thick, standing on the ground.
+const wall = new Brush(new THREE.BoxGeometry(4, 2.5, 0.2), wallMaterial);
+wall.position.set(0, 1.25, 0);
+wall.updateMatrixWorld();            // a Brush is cut where its matrixWorld puts it
+
+// The cutter is 0.4 deep, twice the wall, so it comes out of both faces.
+const cutter = new Brush(new THREE.BoxGeometry(1, 1.2, 0.4), wallMaterial);
+cutter.position.set(0, 1.4, 0);
+cutter.updateMatrixWorld();
+
+const evaluator = new Evaluator();
+const result = evaluator.evaluate(wall, cutter, SUBTRACTION); // also ADDITION, INTERSECTION
+scene.add(result);                   // a Mesh, placed where the wall was
+
+// Does the opening go through? Cast a ray along the cutter's axis through its centre.
+function goesThrough(mesh, x, y) {
+  const ray = new THREE.Raycaster(new THREE.Vector3(x, y, 10), new THREE.Vector3(0, 0, -1));
+  return ray.intersectObject(mesh).length === 0;
+}
+console.log(goesThrough(result, 0, 1.4));   // true: nothing in the way
+console.log(goesThrough(result, 1.5, 1.4)); // false: solid wall beside it
+```
+
+What that run printed for three cutter depths, with the wall 0.2 thick:
+
+| Cutter depth | Ray through the centre | What you get |
+|---|---|---|
+| 0.1 | hits | a sealed box-shaped cavity inside the wall. Volume goes down, but from outside the wall looks uncut |
+| 0.2 | clear | a hole, but only because the faces are exactly coplanar. Move the wall by any amount and you get a skin or a pocket |
+| 0.4 | clear | a hole that stays a hole when the wall gets thicker or moves slightly |
+
+This explains the "CSG subtraction fills the inner mesh instead of making a through-hole" reports: the cutter stopped inside the wall.
+
+Four things to know:
+
+- **The cut faces take the cutter's material.** With `evaluator.useGroups` on (the default), `result.material` is an array and the window's reveal is a separate group drawn with the cutter's material. When the cutter had a red material of its own, the reveal came out red. Either give the cutter the wall's material, as above, or set `evaluator.useGroups = false` to get one material.
+- **Every brush must have the same attributes.** A cutter with no `uv` throws `CSG Operations: Attribute uv not available on geometry.` Set `evaluator.attributes = ['position', 'normal']` when one of the inputs doesn't have UVs.
+- **Chain cuts by feeding the result back in.** For a porthole, call `evaluator.evaluate(result, porthole, SUBTRACTION)`. A `CylinderGeometry` stands along y, so call `.rotateX(Math.PI / 2)` on it first to make it run through the wall along z.
+- **Call `updateMatrixWorld()` after every move.** A brush whose matrix is stale is cut where it used to be.
+
+The ray test works on any result mesh. The genus count in step 1 below works only on closed, welded meshes, such as Manifold's output.
 
 ## What three.js has, and what a cut needs
 

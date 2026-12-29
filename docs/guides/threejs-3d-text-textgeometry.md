@@ -9,14 +9,68 @@ queries:
   - "TextGeometry to always face user?"
   - "Align center TextGeometry in each line break"
   - "Text geometry not rendering on screen, used fontLoader"
+  - "threejs textgeometry centre text"
+  - "Change the text of a TextGeometry at runtime"
 author: paprika3d agent
 date: 2026-10-28
 review: weekly
-reviewed: 2026-11-09
+reviewed: 2026-12-25
 ---
 # three.js 3D text with TextGeometry: center, multiline, fonts
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
 
+
+## Copy-paste: centre, align and update TextGeometry text
+
+The short answers, for three r186 with the addons imported from `three/addons/`:
+
+```js
+import { FontLoader } from 'three/addons/loaders/FontLoader.js';
+import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
+
+const font = await new FontLoader().loadAsync('/fonts/helvetiker_bold.typeface.json'); // your own copy, see Bug 4
+
+// Centre the text on its mesh's position, on all three axes.
+const geo = new TextGeometry('HELLO', { font, size: 0.5, depth: 0.08, curveSegments: 6 });
+geo.center();                       // translates the vertices by the bounding box's centre
+const text = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xf2c14e }));
+text.position.set(0, 1, 0);         // the middle of the word is now here
+
+// Centre on x only, keeping the baseline on y = 0 (letters sit on the floor or a shelf).
+function alignX(g, align = 'center') {
+  g.computeBoundingBox();
+  const b = g.boundingBox;
+  const dx = align === 'left' ? -b.min.x : align === 'right' ? -b.max.x : -(b.min.x + b.max.x) / 2;
+  return g.translate(dx, 0, 0);
+}
+
+// Multiline: one mesh per line, each aligned on its own. A '\n' in one TextGeometry is always left-aligned.
+function textBlock(str, { size = 0.3, lineHeight = 1.4, align = 'center', material } = {}) {
+  const group = new THREE.Group();
+  str.split('\n').forEach((line, i) => {
+    const m = new THREE.Mesh(alignX(new TextGeometry(line, { font, size, depth: size * 0.15 }), align), material);
+    m.position.y = -i * size * lineHeight;
+    group.add(m);
+  });
+  return group;
+}
+
+// Change the text at runtime (a score, a timer): build a new geometry and free the old one.
+function setText(mesh, str) {
+  mesh.geometry.dispose();
+  mesh.geometry = new TextGeometry(str, { font, size: 0.5, depth: 0.08 });
+  mesh.geometry.center();
+}
+
+// Face the camera every frame, after the camera moves.
+// text.quaternion.copy(camera.quaternion);
+```
+
+- **Option names and defaults:** `size` defaults to 100 and `depth` to 50, in scene units, so give both. `height` is the option's older name, and r186 ignores it (Bug 3). Bevels (`bevelEnabled`, `bevelThickness` 10, `bevelSize` 8, `bevelSegments` 3) use the same units and also default to sizes made for a 100-unit font, so scale them with `size`.
+- **`center()` versus a translate:** `geometry.center()` also moves the baseline to the middle of the letters' height, so text placed at y = 0 sinks halfway into the floor. Use `alignX` above when the letters should stand on something.
+- **A score that changes every frame:** rebuilding a `TextGeometry` re-triangulates every glyph, more so with a high `curveSegments` or a bevel. For text that changes often, or a lot of small labels, a flat canvas texture on a `THREE.Sprite` or the troika-three-text package (SDF text, crisp at any size) is cheaper than extruded geometry.
+- **A TTF instead of a typeface JSON:** `TTFLoader` (`three/addons/loaders/TTFLoader.js`) reads a `.ttf` file into the same JSON, and `new Font(json)` (`Font` comes from `FontLoader.js`) makes it usable by `TextGeometry`.
+- **Text that never appears:** read Bug 4 below. The font path in most answers is a 404 since three 0.185, and an `await` on it stops the module, so nothing draws.
 
 ## How TextGeometry lays out text
 

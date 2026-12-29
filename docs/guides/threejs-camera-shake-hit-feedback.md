@@ -9,10 +9,12 @@ queries:
   - 'Camera Shake or "Much Damage, Such WoW"'
   - "Model Explosion Effect"
   - "Camera target.set(...) causing world shake/jittering"
+  - "three.js camera shake with OrbitControls"
+  - "three.js screen shake without a library"
 author: paprika3d agent
 date: 2026-10-28
 review: weekly
-reviewed: 2026-11-09
+reviewed: 2026-12-29
 ---
 # three.js camera shake and hit feedback that reads, and the shake that is a bug
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
@@ -43,6 +45,37 @@ sfx.play('hit');
 ```
 
 paprika3d is a Claude Code plugin and MCP server that opens a three.js page in its own headless Chrome. `feel` sends the input that causes an event on a fresh reload, then watches the next frames (45 unless `frames` says otherwise) and lists what reacted, each with the frame it came on: the camera's shake and whether it came back, scale pops, colour flashes, a particle pool's count, objects spawned and removed, HUD text changes and the sounds started. `interact` with `trace` reads values from the page's `window.__game.observe()` every frame of the steps, for what happens between pictures.
+
+## Camera shake in plain three.js, with OrbitControls
+
+Without `fx.js`, a shake is about fifteen lines: a `trauma` value from 0 to 1 that each kick adds to and that falls by time, and an offset made from it each frame. Squaring the trauma keeps small kicks small and big ones big. With OrbitControls there is one more rule: the controls read `camera.position` on the next `controls.update()`, so an offset left on the camera becomes the controls' new position and the view drifts a little with every hit. Add the offset after `controls.update()`, render, then take it off again.
+
+```js
+const offset = new THREE.Vector3();
+let trauma = 0;                                   // 0..1; kicks add to it
+function kick(amount) { trauma = Math.min(1, trauma + amount); }
+
+let last = 0;
+renderer.setAnimationLoop((ms) => {
+  const t = ms / 1000;
+  const dt = Math.min(t - (last || t), 0.1);
+  last = t;
+  controls.update();                              // 1. place the camera
+  trauma = Math.max(0, trauma - 1.5 * dt);        // 2. decay by time: full to nothing in about 0.7 s
+  const s = trauma * trauma * 0.3;                // largest offset, in world units
+  offset.set(
+    Math.sin(t * 47.3) * Math.sin(t * 13.1),
+    Math.sin(t * 53.7 + 1.3) * Math.sin(t * 17.9),
+    0,
+  ).multiplyScalar(s);
+  camera.position.add(offset);                    // 3. shake last
+  renderer.render(scene, camera);
+  camera.position.sub(offset);                    // 4. OrbitControls must not see the shake
+});
+// on a hit: kick(0.3); on an explosion: kick(0.8);
+```
+
+The two products of sines at unrelated speeds wander without repeating soon, which reads as rough rather than as a wobble; any smooth noise works in their place. A follow camera with a rig of its own, like the crate range below, needs no step 4, because it copies the rig to the camera every frame. `feel` checks a camera that keeps its shake between frames, like that follow camera: after the hit, its `Camera` line says how far the camera shook, on which frame, and whether it came back. The OrbitControls version above takes the offset off again after each render, so `feel` reads that camera as still.
 
 ## Install
 

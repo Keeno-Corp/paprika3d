@@ -251,7 +251,7 @@ Starting 240 frames behind, the player's balloon reached its 14-unit ceiling on 
 /paprika3d:paprika-loop a hot air balloon race over rolling hills for 2 hours
 ```
 
-`paprika-loop` asks the same questions and writes the brief to `paprika-loop/PROMPT.md`, then starts a driver in the background and stops. The driver runs one `claude -p` session after another: a builder that makes as many improvements as fit, then a read-only judge that scores the page against the brief's Must have list and writes the next three improvements. It commits after each, tags the best-scored commit `paprika-loop/best`, and runs until the time is up. You can change `PROMPT.md` while it runs; `PROGRESS.md` holds each session's notes, `loop.json` the scores and commits, and `REPORT.md` appears at the end. It needs `claude` and `git` on PATH, and every session in it is a full Claude Code session.
+`paprika-loop` asks the same questions and writes the brief to `paprika-loop/PROMPT.md`, then starts a driver in the background and stops. The driver runs one `claude -p` session after another: a builder that makes as many improvements as fit, then a read-only judge that scores the page against the brief's Must have list and writes the next three improvements. It commits after each, tags the commit judged best `paprika-loop/best`, and runs until the time is up. You can change `PROMPT.md` while it runs; `PROGRESS.md` holds each session's notes, `loop.json` the scores and commits, and `REPORT.md` appears at the end. It needs `claude` and `git` on PATH, and every session in it is a full Claude Code session.
 
 ## Beside game studio repositories for Claude Code
 

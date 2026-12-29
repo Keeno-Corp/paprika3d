@@ -17,6 +17,7 @@ import shlex
 import shutil
 import signal
 import sqlite3
+import sys
 import subprocess
 import time
 from typing import Any
@@ -126,6 +127,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--bundle-out", type=Path, default=None, help="Optional git bundle path exporting `paprika-final`.")
     parser.add_argument("--mode", choices=("swarm", "solo"), default="swarm")
+    parser.add_argument("--harness", choices=("claude", "codex", "agy"), default="claude")
+    parser.add_argument("--run-id", default=None)
+    parser.add_argument("--plateau-recovery", action="store_true")
+    parser.add_argument("--blind-ab", action="store_true")
+    parser.add_argument("--repeat-finding-threshold", type=int, default=2)
+    parser.add_argument("--failed-fix-threshold", type=int, default=2)
+    parser.add_argument("--reassess-threshold", type=int, default=3)
+    parser.add_argument("--max-reassessments", type=int, default=1)
     parser.add_argument("--workers", type=int, default=DEFAULT_PAPRIKA_WORKERS)
     parser.add_argument("--waves", type=int, default=2)
     parser.add_argument("--structural-recheck", action="store_true",
@@ -142,7 +151,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--plateau-waves", type=int, default=2, help="Consecutive non-improving waves before stopping in loop mode.")
     parser.add_argument("--claude-model", default="opus")
     parser.add_argument("--max-turns", type=int, default=18)
-    parser.add_argument("--max-agent-usd", type=float, default=4.0)
+    parser.add_argument("--max-agent-usd", type=float)
     parser.add_argument("--max-swarm-usd", type=float, default=25.0)
     parser.add_argument("--flat-wave1", action="store_true", help="Disable staged Stage-1A spine and run flat Wave 1.")
     parser.add_argument("--wave2-mode", choices=("split", "micro", "surgeon", "parallel"), default="split")
@@ -203,6 +212,7 @@ def main(argv: list[str] | None = None) -> int:
                 requirements_dest=requirements_path,
                 scratchpad_dest=scratchpad_path,
                 spend_log_dest=spend_log_path,
+                experiments_dest=game_dir / "paprika-swarm" / "EXPERIMENTS.json",
             )
         except (ValueError, OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
             parser.error(f"Could not restore swarm checkpoint: {exc}")
@@ -280,6 +290,17 @@ def main(argv: list[str] | None = None) -> int:
             min_workers=args.min_workers,
             wave_checkpoint_dir=args.wave_checkpoint_dir,
             control_dir=out_dir,
+            existing_project=existing_project and args.mode == "swarm",
+            check_contract=args.external_contract,
+            stock_check=True,
+            harness=args.harness,
+            run_id=args.run_id or state.get("run_id"),
+            plateau_recovery=args.plateau_recovery,
+            blind_ab=args.blind_ab,
+            repeat_finding_threshold=args.repeat_finding_threshold,
+            failed_fix_threshold=args.failed_fix_threshold,
+            reassess_threshold=args.reassess_threshold,
+            max_reassessments=args.max_reassessments,
             resumed_critique=state.get("critique"),
             resumed_legacy_best=state.get("legacy_best"),
             resumed_merged=int(state.get("merged", 0)) if args.resume_board_db else 0,
@@ -301,7 +322,8 @@ def main(argv: list[str] | None = None) -> int:
             max_waves=args.max_waves,
             target_score=args.target_score,
             plateau_waves=args.plateau_waves,
-            max_agent_usd=args.max_agent_usd,
+            max_agent_usd=4.0 if args.max_agent_usd is None else args.max_agent_usd,
+            review_agent_usd=args.max_agent_usd or 0.0,
             max_swarm_usd=args.max_swarm_usd,
             cleanup=True,
             decision_admin_token=decision_admin_token,
@@ -322,7 +344,15 @@ def main(argv: list[str] | None = None) -> int:
     is_gated = promotion_mode == "external_gate"
     best_sha = str(result.get("best_sha") or "")
     gate_approved = (not is_gated) or (bool(best_sha) and result.get("stop_reason") != "rollback_failed")
+    pending_sha = None
+    if promotion_mode == "legacy_critic" and best_sha:
+        live = subprocess.run(["git", "rev-parse", "--verify", "refs/heads/swarm/integration"],
+                              cwd=game_dir, capture_output=True, text=True)
+        if live.returncode == 0 and live.stdout.strip() != best_sha:
+            pending_sha = live.stdout.strip()
     export_ok = False
+    if result.get("starting_blocker"):
+        gate_approved = False
     if gate_approved:
         final_ref = best_sha or "swarm/integration"
         export_ok = _checkout_final(game_dir, str(final_ref))
@@ -330,7 +360,7 @@ def main(argv: list[str] | None = None) -> int:
             bundle_path = args.bundle_out.resolve()
             bundle_path.parent.mkdir(parents=True, exist_ok=True)
             bd = subprocess.run(
-                ["git", "bundle", "create", str(bundle_path), "paprika-final"],
+                ["git", "bundle", "create", str(bundle_path), "paprika-final", *(["refs/heads/swarm/integration"] if pending_sha else [])],
                 cwd=str(game_dir),
                 capture_output=True,
                 text=True,
@@ -379,6 +409,9 @@ def main(argv: list[str] | None = None) -> int:
         "total_usd": round(worker_usd + critic_usd, 4),
         "spend_log_path": str(spend_log_path),
         "spend_summary": sum_spend_events(spend_log_path),
+        "run_id": result.get("run_id"),
+        "experiments_path": result.get("experiments_path"),
+        "metrics": result.get("metrics"),
         "requirements_path": result.get("requirements_path"),
         "scratchpad_path": result.get("scratchpad_path"),
         "requirements_summary": result.get("requirements_summary"),
@@ -388,7 +421,11 @@ def main(argv: list[str] | None = None) -> int:
         "promotion_mode": promotion_mode,
         "board_backend": result.get("board_backend"),
         "gate_approved": gate_approved,
+        "pending_requests": result.get("pending_requests", 0),
+        "starting_check": result.get("starting_check"),
+        "starting_blocker": result.get("starting_blocker"),
         "export_ok": export_ok,
+        "pending_sha": pending_sha,
         "stop_reason": result.get("stop_reason"),
         "report_md_path": result.get("report_md_path"),
         "best_score": result["best_score"],
@@ -403,6 +440,7 @@ def main(argv: list[str] | None = None) -> int:
             {
                 "wave": w["wave"],
                 "strategy": w.get("strategy"),
+                "contributions": w.get("contributions", []),
                 "workers_ok": w["swarm"]["workers_ok"],
                 "workers_failed": w["swarm"]["workers_failed"],
                 "workers_paused": w["swarm"]["workers_paused"],
@@ -441,6 +479,9 @@ def main(argv: list[str] | None = None) -> int:
     report_path = out_dir / f"{run_tag}-report.json"
     report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
+    if result.get("starting_blocker"):
+        print("paprika3d swarm: " + result["starting_blocker"], file=sys.stderr)
+        return 1
     if is_gated:
         return 0 if (gate_approved and export_ok) else 1
     return 0 if (export_ok and report["waves"] and all((w["merged"] or 0) > 0 for w in report["waves"])) else 1

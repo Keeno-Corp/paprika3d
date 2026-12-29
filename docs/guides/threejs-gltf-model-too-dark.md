@@ -19,6 +19,20 @@ reviewed: 2026-11-09
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
 
 
+Its metallic parts have nothing to reflect. Set `scene.environment` (a `RoomEnvironment` through `PMREMGenerator`, or an HDRI) and they light up; more lights will not. If an AI agent is fixing it, give it paprika3d so it sees the drawn colour before and after the change instead of guessing.
+
+To install it (it needs Google Chrome and Node 20.11 or later), in Claude Code:
+
+```bash
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+```
+
+In Cursor, Codex, opencode, VS Code or any other MCP client, the same tools as a stdio MCP server (Codex: `codex mcp add paprika -- npx -y paprika3d serve`; every client step by step on the [install page](/install?ref=gltfdark)):
+
+```bash
+npx -y paprika3d serve
+```
+
 ## Why more lights do not help
 
 A glTF material is a physically based material: three.js loads it as a `MeshStandardMaterial` with a base colour, a `roughness` and a `metalness`. The `metalness` decides where its brightness comes from.
@@ -39,6 +53,8 @@ claude plugin marketplace add Keeno-Corp/paprika3d
 claude plugin install paprika3d@paprika3d
 npm install three
 ```
+
+In another MCP client, run `npx -y paprika3d serve` as a stdio server; the [install page](/install?ref=gltfdark) has each client's steps.
 
 ## A dark toolbox
 

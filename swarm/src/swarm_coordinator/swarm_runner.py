@@ -10,6 +10,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 import json
+import os
 from pathlib import Path
 import shlex
 import subprocess
@@ -18,10 +19,59 @@ import threading
 import time
 from typing import Any, Callable, Mapping, Sequence
 
-from swarm_coordinator.merge_train import CheckpointMergeTrain, ResolverCallback
+from swarm_coordinator.merge_train import (
+    CheckpointMergeTrain,
+    RejectionRepairCallback,
+    ResolverCallback,
+)
+from swarm_coordinator.rcu_overlay import RCUOverlayStore, restore_ts_rcu_overlays
 from swarm_coordinator.sandbox import SandboxBackend, SandboxHandle
+from swarm_coordinator.sidecar import DEFAULT_SIDECAR_PROFILE, SidecarClient, SwarmSidecarServer
 
 _SRC_ROOT = str(Path(__file__).resolve().parent.parent)
+
+
+def _fetch_external_sidecar_health(
+    sidecar_url: str,
+    *,
+    token: str | None = None,
+    board_id: str = "default",
+    mode: str = "build",
+    timeout_s: float = 2.0,
+) -> dict[str, Any] | None:
+    """Query ``/health`` on an external sidecar URL with a bounded timeout, failing soft to ``None``."""
+    url = str(sidecar_url or "").strip()
+    if not url:
+        return None
+    try:
+        client = SidecarClient(
+            url,
+            token=token or "",
+            board_id=board_id,
+            mode=mode,
+            timeout=max(0.1, float(timeout_s)),
+        )
+        data = client.request("GET", "/health", timeout_override=max(0.1, float(timeout_s)))
+    except Exception:
+        return None
+    if not isinstance(data, dict) or not data:
+        return None
+    if data.get("ok") is False or int(data.get("http_status", 200)) >= 400:
+        return None
+    return data
+
+
+DEFAULT_CLAUDE_WORKER_TOOLS = "Bash,Read,Edit,Write,Glob,Grep"
+
+
+def _normalize_claude_tools(tools: str | Sequence[str] | None) -> str | None:
+    if tools is None:
+        return None
+    if isinstance(tools, str):
+        cleaned = ",".join(part.strip() for part in tools.split(",") if part.strip())
+        return cleaned or None
+    cleaned = ",".join(str(part).strip() for part in tools if str(part).strip())
+    return cleaned or None
 
 
 def build_claude_worker_command(
@@ -29,6 +79,7 @@ def build_claude_worker_command(
     model: str | None = None,
     max_turns: int | None = None,
     effort: str | None = None,
+    tools: str | Sequence[str] | None = DEFAULT_CLAUDE_WORKER_TOOLS,
     strict_mcp: bool = False,
     mcp_config: str | None = None,
     setting_sources: str | None = None,
@@ -44,6 +95,9 @@ def build_claude_worker_command(
         "--output-format",
         "json",
     ]
+    norm_tools = _normalize_claude_tools(tools)
+    if norm_tools:
+        parts.extend(["--tools", shlex.quote(norm_tools)])
     if model:
         parts.extend(["--model", shlex.quote(model)])
     if effort:
@@ -125,6 +179,84 @@ def parse_claude_json_usage(stdout: str) -> tuple[float, int] | None:
     return _claude_usage(_parse_claude_result(stdout))
 
 
+def _ensure_git_exclude(git_common_dir: Path, patterns: Sequence[str]) -> None:
+    exclude_file = git_common_dir / "info" / "exclude"
+    exclude_file.parent.mkdir(parents=True, exist_ok=True)
+    existing = exclude_file.read_text(encoding="utf-8") if exclude_file.is_file() else ""
+    lines = set(existing.splitlines())
+    additions = [p for p in patterns if p not in lines]
+    if additions:
+        prefix = "" if (not existing or existing.endswith("\n")) else "\n"
+        exclude_file.write_text(existing + prefix + "\n".join(additions) + "\n", encoding="utf-8")
+
+
+def _is_git_tracked(worktree: Path, rel_path: str) -> bool:
+    try:
+        proc = subprocess.run(
+            ["git", "ls-files", "--error-unmatch", rel_path],
+            cwd=str(worktree),
+            capture_output=True,
+            text=True,
+            timeout=5.0,
+        )
+        return proc.returncode == 0
+    except Exception:
+        return False
+
+
+def install_sidecar_worktree_mcp(
+    worktree: Path,
+    git_common_dir: Path,
+    *,
+    sidecar_url: str,
+    hook_token: str | None = None,
+    include_session_token_header: bool = False,
+    board_id: str = "default",
+    mode: str = "build",
+) -> Path:
+    """Install a git-excluded MCP config entry pointing Claude Code at the live `swarm-sidecar` `/mcp` endpoint.
+
+    Uses `${SWARM_SIDECAR_HOOK_TOKEN}` and `${SWARM_SIDECAR_SESSION_TOKEN}` env expansion so no
+    plaintext bearer or session token is written to disk, and avoids mutating `.mcp.json` when the
+    repository already tracks it (falling back to `.claude/swarm-sidecar.mcp.json`).
+    """
+    _ = (board_id, mode)
+    rel_target = ".claude/swarm-sidecar.mcp.json" if _is_git_tracked(worktree, ".mcp.json") else ".mcp.json"
+    _ensure_git_exclude(git_common_dir, (rel_target,))
+    target = worktree / rel_target
+    existing_cfg: dict[str, Any] = {}
+    if target.is_file():
+        try:
+            loaded = json.loads(target.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                existing_cfg = loaded
+        except Exception:
+            existing_cfg = {}
+    servers = existing_cfg.get("mcpServers")
+    if not isinstance(servers, dict):
+        servers = {}
+        existing_cfg["mcpServers"] = servers
+    server_entry: dict[str, Any] = {
+        "type": "http",
+        "url": f"{sidecar_url.rstrip('/')}/mcp",
+    }
+    headers: dict[str, str] = {}
+    if hook_token:
+        headers["Authorization"] = "Bearer ${SWARM_SIDECAR_HOOK_TOKEN}"
+    if include_session_token_header:
+        headers["X-Swarm-Session-Token"] = "${SWARM_SIDECAR_SESSION_TOKEN}"
+    if headers:
+        server_entry["headers"] = headers
+    servers["swarm-sidecar"] = server_entry
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(existing_cfg, indent=2) + "\n", encoding="utf-8")
+    try:
+        os.chmod(target, 0o600)
+    except OSError:
+        pass
+    return target
+
+
 def install_claude_worktree_hooks(
     worktree: Path,
     git_common_dir: Path,
@@ -134,44 +266,79 @@ def install_claude_worktree_hooks(
     python_bin: str = sys.executable,
     merge_mode: str = "train",
     decision_url: str | None = None,
+    sidecar_url: str | None = None,
+    sidecar_mode: str = "build",
+    sidecar_board_id: str = "default",
 ) -> Path:
-    """Install git-excluded `.claude/settings.local.json` hooks inside one local worker worktree."""
-    exclude_file = git_common_dir / "info" / "exclude"
-    exclude_file.parent.mkdir(parents=True, exist_ok=True)
-    existing = exclude_file.read_text(encoding="utf-8") if exclude_file.is_file() else ""
-    if ".claude/settings.local.json" not in existing.splitlines():
-        prefix = "" if (not existing or existing.endswith("\n")) else "\n"
-        exclude_file.write_text(existing + prefix + ".claude/settings.local.json\n", encoding="utf-8")
+    """Install git-excluded `.claude/settings.local.json` hooks inside one local worker worktree.
 
-    def _hook_cmd(event: str) -> str:
-        parts = [
-            f"PYTHONPATH={shlex.quote(_SRC_ROOT)}",
-            shlex.quote(python_bin),
-            "-m",
-            "swarm_coordinator.cli",
-            "hook",
-            "--event",
-            event,
-            "--agent",
-            shlex.quote(agent_id),
-            "--merge-mode",
-            shlex.quote(merge_mode),
-        ]
-        if db_path is not None:
-            parts.extend(["--db", shlex.quote(str(db_path))])
-        if decision_url:
-            parts.extend(["--decision-url", shlex.quote(decision_url)])
-        return " ".join(parts)
+    When ``sidecar_url`` is set, hooks route through ``swarm_coordinator.sidecar hook``
+    (zero-ceremony b0-minimal HTTP sidecar); otherwise falls back to the legacy
+    ``swarm_coordinator.cli hook`` SQLite path.
+    """
+    _ensure_git_exclude(git_common_dir, (".claude/settings.local.json",))
 
-    settings = {
-        "hooks": {
-            "PreToolUse": [{"matcher": "Edit|Write|MultiEdit|Bash|Read", "hooks": [{"type": "command", "command": _hook_cmd("PreToolUse")}]}],
-            "PostToolUse": [{"matcher": "Edit|Write|MultiEdit|Read|Grep|Glob|Bash", "hooks": [{"type": "command", "command": _hook_cmd("PostToolUse")}]}],
-            "PostToolUseFailure": [{"matcher": "Bash", "hooks": [{"type": "command", "command": _hook_cmd("PostToolUseFailure")}]}],
-            "Stop": [{"hooks": [{"type": "command", "command": _hook_cmd("Stop")}]}],
-            "SessionEnd": [{"hooks": [{"type": "command", "command": _hook_cmd("SessionEnd")}]}],
+    if sidecar_url:
+        def _hook_cmd(event: str) -> str:
+            parts = [
+                f"PYTHONPATH={shlex.quote(_SRC_ROOT)}",
+                shlex.quote(python_bin),
+                "-m",
+                "swarm_coordinator.sidecar",
+                "hook",
+                "--mode",
+                shlex.quote(sidecar_mode),
+                "--board-id",
+                shlex.quote(sidecar_board_id),
+                "--url",
+                shlex.quote(sidecar_url),
+                "--agent",
+                shlex.quote(agent_id),
+                "--event",
+                shlex.quote(event),
+            ]
+            return " ".join(parts)
+
+        settings: dict[str, Any] = {
+            "hooks": {
+                "SessionStart": [{"hooks": [{"type": "command", "command": _hook_cmd("SessionStart")}]}],
+                "PreToolUse": [{"matcher": "Edit|Write|MultiEdit|Bash|Read|Grep|Glob", "hooks": [{"type": "command", "command": _hook_cmd("PreToolUse")}]}],
+                "PostToolUse": [{"matcher": "Edit|Write|MultiEdit|Read|Grep|Glob|Bash", "hooks": [{"type": "command", "command": _hook_cmd("PostToolUse")}]}],
+                "PostToolUseFailure": [{"matcher": "Bash", "hooks": [{"type": "command", "command": _hook_cmd("PostToolUseFailure")}]}],
+                "Stop": [{"hooks": [{"type": "command", "command": _hook_cmd("Stop")}]}],
+                "SessionEnd": [{"hooks": [{"type": "command", "command": _hook_cmd("SessionEnd")}]}],
+            }
         }
-    }
+    else:
+        def _hook_cmd(event: str) -> str:
+            parts = [
+                f"PYTHONPATH={shlex.quote(_SRC_ROOT)}",
+                shlex.quote(python_bin),
+                "-m",
+                "swarm_coordinator.cli",
+                "hook",
+                "--event",
+                event,
+                "--agent",
+                shlex.quote(agent_id),
+                "--merge-mode",
+                shlex.quote(merge_mode),
+            ]
+            if db_path is not None:
+                parts.extend(["--db", shlex.quote(str(db_path))])
+            if decision_url:
+                parts.extend(["--decision-url", shlex.quote(decision_url)])
+            return " ".join(parts)
+
+        settings = {
+            "hooks": {
+                "PreToolUse": [{"matcher": "Edit|Write|MultiEdit|Bash|Read|Grep|Glob", "hooks": [{"type": "command", "command": _hook_cmd("PreToolUse")}]}],
+                "PostToolUse": [{"matcher": "Edit|Write|MultiEdit|Read|Grep|Glob|Bash", "hooks": [{"type": "command", "command": _hook_cmd("PostToolUse")}]}],
+                "PostToolUseFailure": [{"matcher": "Bash", "hooks": [{"type": "command", "command": _hook_cmd("PostToolUseFailure")}]}],
+                "Stop": [{"hooks": [{"type": "command", "command": _hook_cmd("Stop")}]}],
+                "SessionEnd": [{"hooks": [{"type": "command", "command": _hook_cmd("SessionEnd")}]}],
+            }
+        }
     target = worktree / ".claude" / "settings.local.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
@@ -302,11 +469,36 @@ def _link_shared_runtime_files(
     git_common_dir: Path,
     shared_node_modules: Path | None = None,
 ) -> None:
-    """Symlink ignored shared runtime files (`node_modules`, `fx.js`, `geo.js`) into linked worktrees cleanly."""
+    """Symlink ignored shared runtime files (`node_modules`, workspace `*/node_modules`, `fx.js`, `geo.js`) into linked worktrees cleanly."""
     candidates: list[tuple[Path, str]] = []
+    exclude_patterns: list[str] = ["node_modules", "node_modules/", "fx.js", "geo.js"]
     nm_src = shared_node_modules or (repo_root / "node_modules")
     if nm_src.is_dir():
         candidates.append((nm_src.resolve(), "node_modules"))
+    try:
+        children = sorted(repo_root.iterdir(), key=lambda p: p.name)
+    except OSError:
+        children = []
+    for child in children:
+        if not child.is_dir() or child.is_symlink() or child.name in ("node_modules", ".git"):
+            continue
+        sub_nm = child / "node_modules"
+        if sub_nm.is_dir() and (worktree / child.name).is_dir():
+            rel_nm = f"{child.name}/node_modules"
+            candidates.append((sub_nm.resolve(), rel_nm))
+            exclude_patterns.append(rel_nm)
+        try:
+            grandchildren = sorted(child.iterdir(), key=lambda p: p.name)
+        except OSError:
+            grandchildren = []
+        for grandchild in grandchildren:
+            if not grandchild.is_dir() or grandchild.is_symlink() or grandchild.name in ("node_modules", ".git"):
+                continue
+            nested_nm = grandchild / "node_modules"
+            if nested_nm.is_dir() and (worktree / child.name / grandchild.name).is_dir():
+                rel_nm = f"{child.name}/{grandchild.name}/node_modules"
+                candidates.append((nested_nm.resolve(), rel_nm))
+                exclude_patterns.append(rel_nm)
     for fname in ("fx.js", "geo.js"):
         src = repo_root / fname
         if src.is_file():
@@ -317,7 +509,7 @@ def _link_shared_runtime_files(
     exclude_file.parent.mkdir(parents=True, exist_ok=True)
     existing = exclude_file.read_text(encoding="utf-8") if exclude_file.is_file() else ""
     lines = set(existing.splitlines())
-    additions = [p for p in ("node_modules/", "fx.js", "geo.js") if p not in lines]
+    additions = [p for p in exclude_patterns if p not in lines]
     if additions:
         prefix = "" if (not existing or existing.endswith("\n")) else "\n"
         exclude_file.write_text(existing + prefix + "\n".join(additions) + "\n", encoding="utf-8")
@@ -330,23 +522,19 @@ def _link_shared_runtime_files(
                 pass
 
 
-def _recover_rejected(
+def _make_may_recover_repair_fn(
     train: CheckpointMergeTrain,
     backend: SandboxBackend,
     handles: Mapping[str, SandboxHandle],
     tasks: Sequence[WorkerTask],
     may_recover: Callable[[], bool],
     *,
-    wave_base: str,
     extra_env: Mapping[str, str],
-    resolver_fn: ResolverCallback | None,
-    python_bin: str | None,
-    run_tests: bool,
-    test_cmd: str | None,
-) -> dict[str, Any]:
-    """Tries rejected work again on the game as it now is. If it still fails, its worker gets one short turn to fix it."""
+) -> tuple[RejectionRepairCallback, Callable[[], list[dict[str, Any]]]]:
+    """Build a bounded one-turn worker repair callback for rejected checkpoints."""
     commands = {task.agent_id: task.command for task in tasks}
     spent: list[tuple[str, float, int]] = []
+    invocations: list[dict[str, Any]] = []
     tried: set[str] = set()
 
     def repair(ctx: Mapping[str, Any]) -> None:
@@ -361,21 +549,26 @@ def _recover_rejected(
             "Fix only what makes the check fail. Keep the other workers' changes, and adapt your code to them. Do not commit.\n"
             f"The check said:\n{str(ctx['recheck_error'])[-4000:]}"
         )
+        t_rep = time.monotonic()
         done = backend.exec(handles[agent], commands[agent], timeout=180.0, extra_env={**extra_env, "SWARM_TASK": task})
+        dur = round(time.monotonic() - t_rep, 3)
         usage = _claude_usage(_parse_claude_result(done.stdout) or {})
+        cost = usage[0] if usage is not None else None
         if usage is not None:
             spent.append((agent, usage[0], usage[1]))
+        invocations.append({
+            "agent_id": agent,
+            "wall_s": dur,
+            "cost_usd": cost,
+            "status": "ok" if done.returncode == 0 else "failed",
+        })
 
-    try:
-        return train.recover_rejected_checkpoints(
-            worker_worktrees={agent: Path(handle.workdir) for agent, handle in handles.items()},
-            wave_base=wave_base or None, repair_fn=repair, resolver_fn=resolver_fn, python_bin=python_bin or sys.executable,
-            run_tests=run_tests, test_cmd=test_cmd,
-        )
-    finally:
-        # Counted last: an agent over its cap is paused, and paused work does not merge.
+    def flush() -> list[dict[str, Any]]:
         for agent, cost, turns in spent:
             train.board.record_agent_usage(agent, cost_usd=cost, turns=turns)
+        return list(invocations)
+
+    return repair, flush
 
 
 def run_swarm(
@@ -391,6 +584,8 @@ def run_swarm(
     test_cmd: str | None = None,
     run_tests: bool = True,
     resolver_fn: ResolverCallback | None = None,
+    repair_fn: RejectionRepairCallback | None = None,
+    max_rejection_repair_rounds: int = 2,
     python_bin: str | None = None,
     watch_interval_s: float = 1.0,
     worker_timeout_s: float = 1800.0,
@@ -403,8 +598,16 @@ def run_swarm(
     cleanup: bool = False,
     extra_env: Mapping[str, str] | None = None,
     decision_url: str | None = None,
+    restricted_paths: tuple[str, ...] | None = None,
     no_commit_retries: int = 1,
     may_recover: Callable[[], bool] | None = None,
+    use_sidecar: bool | None = None,
+    sidecar_profile: str = DEFAULT_SIDECAR_PROFILE,
+    sidecar_mode: str = "build",
+    sidecar_board_id: str = "default",
+    sidecar_url: str | None = None,
+    sidecar_hook_token: str | None = None,
+    rcu_dir: Path | str | None = None,
 ) -> dict[str, Any]:
     """Spawn N isolated workers, run them in parallel with a live merge train, and return a full summary."""
     t0 = time.monotonic()
@@ -424,9 +627,14 @@ def run_swarm(
         remote=remote,
         trace_path=trace_path,
     )
+    train.restricted_paths = restricted_paths
     int_wt = train.ensure_worktree(base_ref=base_ref)
-    wave_base = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=str(int_wt), capture_output=True, text=True, check=False,
+    wave_base_sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=str(int_wt),
+        capture_output=True,
+        text=True,
+        check=False,
     ).stdout.strip()
     if backend.backend_name == "local":
         _link_shared_runtime_files(Path(repo_root).resolve(), int_wt, train.git_common_dir, shared_node_modules)
@@ -466,8 +674,56 @@ def run_swarm(
     if train.db_path is not None and backend.backend_name == "local":
         base_extra.setdefault("SWARM_COORDINATOR_DB", str(train.db_path))
 
+    effective_use_sidecar = bool(use_sidecar is True)
+    sidecar_server: SwarmSidecarServer | None = None
+    active_sidecar_url: str | None = sidecar_url
+    active_hook_token: str | None = sidecar_hook_token
+    active_rcu_store: RCUOverlayStore | None = None
+    sidecar_health: dict[str, Any] | None = None
+
     try:
+        if effective_use_sidecar:
+            if not active_sidecar_url:
+                run_rcu_dir = (
+                    Path(rcu_dir).resolve()
+                    if rcu_dir is not None
+                    else (
+                        train.git_common_dir
+                        / "swarm-coordinator"
+                        / "rcu-runs"
+                        / f"run-{time.time_ns()}-{os.getpid()}"
+                    ).resolve()
+                )
+                sidecar_server = SwarmSidecarServer(
+                    mode=sidecar_mode,
+                    profile=sidecar_profile,
+                    board_id=sidecar_board_id,
+                    repo_path=Path(repo_root).resolve(),
+                    rcu_dir=run_rcu_dir,
+                    host="127.0.0.1",
+                    port=0,
+                    expected_workers=max(8, len(task_list)),
+                    on_commit=lambda aid, wt: train.enqueue(aid, wt, require_clean=True),
+                )
+                sidecar_server.start()
+                active_sidecar_url = sidecar_server.base_url
+                active_hook_token = sidecar_server.hook_token
+                active_rcu_store = sidecar_server.rcu_store
+            elif rcu_dir is not None:
+                active_rcu_store = RCUOverlayStore(Path(rcu_dir).resolve())
+            elif backend.backend_name == "local":
+                active_rcu_store = RCUOverlayStore.for_worktree(Path(repo_root).resolve())
+
+            if active_sidecar_url:
+                base_extra["SWARM_SIDECAR_URL"] = active_sidecar_url
+                base_extra["SWARM_SIDECAR_MODE"] = sidecar_mode
+                base_extra["SWARM_SIDECAR_PROFILE"] = sidecar_profile
+                base_extra["SWARM_BOARD_ID"] = sidecar_board_id
+                if active_hook_token:
+                    base_extra["SWARM_SIDECAR_HOOK_TOKEN"] = active_hook_token
+
         # Spawn sandboxes up front so cap violations fail fast before launching partial work
+        worker_session_tokens: dict[str, str] = {}
         for wt in task_list:
             w_env = dict(base_extra)
             if wt.task:
@@ -476,7 +732,7 @@ def run_swarm(
             handles[wt.agent_id] = h
             if backend.backend_name == "local":
                 _link_shared_runtime_files(Path(repo_root).resolve(), Path(h.workdir), train.git_common_dir, shared_node_modules)
-            if install_claude_hooks and backend.backend_name == "local":
+            if (install_claude_hooks or effective_use_sidecar) and backend.backend_name == "local":
                 install_claude_worktree_hooks(
                     Path(h.workdir),
                     train.git_common_dir,
@@ -484,6 +740,36 @@ def run_swarm(
                     agent_id=wt.agent_id,
                     python_bin=python_bin or sys.executable,
                     decision_url=decision_url,
+                    sidecar_url=active_sidecar_url if effective_use_sidecar else None,
+                    sidecar_mode=sidecar_mode,
+                    sidecar_board_id=sidecar_board_id,
+                )
+            if effective_use_sidecar and active_sidecar_url and backend.backend_name == "local":
+                try:
+                    reg_client = SidecarClient(
+                        active_sidecar_url,
+                        token=active_hook_token,
+                        board_id=sidecar_board_id,
+                        mode=sidecar_mode,
+                    )
+                    reg_resp = reg_client.register(
+                        wt.agent_id,
+                        worktree=str(h.workdir),
+                        owned_files=wt.paths,
+                    )
+                    tok = str(((reg_resp.get("worker") or {}) if isinstance(reg_resp, dict) else {}).get("session_token") or "").strip()
+                    if tok:
+                        worker_session_tokens[wt.agent_id] = tok
+                except Exception:
+                    pass
+                install_sidecar_worktree_mcp(
+                    Path(h.workdir),
+                    train.git_common_dir,
+                    sidecar_url=active_sidecar_url,
+                    hook_token=active_hook_token,
+                    include_session_token_header=bool(worker_session_tokens.get(wt.agent_id)),
+                    board_id=sidecar_board_id,
+                    mode=sidecar_mode,
                 )
             if install_paprika_mcp and backend.backend_name == "local":
                 from swarm_coordinator.paprika_swarm import install_paprika_worktree_mcp
@@ -519,6 +805,8 @@ def run_swarm(
             w_env = dict(base_extra)
             if wt.task:
                 w_env["SWARM_TASK"] = wt.task
+            if wt.agent_id in worker_session_tokens:
+                w_env["SWARM_SIDECAR_SESSION_TOKEN"] = worker_session_tokens[wt.agent_id]
             base_head = (
                 subprocess.run(
                     ["git", "rev-parse", "HEAD"],
@@ -539,6 +827,24 @@ def run_swarm(
                 ex = backend.exec(h, wt.command, timeout=max(1.0, deadline - time.monotonic()), extra_env=w_env)
                 if ex.returncode != 0 and not ex.timed_out and "still loading your organization's settings" in ((ex.stdout or "") + (ex.stderr or "")):
                     time.sleep(4.0)
+                    if effective_use_sidecar and active_sidecar_url and backend.backend_name == "local":
+                        try:
+                            retry_client = SidecarClient(
+                                active_sidecar_url,
+                                token=active_hook_token,
+                                board_id=sidecar_board_id,
+                                mode=sidecar_mode,
+                            )
+                            retry_resp = retry_client.register(
+                                wt.agent_id,
+                                worktree=str(h.workdir),
+                                owned_files=wt.paths,
+                            )
+                            retry_tok = str(((retry_resp.get("worker") or {}) if isinstance(retry_resp, dict) else {}).get("session_token") or "").strip()
+                            if retry_tok:
+                                w_env["SWARM_SIDECAR_SESSION_TOKEN"] = retry_tok
+                        except Exception:
+                            pass
                     ex = backend.exec(h, wt.command, timeout=max(1.0, deadline - time.monotonic()), extra_env=w_env)
 
                 # Salvage verified owned edits if worker hit --max-turns right before `git commit`,
@@ -548,6 +854,11 @@ def run_swarm(
                 has_new_commit = False
                 if auto_enqueue:
                     if backend.backend_name == "local":
+                        if active_rcu_store is not None:
+                            try:
+                                restore_ts_rcu_overlays(Path(h.workdir), store=active_rcu_store)
+                            except OSError:
+                                pass
                         salvaged = _salvage_owned_dirty_edits(Path(h.workdir), wt.agent_id, wt.paths)
                         cur_head = subprocess.run(
                             ["git", "rev-parse", "HEAD"],
@@ -589,6 +900,24 @@ def run_swarm(
                     break
                 if train.board.get_guardrail_status(wt.agent_id)["agents"].get(wt.agent_id, {}).get("paused"):
                     break
+                if effective_use_sidecar and active_sidecar_url and backend.backend_name == "local":
+                    try:
+                        retry_client = SidecarClient(
+                            active_sidecar_url,
+                            token=active_hook_token,
+                            board_id=sidecar_board_id,
+                            mode=sidecar_mode,
+                        )
+                        retry_resp = retry_client.register(
+                            wt.agent_id,
+                            worktree=str(h.workdir),
+                            owned_files=wt.paths,
+                        )
+                        retry_tok = str(((retry_resp.get("worker") or {}) if isinstance(retry_resp, dict) else {}).get("session_token") or "").strip()
+                        if retry_tok:
+                            w_env["SWARM_SIDECAR_SESSION_TOKEN"] = retry_tok
+                    except Exception:
+                        pass
                 no_commit_attempts += 1
 
             committed_ok = bool(enqueued and (enqueued.get("queued") or enqueued.get("status") in ("queued", "merged")))
@@ -635,6 +964,9 @@ def run_swarm(
             for fut in as_completed(futs):
                 worker_results.append(fut.result())
 
+        if sidecar_server is not None:
+            sidecar_server.flush_post_tool_queue(timeout_s=30.0)
+
         stop_watch.set()
         watcher.join()
         final_drain_kwargs: dict[str, Any] = {
@@ -648,11 +980,54 @@ def run_swarm(
         while items := train.drain(**final_drain_kwargs):
             final_drain_count += len(items)
 
-        rejection_repairs = None
-        if may_recover is not None and may_recover() and backend.backend_name == "local":
-            rejection_repairs = _recover_rejected(
-                train, backend, handles, task_list, may_recover, wave_base=wave_base,
-                extra_env=base_extra, resolver_fn=resolver_fn, python_bin=python_bin, run_tests=run_tests, test_cmd=test_cmd,
+        rejection_repairs: dict[str, Any] | None = None
+        train_st_before_repair = train.status()
+        unresolved_before_repair = int(
+            train_st_before_repair.get(
+                "unresolved_failed",
+                train_st_before_repair.get("failed", 0),
+            )
+            or 0
+        )
+        if (
+            backend.backend_name == "local"
+            and max(0, int(max_rejection_repair_rounds)) > 0
+            and unresolved_before_repair > 0
+            and (may_recover is None or may_recover())
+        ):
+            eff_repair_fn = repair_fn
+            eff_repair_rounds = max_rejection_repair_rounds
+            flush_repair_usage = None
+            if eff_repair_fn is None and may_recover is not None:
+                eff_repair_fn, flush_repair_usage = _make_may_recover_repair_fn(
+                    train, backend, handles, task_list, may_recover, extra_env=base_extra,
+                )
+                eff_repair_rounds = 1
+            try:
+                rejection_repairs = train.recover_rejected_checkpoints(
+                    worker_worktrees={aid: Path(h.workdir) for aid, h in handles.items()},
+                    wave_base=wave_base_sha or None,
+                    repair_fn=eff_repair_fn,
+                    python_bin=python_bin or sys.executable,
+                    resolver_fn=resolver_fn,
+                    run_tests=run_tests,
+                    test_cmd=test_cmd,
+                    max_rounds=eff_repair_rounds,
+                )
+            finally:
+                if flush_repair_usage is not None:
+                    rep_invs = flush_repair_usage()
+                    if isinstance(rejection_repairs, dict) and rep_invs:
+                        rejection_repairs["repair_invocations"] = rep_invs
+
+        if sidecar_server is not None and sidecar_server.service is not None:
+            sidecar_health = sidecar_server.service.health()
+        elif effective_use_sidecar and active_sidecar_url:
+            sidecar_health = _fetch_external_sidecar_health(
+                active_sidecar_url,
+                token=active_hook_token,
+                board_id=sidecar_board_id,
+                mode=sidecar_mode,
             )
 
         if cleanup:
@@ -660,7 +1035,7 @@ def run_swarm(
                 backend.destroy(h)
 
         worker_results.sort(key=lambda r: str(r.get("agent_id", "")))
-        return {
+        summary_out: dict[str, Any] = {
             "wall_s": round(time.monotonic() - t0, 3),
             "workers_total": len(task_list),
             "workers_ok": sum(1 for r in worker_results if r.get("status") == "ok"),
@@ -668,14 +1043,36 @@ def run_swarm(
             "workers_paused": sum(1 for r in worker_results if r.get("status") == "paused"),
             "workers_no_commit": sum(1 for r in worker_results if r.get("status") == "no_commit"),
             "final_drain_count": final_drain_count,
-            "rejection_repairs": rejection_repairs,
             "watch_cycles": int(watch_summary.get("cycles") or 0),
             "train_status": train.status(),
             "guardrails": train.board.get_guardrail_status(),
             "trace_path": str(train.trace_path) if train.trace_path else "",
             "worker_results": worker_results,
         }
+        if rejection_repairs is not None:
+            summary_out["rejection_repairs"] = rejection_repairs
+        if effective_use_sidecar:
+            summary_out["sidecar"] = {
+                "enabled": True,
+                "url": active_sidecar_url or "",
+                "profile": sidecar_profile,
+                "mode": sidecar_mode,
+                "board_id": sidecar_board_id,
+                **({"health": sidecar_health} if sidecar_health is not None else {}),
+            }
+        return summary_out
     finally:
+        if active_rcu_store is not None and backend.backend_name == "local":
+            for h in handles.values():
+                try:
+                    restore_ts_rcu_overlays(Path(h.workdir), store=active_rcu_store)
+                except OSError:
+                    pass
+        if sidecar_server is not None:
+            try:
+                sidecar_server.close()
+            except Exception:
+                pass
         stop_watch.set()
         watcher.join(timeout=5.0)
         train.close()

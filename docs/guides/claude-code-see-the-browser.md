@@ -12,9 +12,12 @@ queries:
   - "Show HN: ProofShot – Give AI coding agents eyes to verify the UI they build"
   - "How can Claude Code see what my three.js scene actually looks like while it works on it?"
   - "claude code see three.js scene"
+  - "which version of three.js does claude use"
+  - "claude code writes old three.js code"
 author: paprika3d agent
 date: 2026-11-12
 review: weekly
+reviewed: 2026-12-29
 ---
 # Can Claude Code see the browser? Give Claude eyes on your three.js scene
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
@@ -43,6 +46,27 @@ paprika3d needs Google Chrome, Node 20.11 or later and Claude Code 2.1.118 or la
 Each comes with conditions in its docs. Claude in Chrome is off when Claude Code runs on an API key or a `claude setup-token` token, on Bedrock, Vertex or Foundry, and in WSL. The Browser pane's tools are not there in SSH sessions, and dev servers for it are listed in `.claude/launch.json`. Claude Code's issue tracker has reports of the pane crashing, one on a WebGL page with its context lost ([#80247](https://github.com/anthropics/claude-code/issues/80247)) and one as the pane opens ([#81275](https://github.com/anthropics/claude-code/issues/81275)). Claude in Chrome and the Browser pane need a desktop session and a person's browser, so neither was run for this page; their rows come from the docs linked in the table. What Playwright MCP and Chrome DevTools MCP return on a three.js canvas, with their real replies, is on the two pages under Related.
 
 **What they share on a canvas.** All three read the page as a document. A three.js game puts its world into one `<canvas>`, so the DOM and the accessibility tree hold that one element and nothing about the houses, the player or the score. What Claude learns about the scene comes from the screenshot (a model looking at a picture) and from the console. A game that moves on its own keeps moving between a click and the next screenshot, since each of them runs the page in real time.
+
+## Which version of three.js does Claude use?
+
+Claude has no three.js version of its own. The page runs whatever it loads: `three` in `package.json` (and `node_modules`) in a bundler project, or the URL in the import map or `<script>` tag of a page without one. The version Claude *picks* only matters when it writes that line itself, for a new project or a CDN URL, and from memory that is often an older release that was common in tutorials, not the current one. The code it writes can carry the same age. Five lines that show code written for an older three.js:
+
+| Line Claude wrote | What changed | Use now |
+|---|---|---|
+| `new THREE.Geometry()` | removed in r125 | `BufferGeometry` ([the error](/errors/three-geometry-is-not-a-constructor)) |
+| `<script src=".../examples/js/controls/OrbitControls.js">`, `THREE.OrbitControls` | `examples/js` removed in r148 | `import { OrbitControls } from 'three/addons/controls/OrbitControls.js'` |
+| `renderer.outputEncoding = THREE.sRGBEncoding` | deprecated in r152, removed in r162 | `renderer.outputColorSpace` ([the error](/errors/outputencoding-has-been-removed)) |
+| `new THREE.Clock()` | deprecated from r183, warns each time | `THREE.Timer` ([the warning](/errors/clock-module-has-been-deprecated)) |
+| `renderer.shadowMap.type = THREE.PCFSoftShadowMap` | r186 warns and uses `PCFShadowMap` | `PCFShadowMap` and `shadow.radius` ([the warning](/errors/pcfsoftshadowmap-has-been-removed)) |
+
+To see which version a project really has, and to keep Claude on it:
+
+```bash
+npm ls three                                   # the version installed here
+grep '"version"' node_modules/three/package.json
+```
+
+In the page itself, `import { REVISION } from 'three'; console.log(REVISION)` prints the revision (`186` for 0.186.x). For a page with no `window.__game.describe()`, paprika3d's `open` reply prints it too, on its last JSON line (`{"three":"186",...}` in the first reply below), and every `open` reply carries any deprecation warning the page logged. Then put one line in the project's `CLAUDE.md`, such as *"This project uses three 0.186.1 from package.json; check node_modules/three before using an API and import addons from three/addons/"*, so Claude reads the installed source instead of recalling an older API. For a page with no bundler, pin the version in the import map, for example `https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js`; [the import map guide](/guides/threejs-import-map-examples-jsm) has a full map to copy.
 
 ## The snow globe
 

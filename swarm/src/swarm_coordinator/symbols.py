@@ -14,6 +14,12 @@ import hashlib
 import re
 from typing import Iterable
 
+from swarm_coordinator.ts_extractor import (
+    extract_ts_references,
+    extract_ts_surface,
+    is_ts_source_path,
+)
+
 
 def short_hash(text: str | None) -> str:
     if text is None:
@@ -287,7 +293,7 @@ def _extract_python_surface(path: str, text: str) -> FileSurface | None:
         api_hash=short_hash(api_text) if api_lines else short_hash(text),
         body_hash=short_hash(text),
         symbols=tuple(symbols),
-        references=tuple(sorted(refs)[:128]),
+        references=tuple(sorted(refs)[:2048]),
     )
 
 
@@ -344,7 +350,7 @@ def _extract_regex_surface(path: str, text: str) -> FileSurface:
         api_hash=short_hash(api_text) if api_lines else short_hash(text),
         body_hash=short_hash(text),
         symbols=tuple(symbols),
-        references=tuple(sorted(refs)[:128]),
+        references=tuple(sorted(refs)[:2048]),
     )
 
 
@@ -362,6 +368,50 @@ def has_conflict_markers(text: str | None) -> bool:
     )
 
 
+def _extract_ts_file_surface(path: str, text: str) -> FileSurface:
+    ts_surf = extract_ts_surface(path, text)
+    spans = tuple(
+        SymbolSpan(
+            name=s.name,
+            kind=s.kind,
+            signature=s.signature,
+            sig_hash=s.sig_hash,
+            start_line=s.start_line,
+            end_line=s.end_line,
+            contract_hash=s.contract_hash,
+            contract_summary=s.contract_summary,
+        )
+        for s in ts_surf.symbols
+    )
+    return FileSurface(
+        path=path,
+        api_hash=ts_surf.api_hash,
+        body_hash=ts_surf.body_hash,
+        symbols=spans,
+        references=ts_surf.references,
+    )
+
+
+def extract_file_references(path: str, text: str | None) -> frozenset[str]:
+    """Fast caller-side identifier reference extraction for witness filtering.
+
+    Avoids full symbol/signature/contract extraction on hot read paths while
+    returning the same expanded `(ref, ref.split('.')[-1])` reference set.
+    """
+    if not text or has_conflict_markers(text):
+        return frozenset()
+    if is_ts_source_path(path):
+        raw_refs = extract_ts_references(text)
+    else:
+        raw_refs = extract_file_surface(path, text).references
+    out: set[str] = set()
+    for ref in raw_refs:
+        out.add(ref)
+        if "." in ref:
+            out.add(ref.split(".")[-1])
+    return frozenset(out)
+
+
 def extract_file_surface(path: str, text: str | None) -> FileSurface:
     """Extract split `(api_hash, body_hash)`, symbol spans, and symbol references."""
     if text is None:
@@ -372,6 +422,8 @@ def extract_file_surface(path: str, text: str | None) -> FileSurface:
         parsed = _extract_python_surface(path, text)
         if parsed is not None:
             return parsed
+    if is_ts_source_path(path):
+        return _extract_ts_file_surface(path, text)
     return _extract_regex_surface(path, text)
 
 
@@ -518,3 +570,183 @@ def extract_candidate_paths(text: str, *, limit: int = 12) -> list[str]:
             if len(paths) >= limit:
                 break
     return paths
+
+
+@dataclass(frozen=True)
+class ABISurface:
+    """Deterministic ABI interface hashes derived from ``extract_file_surface``."""
+
+    path: str
+    file_abi_hash: str
+    body_hash: str
+    symbol_abi_hashes: dict[str, str] = field(default_factory=dict)
+    symbol_signatures: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ABIDiff:
+    """Comparison of two ``ABISurface`` snapshots for early-cutoff epoch gating."""
+
+    path: str
+    abi_changed: bool
+    body_changed: bool
+    base_abi_hash: str
+    peer_abi_hash: str
+    added_symbols: tuple[str, ...] = ()
+    removed_symbols: tuple[str, ...] = ()
+    changed_abi_symbols: tuple[str, ...] = ()
+    modified_body_symbols: tuple[str, ...] = ()
+
+
+def compute_abi_surface(path: str, text: str | None) -> ABISurface:
+    """Compute deterministic file- and symbol-level ABI surface hashes via ``extract_file_surface``.
+
+    Private implementation body edits, comments, and formatting changes leave
+    ``file_abi_hash`` and every symbol's ``abi_hash`` unchanged so downstream
+    callers can early-cutoff when no counterfactual witness diverges.
+    """
+    surface = extract_file_surface(path, text)
+    sym_hashes: dict[str, str] = {}
+    sym_sigs: dict[str, str] = {}
+    for sym in surface.symbols:
+        sym_hashes[sym.name] = short_hash(f"{sym.kind}:{sym.signature}")
+        sym_sigs[sym.name] = sym.signature
+    return ABISurface(
+        path=path,
+        file_abi_hash=surface.api_hash,
+        body_hash=surface.body_hash,
+        symbol_abi_hashes=sym_hashes,
+        symbol_signatures=sym_sigs,
+    )
+
+
+def _strip_docstring(stmts: list[ast.stmt]) -> list[ast.stmt]:
+    if (
+        stmts
+        and isinstance(stmts[0], ast.Expr)
+        and isinstance(stmts[0].value, ast.Constant)
+        and isinstance(stmts[0].value.value, str)
+    ):
+        return stmts[1:]
+    return stmts
+
+
+def _is_typing_overload(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    for dec in node.decorator_list:
+        if isinstance(dec, ast.Name) and dec.id == "overload":
+            return True
+        if isinstance(dec, ast.Attribute) and dec.attr == "overload":
+            return True
+    return False
+
+
+def _python_symbol_body_hashes(text: str | None) -> dict[str, str]:
+    """Hash executable AST bodies (excluding docstrings/line numbers) per Python callable."""
+    if not text:
+        return {}
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return {}
+    hashes: dict[str, str] = {}
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if _is_typing_overload(node):
+                continue
+            body_dump = "\n".join(ast.dump(st, include_attributes=False) for st in _strip_docstring(node.body))
+            hashes[node.name] = short_hash(body_dump)
+        elif isinstance(node, ast.ClassDef):
+            for child in node.body:
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    if _is_typing_overload(child):
+                        continue
+                    body_dump = "\n".join(
+                        ast.dump(st, include_attributes=False) for st in _strip_docstring(child.body)
+                    )
+                    hashes[f"{node.name}.{child.name}"] = short_hash(body_dump)
+    return hashes
+
+
+def diff_modified_body_symbols(path: str, base_text: str | None, peer_text: str | None) -> tuple[str, ...]:
+    """Return callable symbol names whose executable body changed between ``base_text`` and ``peer_text``.
+
+    Excludes pure docstring/comment/whitespace edits and brand-new symbols that
+    have no ``base_sha`` counterpart to replay against.
+    """
+    if not base_text or not peer_text or base_text == peer_text:
+        return ()
+    if path.endswith(".py"):
+        base_bodies = _python_symbol_body_hashes(base_text)
+        peer_bodies = _python_symbol_body_hashes(peer_text)
+        return tuple(
+            sorted(
+                name
+                for name, peer_h in peer_bodies.items()
+                if name in base_bodies and base_bodies[name] != peer_h
+            )
+        )
+    if is_ts_source_path(path):
+        base_ts = extract_ts_surface(path, base_text).symbol_map()
+        peer_ts = extract_ts_surface(path, peer_text).symbol_map()
+        return tuple(
+            sorted(
+                name
+                for name, ps in peer_ts.items()
+                if name in base_ts and base_ts[name].body_hash != ps.body_hash
+            )
+        )
+    # Non-Python fallback: compare symbol source slices from extract_file_surface.
+    base_surf = extract_file_surface(path, base_text)
+    peer_surf = extract_file_surface(path, peer_text)
+    base_lines = base_text.splitlines()
+    peer_lines = peer_text.splitlines()
+    base_map = base_surf.symbol_map()
+    peer_map = peer_surf.symbol_map()
+    changed: list[str] = []
+    for name in sorted(set(base_map) & set(peer_map)):
+        bs, ps = base_map[name], peer_map[name]
+        b_slice = "\n".join(base_lines[max(0, bs.start_line - 1) : bs.end_line])
+        p_slice = "\n".join(peer_lines[max(0, ps.start_line - 1) : ps.end_line])
+        if b_slice != p_slice:
+            changed.append(name)
+    return tuple(changed)
+
+
+def diff_abi_surfaces(
+    base_surface: ABISurface,
+    peer_surface: ABISurface,
+    *,
+    base_text: str | None = None,
+    peer_text: str | None = None,
+) -> ABIDiff:
+    """Compare ``base_surface`` and ``peer_surface`` to determine ABI vs body-only changes."""
+    base_syms = base_surface.symbol_abi_hashes
+    peer_syms = peer_surface.symbol_abi_hashes
+    added = tuple(sorted(set(peer_syms) - set(base_syms)))
+    removed = tuple(sorted(set(base_syms) - set(peer_syms)))
+    changed_abi = tuple(
+        sorted(name for name in (set(base_syms) & set(peer_syms)) if base_syms[name] != peer_syms[name])
+    )
+    abi_changed = (
+        base_surface.file_abi_hash != peer_surface.file_abi_hash
+        or bool(added)
+        or bool(removed)
+        or bool(changed_abi)
+    )
+    body_changed = base_surface.body_hash != peer_surface.body_hash
+    modified_bodies = (
+        diff_modified_body_symbols(peer_surface.path, base_text, peer_text)
+        if body_changed and base_text is not None and peer_text is not None
+        else ()
+    )
+    return ABIDiff(
+        path=peer_surface.path,
+        abi_changed=abi_changed,
+        body_changed=body_changed,
+        base_abi_hash=base_surface.file_abi_hash,
+        peer_abi_hash=peer_surface.file_abi_hash,
+        added_symbols=added,
+        removed_symbols=removed,
+        changed_abi_symbols=changed_abi,
+        modified_body_symbols=modified_bodies,
+    )

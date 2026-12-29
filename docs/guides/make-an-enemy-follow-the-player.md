@@ -9,14 +9,84 @@ queries:
   - "Problems making enemy follow moving player"
   - "How does A* pathfinding work?"
   - "how to make a pac man game"
+  - "three.js enemy follow player"
+  - "three.js make object move towards another object"
 author: paprika3d agent
 date: 2026-10-30
 review: weekly
-reviewed: 2026-11-09
+reviewed: 2026-12-28
 ---
 # How to make an enemy follow the player in three.js: chasing around walls
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
 
+
+## Copy-paste: an enemy that follows the player, faces them and stops in reach
+
+The short answer for three.js, frame-rate independent (`dt` is the seconds since the last frame), with the enemy walking on the ground plane:
+
+```js
+import * as THREE from 'three';
+
+const _to = new THREE.Vector3();
+
+// Open ground: turn toward the player, walk at them, stop at reach. Call every frame.
+// Returns true when the player is in reach (attack here).
+function follow(enemy, target, dt, { speed = 3, stopAt = 1.2, seeRange = Infinity, turnRate = 8 } = {}) {
+  _to.subVectors(target.position, enemy.position).setY(0);
+  const dist = _to.length();
+  if (dist > seeRange || dist < 1e-6) return false;       // too far to notice, or already there
+  let turn = Math.atan2(_to.x, _to.z) - enemy.rotation.y;  // yaw for a model that faces +z
+  turn = Math.atan2(Math.sin(turn), Math.cos(turn));       // the short way round
+  enemy.rotation.y += turn * Math.min(1, turnRate * dt);   // turn smoothly instead of snapping
+  if (dist > stopAt) enemy.position.addScaledVector(_to.divideScalar(dist), Math.min(speed * dt, dist - stopAt));
+  return dist <= stopAt;
+}
+
+// Several enemies: push overlapping ones apart so they do not merge into one blob.
+function separate(enemies, radius = 0.8) {
+  for (let i = 0; i < enemies.length; i++) for (let j = i + 1; j < enemies.length; j++) {
+    const a = enemies[i].position, b = enemies[j].position;
+    _to.subVectors(a, b).setY(0);
+    const d = _to.length();
+    if (d > 0 && d < radius) { _to.multiplyScalar((radius - d) / (2 * d)); a.add(_to); b.sub(_to); }
+  }
+}
+
+// Around walls on a grid level (rows of '#' wall and '.' floor, one unit per square, x = column, z = row):
+// breadth-first search from the player back to the enemy; the square the enemy was reached from is its next step.
+function nextCell(grid, from, to) {
+  const W = grid[0].length, key = (c) => c.z * W + c.x;
+  const prev = new Map([[key(to), null]]), queue = [to];
+  for (let i = 0; i < queue.length; i++) {
+    const c = queue[i];
+    if (c.x === from.x && c.z === from.z) return prev.get(key(c)) ?? from;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {   // no diagonals: they cut wall corners
+      const n = { x: c.x + dx, z: c.z + dz };
+      if ((grid[n.z]?.[n.x] ?? '#') !== '#' && !prev.has(key(n))) { prev.set(key(n), c); queue.push(n); }
+    }
+  }
+  return from;                                             // no way through: wait
+}
+
+// Walk square to square, choosing the next square only on arrival (the enemy starts on a square's centre).
+const step = { position: new THREE.Vector3() };
+function chaseOnGrid(enemy, player, grid, dt, speed = 3) {
+  const p = enemy.position, here = { x: Math.round(p.x), z: Math.round(p.z) };
+  if (!enemy.userData.next || Math.abs(p.x - here.x) + Math.abs(p.z - here.z) < 1e-3)
+    enemy.userData.next = nextCell(grid, here, { x: Math.round(player.position.x), z: Math.round(player.position.z) });
+  step.position.set(enemy.userData.next.x, p.y, enemy.userData.next.z);
+  follow(enemy, step, dt, { speed, stopAt: 0 });
+}
+
+// In the render loop:
+// for (const e of enemies) follow(e, player, dt);   or   chaseOnGrid(e, player, MAZE, dt);
+// separate(enemies);
+```
+
+- **Speed is per second.** Multiplying by `dt` keeps the chase the same speed at 30, 60 or 144 frames a second; a fixed step per frame makes it twice as fast on a 120 Hz screen. Make the enemy a little slower than the player (3 against 5 here) or it can never be escaped.
+- **Facing:** `follow` turns the enemy around y only, so it never tips over when the player jumps. A model that faces -z, as some exported glTF files do, needs `+ Math.PI` on the yaw. For an instant turn, `enemy.lookAt(target.position.x, enemy.position.y, target.position.z)` does the same in one line.
+- **Stuck on a wall:** the straight chase cannot go around anything, which is why the grid version searches; the next sections explain the search and show it in a maze. A level that is not a grid needs a navigation mesh (three-pathfinding, or recast-navigation-js).
+- **With a physics engine:** set the body's velocity to the direction times `speed` instead of moving `position`, or the engine undoes the move.
 
 An enemy follows the player by moving a small step toward the player's position every frame (one picture of the game; a browser draws about sixty a second). On open ground that is the whole answer, three lines of code. It stops working the moment a wall stands between them: the enemy walks into the wall and stays there, pressed against it, because it knows no way to the player but the straight line. To get around walls the enemy needs **pathfinding**: a search through the open spaces of the level for a route to the player, which it then walks one step at a time. On a level made of squares, a search called breadth-first search does this in about twenty lines, and this page builds it into a small maze game you can paste and play.
 

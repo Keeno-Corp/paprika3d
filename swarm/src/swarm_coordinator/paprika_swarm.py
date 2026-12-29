@@ -43,9 +43,10 @@ from swarm_coordinator.decision_wave import finish_decision_wave, record_wave_bo
 from swarm_coordinator.merge_train import CheckpointMergeTrain, ResolverCallback
 from swarm_coordinator.paprika_checkpoint import append_spend_event, export_wave, read_spend_events, sum_spend_events
 from swarm_coordinator.board import DeterministicBoard
-from swarm_coordinator import event_contract, review
-from swarm_coordinator.run_control import RunControl
+from swarm_coordinator import event_contract, recovery, review, selective, policy as loop_policy
+from swarm_coordinator.run_control import RunControl, contributions
 from swarm_coordinator.sandbox import ExecResult, LocalWorktreeSandbox, SandboxBackend, SandboxHandle, SandboxPolicy, filter_sandbox_env
+from swarm_coordinator.claude_oauth_config import maybe_isolated_claude_config_dir
 from swarm_coordinator.structural_contract import reconcile_landed_contracts
 from swarm_coordinator.swarm_runner import (
     WorkerTask,
@@ -3029,6 +3030,10 @@ def run_visual_critic(
     max_turns: int = 20,
     quick: bool = False,
     previous_review: Mapping[str, Any] | None = None,
+    review_builders: int = 1,
+    review_base: str = "",
+    review_usd: float = 0.0,
+    agent_limit_usd: float = 0.0,
     critic_fn: Callable[[Path, str], tuple[int, str]] | None = None,
     critic_command_override: str | None = None,
     paprika_root: Path | str | None = None,
@@ -3037,6 +3042,7 @@ def run_visual_critic(
     contact_sheet_path: Path | str | None = None,
     prev_screenshot: Path | None = None,
     person_block: str = "",
+    harness: str = "claude",
     enable_decision_critic: bool | None = None,
     decision_transport: Callable[[str, dict[str, str], bytes, float], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
@@ -3117,21 +3123,36 @@ def run_visual_critic(
         )
         policy = SandboxPolicy()
         allowlist = (*policy.env_allowlist, *PAPRIKA_ADAPTER_ENV) if critic_command_override is not None else (
-            "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "SWARM_TASK",
+            "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "SWARM_TASK",
         )
         env = filter_sandbox_env(None, replace(policy, env_allowlist=allowlist),
                                  agent_id=f"critic-{wave}" if critic_command_override is not None else "",
                                  extra_env={"SWARM_TASK": critic_prompt})
-        if review.codex_review(critic_command_override, quick):
+        if not quick and critic_command_override and "--adapter-exec" in critic_command_override:
             env["PAPRIKA_REVIEW_DEADLINE_MS"] = str(int((time.time() + timeout_s) * 1000))
+            env["PAPRIKA_REVIEW_BUILDERS"] = str(review_builders)
+            env["PAPRIKA_REVIEW_BASE"] = review_base
+            env["PAPRIKA_REVIEW_USD"] = str(review_usd)
+            env["PAPRIKA_REVIEW_AGENT_USD"] = str(agent_limit_usd or 0)
         rc, raw_out = 1, ""
         for _attempt in (1, 2):
             if _CANCEL_EVENT.is_set():
                 rc, raw_out = 143, '{"score": 0.0, "summary": "Visual critic cancelled", "glitches": ["critic_cancelled"], "lane_tasks": {}}'
                 break
-            rc, stdout_txt, stderr_txt, timed_out = _run_managed_subprocess(
-                cmd, cwd=wt, env=env, timeout_s=timeout_s, label=f"critic-{wave}",
-            )
+            claude_source_dir = os.environ.get("CLAUDE_CONFIG_DIR")
+            with maybe_isolated_claude_config_dir(
+                harness, prefix=f"paprika-critic-w{wave}-", source_dir=claude_source_dir, env=env,
+            ) as claude_cfg_dir:
+                attempt_env = dict(env)
+                if claude_cfg_dir is not None:
+                    attempt_env["CLAUDE_CONFIG_DIR"] = str(claude_cfg_dir)
+                elif str(harness or "claude").strip().lower() == "claude" and claude_source_dir:
+                    attempt_env["CLAUDE_CONFIG_DIR"] = str(claude_source_dir)
+                elif str(harness or "claude").strip().lower() != "claude":
+                    attempt_env.pop("CLAUDE_CONFIG_DIR", None)
+                rc, stdout_txt, stderr_txt, timed_out = _run_managed_subprocess(
+                    cmd, cwd=wt, env=attempt_env, timeout_s=timeout_s, label=f"critic-{wave}",
+                )
             if timed_out:
                 raw_out = stdout_txt or f'{{"score": 0.0, "summary": "Visual critic timed out after {int(timeout_s)}s", "glitches": ["critic_timeout"], "lane_tasks": {{}}}}'
                 break
@@ -3436,6 +3457,7 @@ def _exec_managed_local(
     idle_timeout: float | None = None,
     extra_env: Mapping[str, str] | None = None,
     cancel_event: threading.Event | None = None,
+    harness: str = "claude",
 ) -> ExecResult:
     """Run LocalWorktreeSandbox command while tracking its process group for SIGTERM/cancel reaping."""
     cancel = cancel_event or _CANCEL_EVENT
@@ -3448,75 +3470,89 @@ def _exec_managed_local(
     eff_idle = float(backend.policy.idle_timeout_s) if idle_timeout is None else float(idle_timeout)
     db_path = env.get("SWARM_COORDINATOR_DB", "")
 
-    proc = subprocess.Popen(
-        command,
-        shell=True,
-        cwd=str(wt),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
+    claude_source_dir = (extra_env or {}).get("CLAUDE_CONFIG_DIR") or os.environ.get("CLAUDE_CONFIG_DIR")
+    with maybe_isolated_claude_config_dir(
+        harness,
+        prefix=f"paprika-claude-{handle.agent_id}-",
+        source_dir=claude_source_dir,
         env=env,
-        start_new_session=True,
-    )
-    register_active_process(proc, label=handle.agent_id)
-    out_chunks: list[str] = []
-    err_chunks: list[str] = []
-    now0 = time.monotonic()
-    last_activity = [now0]
-    act_lock = threading.Lock()
+    ) as claude_cfg_dir:
+        worker_env = dict(env)
+        if claude_cfg_dir is not None:
+            worker_env["CLAUDE_CONFIG_DIR"] = str(claude_cfg_dir)
+        elif str(harness or "claude").strip().lower() == "claude" and claude_source_dir:
+            worker_env["CLAUDE_CONFIG_DIR"] = str(claude_source_dir)
+        elif str(harness or "claude").strip().lower() != "claude":
+            worker_env.pop("CLAUDE_CONFIG_DIR", None)
+        proc = subprocess.Popen(
+            command,
+            shell=True,
+            cwd=str(wt),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=worker_env,
+            start_new_session=True,
+        )
+        register_active_process(proc, label=handle.agent_id)
+        out_chunks: list[str] = []
+        err_chunks: list[str] = []
+        now0 = time.monotonic()
+        last_activity = [now0]
+        act_lock = threading.Lock()
 
-    def _pump(stream: Any, sink: list[str]) -> None:
-        if stream is None:
-            return
+        def _pump(stream: Any, sink: list[str]) -> None:
+            if stream is None:
+                return
+            try:
+                while True:
+                    chunk = stream.read(4096)
+                    if not chunk:
+                        break
+                    sink.append(chunk)
+                    with act_lock:
+                        last_activity[0] = time.monotonic()
+            except Exception:
+                pass
+
+        t_out = threading.Thread(target=_pump, args=(proc.stdout, out_chunks), daemon=True)
+        t_err = threading.Thread(target=_pump, args=(proc.stderr, err_chunks), daemon=True)
+        t_out.start()
+        t_err.start()
+
+        last_fs_mtime = backend._latest_activity_mtime(wt, db_path)
+        poll_s = min(0.5, max(0.05, (eff_idle / 6.0) if eff_idle > 0 else 0.25))
+        timed_out_reason: str | None = None
+        cancelled = False
         try:
             while True:
-                chunk = stream.read(4096)
-                if not chunk:
+                if proc.poll() is not None:
                     break
-                sink.append(chunk)
+                if cancel.is_set():
+                    cancelled = True
+                    break
+                now = time.monotonic()
+                cur_fs_mtime = backend._latest_activity_mtime(wt, db_path)
+                if cur_fs_mtime > last_fs_mtime:
+                    last_fs_mtime = cur_fs_mtime
+                    with act_lock:
+                        last_activity[0] = now
                 with act_lock:
-                    last_activity[0] = time.monotonic()
-        except Exception:
-            pass
+                    idle_s = now - last_activity[0]
+                if timeout > 0 and (now - now0) >= timeout:
+                    timed_out_reason = f"Command timed out after {timeout}s (hard wall cap)"
+                    break
+                if eff_idle > 0 and idle_s >= eff_idle:
+                    timed_out_reason = f"Command timed out after {eff_idle:.1f}s of inactivity (idle deadman)"
+                    break
+                cancel.wait(poll_s)
 
-    t_out = threading.Thread(target=_pump, args=(proc.stdout, out_chunks), daemon=True)
-    t_err = threading.Thread(target=_pump, args=(proc.stderr, err_chunks), daemon=True)
-    t_out.start()
-    t_err.start()
-
-    last_fs_mtime = backend._latest_activity_mtime(wt, db_path)
-    poll_s = min(0.5, max(0.05, (eff_idle / 6.0) if eff_idle > 0 else 0.25))
-    timed_out_reason: str | None = None
-    cancelled = False
-    try:
-        while True:
-            if proc.poll() is not None:
-                break
-            if cancel.is_set():
-                cancelled = True
-                break
-            now = time.monotonic()
-            cur_fs_mtime = backend._latest_activity_mtime(wt, db_path)
-            if cur_fs_mtime > last_fs_mtime:
-                last_fs_mtime = cur_fs_mtime
-                with act_lock:
-                    last_activity[0] = now
-            with act_lock:
-                idle_s = now - last_activity[0]
-            if timeout > 0 and (now - now0) >= timeout:
-                timed_out_reason = f"Command timed out after {timeout}s (hard wall cap)"
-                break
-            if eff_idle > 0 and idle_s >= eff_idle:
-                timed_out_reason = f"Command timed out after {eff_idle:.1f}s of inactivity (idle deadman)"
-                break
-            cancel.wait(poll_s)
-
-        if cancelled or timed_out_reason is not None:
-            LocalWorktreeSandbox._kill_process_tree(proc)
-        t_out.join(timeout=2.0)
-        t_err.join(timeout=2.0)
-    finally:
-        unregister_active_process(proc)
+            if cancelled or timed_out_reason is not None:
+                LocalWorktreeSandbox._kill_process_tree(proc)
+            t_out.join(timeout=2.0)
+            t_err.join(timeout=2.0)
+        finally:
+            unregister_active_process(proc)
 
     stdout_text = "".join(out_chunks)
     stderr_text = "".join(err_chunks)
@@ -3538,10 +3574,13 @@ def _exec_managed_local(
 
 
 class _PaprikaRateLimitBackend:
-    def __init__(self, backend: SandboxBackend, *, cancel_event: threading.Event | None = None) -> None:
+    def __init__(self, backend: SandboxBackend, *, cancel_event: threading.Event | None = None, harness: str = "claude") -> None:
         self.backend = backend
         self.cancel_event = cancel_event or _CANCEL_EVENT
+        self.harness = harness
         self.limited: dict[str, tuple[int, str]] = {}
+        self.on_dispatch = None
+        self.dispatch_lock = threading.Lock()
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.backend, name)
@@ -3556,11 +3595,14 @@ class _PaprikaRateLimitBackend:
     ) -> ExecResult:
         if self.cancel_event.is_set():
             return ExecResult(returncode=143, stdout="", stderr="Worker cancelled before launch", timed_out=False)
+        with self.dispatch_lock:
+            if self.on_dispatch and (extra_env or {}).get("SWARM_TASK"):
+                self.on_dispatch(handle.agent_id)
         base_head = _git(Path(handle.workdir), "rev-parse", "HEAD").stdout.strip() if self.backend_name == "local" else ""
         if isinstance(self.backend, LocalWorktreeSandbox):
             result = _exec_managed_local(
                 self.backend, handle, command, timeout=timeout, extra_env=extra_env,
-                cancel_event=self.cancel_event,
+                cancel_event=self.cancel_event, harness=self.harness,
             )
         else:
             result = self.backend.exec(handle, command, timeout=timeout, extra_env=extra_env)
@@ -3724,6 +3766,30 @@ def _write_swarm_report_md(repo_root: Path, result: Mapping[str, Any]) -> Path:
             f"{c.get('opus_score') or '-'} | {dg.get('calibrated_score', '-')} | "
             f"{chk} | {(sw.get('train_status') or {}).get('merged', '-')} | {sw.get('wall_s', '-')} |"
         )
+    lines.extend(["", "## Work submitted", "", f"Pending requests: {result.get('pending_requests', 0)}"])
+    if result.get("starting_check"):
+        start = result["starting_check"]
+        lines.append(f"Starting check on {start['sha'][:12]}: {start['status']} in {start['seconds']}s")
+    if result.get("starting_blocker"):
+        lines.append(result["starting_blocker"])
+    for wave in result["waves"]:
+        for row in wave["contributions"]:
+            detail = f" (paused for {row['pause']})" if row["pause"] else ""
+            saved = f" at {row['commit']}" if row["commit"] else ""
+            lines.append(f"- {row['agent']}: {row['queue']}{saved}{detail}")
+    metrics = result.get("metrics") or {}
+    if metrics:
+        lines.extend([
+            "",
+            "## Efficiency & Recovery",
+            "",
+            f"- **Verified promotions:** {metrics.get('verified_promotions', 0)}",
+            f"- **Total worker hours:** {metrics.get('total_worker_hours', 0.0)} ({metrics.get('total_worker_seconds', 0.0)}s)",
+            f"- **Verified improvements / worker-hour:** {metrics.get('improvements_per_worker_hour', 0.0)}",
+            f"- **Net score gain / worker-hour:** {metrics.get('net_score_gain_per_worker_hour', 0.0)}",
+            f"- **Preserved failed attempts:** {metrics.get('preserved_failed_attempts', 0)}",
+            f"- **Recovery actions:** {metrics.get('recovery_actions', 0)}",
+        ])
     lines.append("")
     report_path.write_text("\n".join(lines), encoding="utf-8")
     return report_path
@@ -4644,6 +4710,18 @@ def _run_paprika_swarm_impl(
     min_workers: int = 1,
     wave_checkpoint_dir: Path | None = None,
     control_dir: Path | None = None,
+    existing_project: bool = False,
+    check_contract: Path | None = None,
+    stock_check: bool = False,
+    review_agent_usd: float | None = None,
+    harness: str = "claude",
+    run_id: str | None = None,
+    plateau_recovery: bool = False,
+    blind_ab: bool = False,
+    repeat_finding_threshold: int = 2,
+    failed_fix_threshold: int = 2,
+    reassess_threshold: int = 3,
+    max_reassessments: int = 1,
     resumed_critique: Mapping[str, Any] | None = None,
     resumed_legacy_best: Mapping[str, Any] | None = None,
     resumed_merged: int = 0,
@@ -4725,6 +4803,7 @@ def _run_paprika_swarm_impl(
         if isinstance(policy, SandboxPolicy) and "SWARM_DECISION_HOOK_TOKEN" not in policy.env_allowlist:
             eff_backend.policy = replace(policy, env_allowlist=decision_sandbox_env_allowlist(policy.env_allowlist))
     control = RunControl(control_dir)
+    control.restore((resumed_state or {}).get("receipts"))
     control.set_limits(minutes=minutes, maxWaves=eff_max_waves, targetScore=target_score, maxUsd=max_swarm_usd)
 
     def _apply_new_limits() -> None:
@@ -4997,6 +5076,13 @@ def _run_paprika_swarm_impl(
     stop_reason = preprod_stop_reason or "completed_waves"
     last_brief_text = (root / "BRIEF.md").read_text(encoding="utf-8", errors="replace") if (root / "BRIEF.md").is_file() else ""
 
+    eff_run_id = recovery.sanitize_run_id(run_id or (resumed_state.get("run_id") if isinstance(resumed_state, Mapping) else None))
+    eff_experiments_path = root / "paprika-swarm" / "EXPERIMENTS.json"
+    ledger = recovery.ExperimentLedger.load(eff_experiments_path, eff_run_id)
+    applied_dynamic_owner_this_wave = False
+    wave_targeted_findings: list[str] = []
+    pending_pivot_assignments: list[Any] = []
+    fresh_diagnosed_findings: set[str] = set()
     eff_requirements_path = Path(requirements_path) if requirements_path is not None else (root / "paprika-swarm" / "requirements.json")
     eff_scratchpad_path = Path(scratchpad_path) if scratchpad_path is not None else (root / "paprika-swarm" / "SCRATCHPAD.md")
     requirements_ledger = load_requirements_ledger(eff_requirements_path)
@@ -5085,6 +5171,39 @@ def _run_paprika_swarm_impl(
                     tasks = list(executor.map(compile_task, tasks))
         if not tasks:
             return run_swarm(repo, tasks, **kwargs)
+        nonlocal applied_dynamic_owner_this_wave, wave_targeted_findings, pending_pivot_assignments
+        if (
+            plateau_recovery
+            and wave_idx > 1
+            and not applied_dynamic_owner_this_wave
+            and not any("-repair-" in t.agent_id for t in tasks)
+        ):
+            applied_dynamic_owner_this_wave = True
+            _dyn_cmd = worker_command_override or build_claude_worker_command(
+                model=claude_model, max_turns=max_turns, effort="medium",
+                strict_mcp=True, setting_sources="project,local", no_session_persistence=True,
+            )
+            ordinary = tasks
+            tasks, _targeted = recovery.apply_dynamic_ownership(
+                root,
+                integration_branch,
+                ledger,
+                tasks,
+                wave_idx=wave_idx,
+                repeat_threshold=repeat_finding_threshold,
+                worker_cmd=_dyn_cmd,
+                timeout_s=worker_timeout_s,
+                pivot_assignments=pending_pivot_assignments,
+            )
+            pending_pivot_assignments = []
+            if len(ordinary) == 1 and ordinary[0].agent_id == f"w{wave_idx}-inline":
+                tasks = [next((t for t in tasks if tuple(t.paths) == ("index.html",)), ordinary[0])]
+                _targeted = [fid for fid in _targeted if tasks[0].agent_id == f"w{wave_idx}-owner-{fid.lower()}"]
+            wave_targeted_findings = list(_targeted)
+        if wave_idx == first_build and first_build > 1:
+            tasks = [replace(t, agent_id=t.agent_id.replace("w1-", f"w{wave_idx}-", 1),
+                             branch=t.branch.replace("w1-", f"w{wave_idx}-", 1) if t.branch else None)
+                     if t.agent_id.startswith("w1-") else t for t in tasks]
         if control.note():
             # A repair is one small fix. Given the person's request too, it would do that instead.
             tasks = [
@@ -5111,13 +5230,36 @@ def _run_paprika_swarm_impl(
             wave_attempt_seq += 1
             if max_429_retries:
                 kwargs["max_concurrency"] = min(wave_concurrency, len(pending))
-            rate_limit_backend = _PaprikaRateLimitBackend(execution_backend)
-            control.delivered(wave_idx)
+            rate_limit_backend = _PaprikaRateLimitBackend(execution_backend, harness=harness)
+            if control.note():
+                recipients = {t.agent_id for t in pending if t.task.startswith(control.note())
+                              and "-repair-" not in t.agent_id and not t.agent_id.endswith("-tests-perf")}
+                rate_limit_backend.on_dispatch = lambda aid: control.delivered(wave_idx) if aid in recipients else None
             result = rate_limit_backend.restore_outcomes(run_swarm(repo, pending, **{
                 **kwargs, "backend": rate_limit_backend,
                 "may_recover": lambda: not (_CANCEL_EVENT.is_set() or _budget_exceeded() or _wall_budget_exceeded()),
             }))
             attempts.append(result)
+            for _wr in (result.get("worker_results") or ()):
+                _aid = str(_wr.get("agent_id") or "")
+                _inv_kind = "event_repair" if "-repair-event" in _aid else ("retry" if local_attempt > 1 else "worker")
+                ledger.record_invocation(
+                    wave=wave_idx,
+                    agent_id=_aid,
+                    kind=_inv_kind,
+                    wall_s=float(_wr.get("wall_s") or 0.0),
+                    cost_usd=_wr.get("reported_cost_usd"),
+                    status=str(_wr.get("status") or "ok"),
+                )
+            for _rep in ((result.get("rejection_repairs") or {}).get("repair_invocations") or ()):
+                ledger.record_invocation(
+                    wave=wave_idx,
+                    agent_id=str(_rep.get("agent_id") or ""),
+                    kind="rejection_repair",
+                    wall_s=float(_rep.get("wall_s") or 0.0),
+                    cost_usd=_rep.get("cost_usd"),
+                    status=str(_rep.get("status") or "ok"),
+                )
             cur_board_usd = float((result.get("guardrails") or {}).get("swarm_spent_usd") or 0.0)
             if cur_board_usd < prev_board_worker_usd:
                 delta_worker_usd = cur_board_usd
@@ -5161,12 +5303,20 @@ def _run_paprika_swarm_impl(
                 return _combine_worker_attempts(attempts)
             wave_retries += 1
 
+    from swarm_coordinator import baseline
+    starting_check = starting_blocker = None
+    pending_build = (resumed_state or {}).get("pending_build") or {}
+    first_build = int(pending_build.get("first") or 1)
+    pending_brief = str(pending_build.get("brief") or "")
+    existing_game = existing_project and n_workers > 1 and not run_preproduction
     for wave_idx in itertools.count(start_wave):
         _apply_new_limits()
         if wave_idx > eff_max_waves:
             break
         if wave_idx > start_wave:
             stop_reason = "completed_waves"  # a limit that stopped the last wave's workers may have been raised since
+        applied_dynamic_owner_this_wave = False
+        wave_targeted_findings = []
         if preprod_stop_reason is not None:
             stop_reason = preprod_stop_reason
             break
@@ -5191,8 +5341,91 @@ def _run_paprika_swarm_impl(
         if wave_idx > 1:
             last_brief_text, brief_diff = _sync_live_brief_edit(root, integration_branch, last_brief_text, wave_idx)
         # From here on a message reads like an edit of the brief: same strategy, same patience.
-        brief_diff = control.prepare(brief_diff)
-        if brief_diff:
+        if existing_game and wave_idx == start_wave and run_tests:
+            initial_ref = integration_branch if _git(root, "rev-parse", "--verify", integration_branch).returncode == 0 else eff_base_ref
+            incoming = baseline.git(root, "rev-parse", initial_ref + "^{commit}")
+            saved = baseline.git(root, "ls-tree", "--name-only", incoming, "--", "game-tests.json", "game-contract.json")
+            if saved or check_contract or (test_cmd and not stock_check):
+                until = time.monotonic() + 300
+                if deadline_ts is not None:
+                    until = min(until, deadline_ts - max(30, min_wave_minutes * 60))
+                starting_check = baseline.probe(root, incoming, eff_test_cmd, _run_managed_subprocess,
+                                                until=until, db_path=db_path, extra_env=extra_env, shared=shared_nm)
+                if baseline.git(root, "rev-parse", initial_ref + "^{commit}") != incoming:
+                    starting_check["status"] = "changed"
+                if starting_check["status"] != "clean":
+                    starting_blocker = "Starting check " + starting_check["status"] + " at " + incoming[:12]
+                    if starting_check["status"] != "reproduced" or check_contract:
+                        stop_reason = "cancelled"
+                        break
+                    cmd = worker_command_override or build_claude_worker_command(
+                        model=claude_model, max_turns=max_turns, effort="medium",
+                        strict_mcp=True, setting_sources="project,local", no_session_persistence=True)
+                    task = baseline.repair_task(root, starting_check, wave_idx, cmd, worker_timeout_s, parallel_task_builder)
+                    if task is None:
+                        starting_blocker += " (no unambiguous repair owner)"
+                        stop_reason = "cancelled"
+                        break
+                    starting_check["owner"] = task.agent_id
+                    starting_blocker += " (repair did not pass)"
+                    summary = run_wave(
+                        root, [task], backend=eff_backend, base_ref=incoming, integration_branch=integration_branch,
+                        db_path=db_path, trace_path=trace_path, test_cmd=eff_test_cmd, run_tests=True,
+                        watch_interval_s=watch_interval_s, worker_timeout_s=worker_timeout_s, install_claude_hooks=True,
+                        install_paprika_mcp=True, paprika_cmd=paprika_mcp_cmd, shared_node_modules=shared_nm,
+                        cleanup=cleanup, extra_env=extra_env, restricted_paths=task.paths,
+                        no_commit_retries=0, max_rejection_repair_rounds=0)
+                    repaired = _git(root, "rev-parse", "--verify", integration_branch).stdout.strip()
+                    total = int(summary["train_status"].get("merged") or 0)
+                    ok = bool(repaired and repaired != incoming and total > previous_merged
+                              and baseline.within_scope(root, incoming, repaired, task.paths))
+                    if repaired and repaired != incoming and not ok:
+                        if not _reset_integration_branch(root, integration_branch, incoming):
+                            stop_reason = "rollback_failed"
+                        elif db_path:
+                            board = DeterministicBoard(db_path=Path(db_path))
+                            try:
+                                board.set_integration_meta(integration_branch, incoming)
+                            finally:
+                                board.close()
+                    wave_reports.append(dict(wave=wave_idx, strategy="starting_repair", swarm=summary,
+                                             critique=None, promotion=None, merged=int(ok), rolled_back=False))
+                    control.save_wave(wave_idx, critique=None, merged=int(ok), stale_waves=stale_waves,
+                                      promoted_wave=promoted_wave, outcomes=contributions(summary))
+                    if not ok:
+                        if stop_reason == "completed_waves":
+                            stop_reason = "cancelled"
+                        break
+                    starting_check.update(status="repaired", repaired_sha=repaired)
+                    starting_blocker = None
+                    previous_merged = total
+                    eff_base_ref = integration_branch
+                    pending_brief = brief_diff
+                    first_build = wave_idx + 1 if wave_idx == 1 else first_build
+                    ledger.save()
+                    if wave_checkpoint_dir is not None and db_path:
+                        export_wave(root, wave_checkpoint_dir, Path(db_path), wave_idx, last_critique,
+                                    float(summary["guardrails"].get("swarm_spent_usd") or 0), total,
+                                    best_sha=best_sha or None, promoted_wave=promoted_wave,
+                                    promotion_mode=promotion_mode, best_critique=best_critique,
+                                    legacy_best=dict(score=best_score, sha=best_sha, wave=promoted_wave) if best_sha else None,
+                                    stale_waves=stale_waves, promotion_history=promotion_history,
+                                    passed_public_requirements=sorted(passed_public_requirements),
+                                    critic_spend_usd=cumulative_critic_usd, requirements_path=eff_requirements_path,
+                                    scratchpad_path=eff_scratchpad_path, spend_log_path=eff_spend_log,
+                                    experiments_path=eff_experiments_path, run_id=eff_run_id,
+                                    pending_build=dict(first=first_build, brief=pending_brief), receipts=control.receipts())
+                    continue
+        brief_diff = control.prepare("\n".join(filter(None, (pending_brief, brief_diff))))
+        pending_brief = ""
+        basis = review.basis(last_brief_text, control.critic_block(staged=True))
+        reset_baseline = promotion_mode == "legacy_critic" and bool(
+            brief_diff or (best_sha and ((best_critique or {}).get("basis") != basis
+                                        or (best_critique or {}).get("review_kind") == "selective"))
+        )
+        if reset_baseline:
+            last_critique = critique_items = prev_critic_shot = prev_decision_score = None
+        if brief_diff or reset_baseline:
             stale_waves = 0
 
         wave_start_sha = (
@@ -5202,7 +5435,7 @@ def _run_paprika_swarm_impl(
 
         has_open_reqs = bool(_outstanding_requirements(requirements_ledger))
         strategy = "parallel" if parallel_task_builder is not None else _choose_wave_strategy(
-            wave_idx,
+            1 if wave_idx == first_build else wave_idx,
             wave2_mode=wave2_mode,
             last_critique=last_critique,
             brief_changed=bool(brief_diff),
@@ -5212,6 +5445,9 @@ def _run_paprika_swarm_impl(
             requirements=requirements_ledger,
             active_lanes=active_lane_ids,
         )
+
+        if existing_game and parallel_task_builder is None and baseline.inline_game(root, wave_start_sha):
+            strategy = "inline"
 
         if strategy == "staged_wave1":
             # Stage 1A: Sighted CPU Control Core (with local paprika3d MCP + fx.js/geo.js) for live runs,
@@ -5418,6 +5654,7 @@ def _run_paprika_swarm_impl(
                 not has_open_reqs
                 and not brief_diff
                 and last_critique is not None
+                and not last_critique.get("comparison_pending")
                 and not (last_critique.get("glitches") or last_critique.get("lane_tasks"))
                 and float(last_critique.get("score") or 0.0) >= 7.0
             ):
@@ -5513,6 +5750,7 @@ def _run_paprika_swarm_impl(
                 not has_open_reqs
                 and last_critique is not None
                 and last_critique.get('score') is not None
+                and not last_critique.get('comparison_pending')
                 and not brief_diff
                 and not (last_critique.get("glitches") or last_critique.get("lane_tasks"))
             ):
@@ -5559,7 +5797,18 @@ def _run_paprika_swarm_impl(
                 sum(float(r.get("wall_s") or 0.0) for r in (w_summary.get("worker_results") or ())), 3
             )
         else:
-            tasks = parallel_task_builder(wave_idx) if parallel_task_builder is not None else build_paprika_tasks(
+            if strategy == "inline":
+                aid = f"w{wave_idx}-inline"
+                cmd = worker_command_override or build_claude_worker_command(
+                    model=claude_model, max_turns=max_turns, effort="medium",
+                    strict_mcp=True, setting_sources="project,local", no_session_persistence=True)
+                tasks = [WorkerTask(agent_id=aid, branch="swarm/"+aid, paths=("index.html",), command=cmd,
+                                    task="Improve the existing game in index.html only. Read BRIEF.md if present. "
+                                         "Keep its inline structure. Play at normal zoom and verify the requested change. "
+                                         "Preserve saved checks and previous improvements. Review findings: "
+                                         + str(critique_items or [])[:3000])]
+            else:
+                tasks = parallel_task_builder(wave_idx) if parallel_task_builder is not None else build_paprika_tasks(
                 root,
                 workers=n_workers,
                 wave=wave_idx,
@@ -5578,7 +5827,7 @@ def _run_paprika_swarm_impl(
 
             use_mcp = True if (n_workers == 1 or (wave_idx == 1 and not staged_wave1)) else builder_paprika_mcp
             repair_watcher: StructuralRepairWatcher | None = None
-            if structural_recheck and db_path is not None:
+            if strategy != "inline" and structural_recheck and db_path is not None:
                 repair_watcher = StructuralRepairWatcher(
                     root, db_path, base_sha=wave_start_sha, poll_interval_s=watch_interval_s,
                 )
@@ -5598,7 +5847,8 @@ def _run_paprika_swarm_impl(
                     watch_interval_s=watch_interval_s,
                     worker_timeout_s=worker_timeout_s,
                     install_claude_hooks=True,
-                    install_paprika_mcp=use_mcp,
+                    install_paprika_mcp=use_mcp or strategy == "inline",
+                    restricted_paths=("index.html",) if strategy == "inline" else None,
                     cleanup=cleanup,
                     extra_env=extra_env,
                 )
@@ -5796,6 +6046,12 @@ def _run_paprika_swarm_impl(
             or (gate_command is not None)
             or structural_gate_blocked
         )
+        head_sha = _git(root, "rev-parse", "--verify", integration_branch).stdout.strip()
+        wave_attempt_tag = selected = _blind_outcome = None
+        prev_best_score_for_ledger = -1 if reset_baseline else best_score
+        prev_best_sha_for_ledger = best_sha
+        wave_strict_improvement = blind_ab_tied = blind_incomplete = blind_ab_rejected = False
+        syntax_rejected_errors = []
         if need_int_wt:
             int_wt_path: Path | None = None
             train = CheckpointMergeTrain(root, db_path=db_path, integration_branch=integration_branch, enable_trace=False)
@@ -5818,12 +6074,21 @@ def _run_paprika_swarm_impl(
                             timeout = min(timeout, deadline_ts - time.monotonic())
                         if timeout <= 0:
                             break
+                        _cr_t0 = time.monotonic()
                         repair = repair_landed_caller(
                             train, int_wt, eff_backend, caller, mismatches,
                             command=repair_command, timeout_s=timeout, test_cmd=eff_test_cmd, run_tests=run_tests,
                             extra_env=extra_env,
-                            execute=_exec_managed_local if isinstance(eff_backend, LocalWorktreeSandbox) else None,
+                            execute=(lambda *a, **kw: _exec_managed_local(*a, harness=harness, **kw)) if isinstance(eff_backend, LocalWorktreeSandbox) else None,
                             cancelled=_CANCEL_EVENT.is_set,
+                        )
+                        ledger.record_invocation(
+                            wave=wave_idx,
+                            agent_id=f"w{wave_idx}-caller-repair-{caller}",
+                            kind="caller_repair",
+                            wall_s=time.monotonic() - _cr_t0,
+                            cost_usd=repair.get("cost_usd"),
+                            status=str(repair.get("status") or "ok"),
                         )
                         structural_repairs.append(repair)
                         tracked_worker_usd += repair["cost_usd"]
@@ -5848,7 +6113,36 @@ def _run_paprika_swarm_impl(
                         train.board.set_integration_meta(integration_branch, repaired_head)
                     w_summary["guardrails"] = train.board.get_guardrail_status()
                 head_sha = _git(int_wt, "rev-parse", "HEAD").stdout.strip()
-                if not structural_unresolved and not skip_critic and not _budget_exceeded():
+                wave_attempt_tag = (
+                    recovery.tag_attempt(root, eff_run_id, wave_idx, head_sha)
+                    if head_sha and head_sha != wave_start_sha
+                    else None
+                )
+                prev_best_score_for_ledger = -1 if reset_baseline else best_score
+                prev_best_sha_for_ledger = best_sha
+                wave_strict_improvement = False
+                selected = None
+                blind_ab_tied = False
+                blind_incomplete = False
+                blind_ab_rejected = False
+                _blind_outcome = None
+                syntax_rejected_errors: list[str] = []
+                if head_sha and head_sha != wave_start_sha:
+                    _syn_ok, _syn_errs = recovery.verify_candidate_syntax(
+                        int_wt, wave_start_sha, head_sha, paprika_bin=paprika_bin, run_tests=False,
+                    )
+                    if not _syn_ok:
+                        syntax_rejected_errors = list(_syn_errs)
+                        _rb_target = wave_start_sha if promotion_mode == "legacy_critic" else best_sha or wave_start_sha
+                        if _rb_target:
+                            _ok_rb = _reset_integration_branch(root, integration_branch, _rb_target, int_wt=int_wt_path)
+                            if _ok_rb:
+                                train.board.set_integration_meta(integration_branch, _rb_target)
+                                rolled_back = True
+                                stale_waves += 1
+                            else:
+                                rollback_failed = True
+                if not syntax_rejected_errors and not structural_unresolved and not skip_critic and not _budget_exceeded():
                     install_paprika_worktree_mcp(
                         int_wt,
                         train.git_common_dir,
@@ -5856,12 +6150,17 @@ def _run_paprika_swarm_impl(
                         shared_node_modules=shared_nm,
                     )
                     remaining = None if deadline_ts is None else deadline_ts - time.monotonic()
-                    previous_review = None if brief_diff else last_critique
-                    quick = target_score is None and review.quick_check(
+                    previous_review = None if brief_diff or reset_baseline else last_critique
+                    quick = target_score is None and not (previous_review or {}).get("comparison_pending") and review.quick_check(
                         previous_review, wave_idx, eff_max_waves, remaining, float(w_summary.get("wall_s") or 0),
                     )
+                    _crit_t0 = time.monotonic()
                     critique = run_visual_critic(
                         root, quick=quick, previous_review=previous_review,
+                        review_builders=wave_concurrency,
+                        review_base=review.evidence(previous_review).get("head_sha") or wave_start_sha,
+                        review_usd=max(0, max_swarm_usd - _current_total_spend_usd()) if max_swarm_usd else 0,
+                        agent_limit_usd=max_agent_usd if review_agent_usd is None else review_agent_usd,
                         timeout_s=review.timeout(critic_command_override, claude_model, quick, remaining),
                         integration_worktree=int_wt,
                         wave=wave_idx,
@@ -5872,11 +6171,20 @@ def _run_paprika_swarm_impl(
                         paprika_root=paprika_root,
                         prev_screenshot=prev_critic_shot,
                         person_block=control.critic_block() + event_contract.critic_block(unmatched_events),
+                        harness=harness,
                     )
                     c_usage = (critique.get("usage") or {}) if isinstance(critique, Mapping) else {}
                     c_dg = (critique.get("decision_grade") or {}) if isinstance(critique, Mapping) else {}
                     c_cost = float(c_usage.get("cost_usd") or 0.0) + float(c_dg.get("est_usd") or 0.0)
                     c_tokens = int(c_usage.get("tokens") or c_usage.get("input_tokens") or 0)
+                    ledger.record_invocation(
+                        wave=wave_idx,
+                        agent_id=f"critic-{wave_idx}",
+                        kind="critic",
+                        wall_s=time.monotonic() - _crit_t0,
+                        cost_usd=c_cost,
+                        status="ok" if critique.get("returncode") == 0 else "failed",
+                    )
                     tracked_critic_usd += c_cost
                     cumulative_critic_usd += c_cost
                     if eff_spend_log is not None:
@@ -5892,6 +6200,7 @@ def _run_paprika_swarm_impl(
                             note=str(critique.get("summary") or "")[:120],
                         )
                     score = float(critique.get("score") or 0.0)
+                    critique["basis"] = basis
                     critic_valid = critique.get("score") is not None
                     if critic_valid:
                         last_coach_score = score
@@ -5908,11 +6217,144 @@ def _run_paprika_swarm_impl(
                     # M3 rule: `run_visual_critic` is strictly a Wave-2 coach; never promote
                     # `paprika-swarm/best` on its 0-10 scalar unless explicitly opted into legacy mode.
                     if promotion_mode == "legacy_critic" and critic_valid:
-                        # The best so far answered the old request, so a wave that answers a new one replaces it
-                        # unless it is far worse. Rolling it back would throw away what the person asked for.
-                        answers_new = bool(brief_diff) and score >= best_score - 2.0
-                        if c_sha and (score >= best_score or dec_improved or answers_new):
-                            best_score = score if answers_new else max(best_score, score)
+                        # A score belongs to one request and rubric, even across incomplete reviews and resume.
+                        answers_new = reset_baseline
+                        needs_comparison = (
+                            not answers_new
+                            and bool(best_sha)
+                            and bool(c_sha)
+                            and c_sha != best_sha
+                            and loop_policy.compare(score, best_score, blind_ab)
+                        )
+                        _blind_outcome = None
+                        if (needs_comparison and not _CANCEL_EVENT.is_set() and not _budget_exceeded()
+                                and not _person_is_waiting() and (deadline_ts is None or deadline_ts - time.monotonic() >= 30)):
+                            _ab_cmd = critic_command_override or build_claude_worker_command(
+                                model=claude_model, max_turns=max(12, min(max_turns, 20)), effort="medium",
+                                strict_mcp=True, mcp_config=".mcp.json", setting_sources="project,local", no_session_persistence=True,
+                            )
+                            def _compare(sha, focus, idx=2):
+                                nonlocal tracked_critic_usd, cumulative_critic_usd
+                                allowance = max(0.0, max_swarm_usd - _current_total_spend_usd()) if max_swarm_usd else None
+                                limit = max_agent_usd if review_agent_usd is None else review_agent_usd
+                                if allowance is not None and limit:
+                                    allowance = min(limit, allowance)
+                                outcome, info = recovery._fallback_compare_pair(
+                                    root, best_sha, sha, wave=wave_idx, cmp_idx=idx, focus=control.critic_block() + focus,
+                                    critic_cmd=_ab_cmd, harness=harness,
+                                    timeout_s=review.timeout(critic_command_override, claude_model, False, None if deadline_ts is None else deadline_ts - time.monotonic()),
+                                    extra_env=extra_env, cancel_event=_CANCEL_EVENT, shared_node_modules=shared_nm,
+                                    review_usd=allowance,
+                                )
+                                cost = float(info.get("cost_usd") or 0.0)
+                                status = "ok" if info.get("returncode") == 0 else "failed"
+                                ledger.record_invocation(
+                                    wave=wave_idx, agent_id=info["agent_id"], kind="blind_ab",
+                                    wall_s=float(info.get("wall_s") or 0.0), cost_usd=cost, status=status,
+                                )
+                                tracked_critic_usd += cost
+                                cumulative_critic_usd += cost
+                                if eff_spend_log is not None:
+                                    append_spend_event(
+                                        eff_spend_log, wave=wave_idx, attempt=_next_attempt_seq(wave_idx, kind_filter="judge")+1,
+                                        kind="judge", cost_usd=cost, tokens=int(info.get("tokens") or 0), status=status,
+                                        note=f"blind-ab {idx}: {outcome}",
+                                    )
+                                return outcome, info
+
+                            def _subset_time():
+                                _apply_new_limits()
+                                if (_CANCEL_EVENT.is_set() or _budget_exceeded() or _person_is_waiting()
+                                        or (max_swarm_usd and _current_total_spend_usd() >= 0.92 * max_swarm_usd)):
+                                    return 0
+                                return float("inf") if deadline_ts is None else deadline_ts - time.monotonic()
+
+                            groups = selective.changes(root, best_sha, head_sha) if run_tests and eff_test_cmd and c_sha == head_sha else {}
+                            try:
+                                _blind_outcome, _ab_info = _compare(c_sha, selective.prompt(groups), 1)
+                            except (OSError, ValueError, subprocess.SubprocessError, RuntimeError) as exc:
+                                _blind_outcome, _ab_info = "tie", {"error": str(exc)[:250]}
+                            if _person_is_waiting() or _CANCEL_EVENT.is_set() or _wall_budget_exceeded():
+                                _blind_outcome, _ab_info = "tie", {"error": "comparison no longer current"}
+                            critique["blind_ab"] = {
+                                "outcome": _blind_outcome,
+                                "agent_id": _ab_info.get("agent_id"),
+                                "summary": _ab_info.get("summary"),
+                                "confidence": _ab_info.get("confidence"),
+                                "regression": _ab_info.get("regression"),
+                                "observations": {k: _ab_info.get(k) for k in ("inputs", "a", "b")},
+                            }
+                            if _blind_outcome == "candidate" and not (
+                                loop_policy.valid_review(_ab_info) and _ab_info.get("confidence") in ("medium", "high")
+                                and loop_policy.observed_pair(_ab_info)
+                            ):
+                                _blind_outcome = "incomplete"
+                                critique["blind_ab"]["incomplete"] = True
+                            blind_ab_tied = loop_policy.valid_tie(_blind_outcome, _ab_info)
+                            if blind_ab_tied:
+                                critique["blind_ab"]["selected"] = "candidate"
+                            elif _blind_outcome != "candidate":
+                                if _blind_outcome == "incomplete" or not loop_policy.valid_review(_ab_info):
+                                    blind_incomplete = True
+                                    groups = {}
+                                    critique["blind_ab"]["incomplete"] = True
+                                cut = selective.try_subset(
+                                    root, best_sha, c_sha, groups, _ab_info, shared_nm=shared_nm, train=train,
+                                    test_cmd=eff_test_cmd, remaining=_subset_time, compare=_compare,
+                                )
+                                if cut:
+                                    critique["selective_rollback"] = cut
+                                if cut and cut["status"] == "verified" and _subset_time() > 0:
+                                    if _reset_integration_branch(root, integration_branch, cut["sha"], int_wt=int_wt_path):
+                                        train.board.set_integration_meta(integration_branch, cut["sha"])
+                                        selected = cut
+                                        c_sha = cut["sha"]
+                                        _blind_outcome = "candidate"
+                                        best_critic_shot = prev_critic_shot = None
+                                        # Only the rejected build got a numeric score. Keep both verdicts and
+                                        # require a full review next wave instead of reusing the discarded grade.
+                                        critique = {
+                                            "head_sha": c_sha, "wave": wave_idx, "score": None, "review_kind": "selective", "basis": basis,
+                                            "summary": f"Removed {cut['removed_worker']} and kept {', '.join(cut['retained'])}. " + cut["summary"],
+                                            "selective_rollback": cut, "rejected_build": critique,
+                                            "last_full_review": review.evidence(best_critique), "returncode": 0,
+                                        }
+                                        dg = None
+                                    else:
+                                        cut["status"] = "install_failed"
+                                if selected:
+                                    blind_ab_tied = False
+                                elif _blind_outcome == "baseline" and loop_policy.confirmed_regression(_ab_info):
+                                    blind_ab_rejected = True
+                                    ok_reset = _reset_integration_branch(root, integration_branch, best_sha, int_wt=int_wt_path)
+                                    if ok_reset:
+                                        train.board.set_integration_meta(integration_branch, best_sha)
+                                    else:
+                                        rollback_failed = True
+                                    critique["rob_rollback_to"] = best_sha
+                                    critique["rob_rollback_ok"] = ok_reset
+                                    rolled_back = ok_reset
+                        if needs_comparison and not blind_ab_rejected and not blind_ab_tied and _blind_outcome != "candidate":
+                            # Keep integration in place for a fresh review. A preference cannot undo work.
+                            critique["comparison_pending"] = True
+                            blind_incomplete = True
+                        if needs_comparison:
+                            recovery._write_json_atomic(root / "paprika-swarm" / f"wave-{wave_idx}-critique.json", critique)
+                        if c_sha and not blind_ab_rejected and not critique.get("comparison_pending") and (
+                            blind_ab_tied or _blind_outcome == "candidate" or score >= best_score or dec_improved or answers_new
+                        ):
+                            _changed_from_start = bool(c_sha and c_sha != wave_start_sha)
+                            wave_strict_improvement = bool(
+                                _changed_from_start and not blind_ab_tied and not (answers_new and best_sha)
+                                and (
+                                    _blind_outcome == "candidate"
+                                    or (prev_best_score_for_ledger < 0)
+                                    or (score > prev_best_score_for_ledger)
+                                    or (dec_improved and not answers_new)
+                                )
+                            )
+                            if not selected:
+                                best_score = score
                             best_sha = c_sha
                             promoted_wave = wave_idx
                             best_critique = critique
@@ -5923,13 +6365,9 @@ def _run_paprika_swarm_impl(
                             _git(root, "tag", "-f", "paprika-swarm/best", c_sha)
                             if dec_improved and score < best_score:
                                 critique["decision_protected_from_rollback"] = True
-                        elif best_sha and score < best_score:
-                            ok_reset = _reset_integration_branch(root, integration_branch, best_sha, int_wt=int_wt_path)
-                            critique["rob_rollback_to"] = best_sha
-                            critique["rob_rollback_ok"] = ok_reset
-                            rolled_back = ok_reset
-                    if wave_idx > 1 and critic_valid:
-                        gained = (prev_best_before_wave < 0) or (score >= prev_best_before_wave + 0.15) or dec_improved
+
+                    if wave_idx > 1 and critic_valid and not blind_incomplete and not reset_baseline:
+                        gained = not blind_ab_rejected and not blind_ab_tied and ((prev_best_before_wave < 0) or (score >= prev_best_before_wave + 0.15) or dec_improved or (_blind_outcome == "candidate"))
                         stale_waves = 0 if (gained or brief_diff) else (stale_waves + 1)
                     if rolled_back and best_critique is not None:
                         prev_critic_shot = best_critic_shot
@@ -5945,7 +6383,7 @@ def _run_paprika_swarm_impl(
                         last_critique = critique
 
                 if structural_gate_blocked and head_sha:
-                    rollback_target = best_sha or wave_start_sha
+                    rollback_target = wave_start_sha if promotion_mode == "legacy_critic" else best_sha or wave_start_sha
                     ok_reset = False
                     try:
                         promo_raw = dict(promote_fn(int_wt, head_sha, wave_idx) or {}) if promote_fn is not None else {}
@@ -6089,7 +6527,7 @@ def _run_paprika_swarm_impl(
                 )
             elif critique is not None and critique.get("rob_rollback_to"):
                 dead_ends.append(
-                    f"Wave {wave_idx} ({strategy}) regressed critic score to {critique.get('score')}; rolled back to `{best_sha[:8]}`"
+                    f"Wave {wave_idx} ({strategy}) showed a regression in matched play; rolled back to `{best_sha[:8]}`"
                 )
 
         requirements_ledger = update_requirements_ledger(
@@ -6145,8 +6583,335 @@ def _run_paprika_swarm_impl(
             } if structural_recheck else {}),
             **({"structural_repair": structural_repair_summary} if structural_repair_summary is not None else {}),
         })
+        original_grade = critique["rejected_build"] if selected else critique
+        _wave_files_changed = (
+            [ln.strip() for ln in _git(root, "diff", "--name-only", wave_start_sha, head_sha).stdout.splitlines() if ln.strip()]
+            if head_sha and wave_start_sha and head_sha != wave_start_sha
+            else []
+        )
+        _attempt_verdict = "unscored" if blind_incomplete else (
+            "rejected_syntax"
+            if syntax_rejected_errors
+            else (
+                "kept"
+                if blind_ab_tied
+                else (
+                    "rolled_back"
+                    if (rolled_back or decision_rolled_back or selected)
+                    else (
+                        "promoted"
+                        if (best_sha and best_sha == head_sha and (wave_strict_improvement or (promotion_mode == "external_gate" and promotion and promotion.get("promoted"))))
+                        else ("unscored" if (critique is None or critique.get("score") is None) else "kept")
+                    )
+                )
+            )
+        )
+        _attempt_strict = bool(
+            not syntax_rejected_errors
+            and (
+                wave_strict_improvement
+                or (promotion_mode == "external_gate" and bool(promotion and promotion.get("promoted")) and best_sha != prev_best_sha_for_ledger)
+            )
+        )
+        _wave_attempt_rec = ledger.record_attempt(
+            wave=wave_idx,
+            kind="wave",
+            strategy=strategy,
+            baseline_sha=prev_best_sha_for_ledger or wave_start_sha,
+            sha=head_sha,
+            tag=wave_attempt_tag,
+            verdict=_attempt_verdict,
+            baseline_score=prev_best_score_for_ledger if prev_best_score_for_ledger >= 0 else None,
+            score=float(original_grade["score"]) if (original_grade or {}).get("score") is not None else None,
+            strict_improvement=_attempt_strict and not selected,
+            summary=str((original_grade or {}).get("summary") or ""),
+            dead_end_reason=(
+                selected["regression"] if selected else "; ".join(syntax_rejected_errors)[:400]
+                if syntax_rejected_errors
+                else (dead_ends[-1] if (rolled_back or decision_rolled_back) and dead_ends else "")
+            ),
+            files_changed=_wave_files_changed,
+            wall_s=float(w_summary.get("wall_s") or 0.0),
+            cost_usd=None,
+            target_finding_ids=wave_targeted_findings,
+        )
+        if selected:
+            ledger.record_attempt(
+                wave=wave_idx, kind="selective_rollback", strategy="blind_ab", baseline_sha=prev_best_sha_for_ledger,
+                sha=best_sha, tag=recovery.tag_attempt(root, eff_run_id, wave_idx, best_sha, exp_idx=0), verdict="promoted", strict_improvement=True,
+                summary=critique["summary"], files_changed=selected["files"], target_finding_ids=wave_targeted_findings,
+            )
+        elif critique is not None and not blind_incomplete:
+            ledger.record_findings(
+                wave_idx,
+                list(critique.get("glitches") or ()),
+                attempt_id=_wave_attempt_rec["id"],
+                rolled_back=bool(rolled_back or decision_rolled_back),
+                scored=critique.get("score") is not None,
+                targeted_finding_ids=wave_targeted_findings,
+            )
+        elif syntax_rejected_errors and wave_targeted_findings:
+            ledger.record_findings(
+                wave_idx,
+                [],
+                attempt_id=_wave_attempt_rec["id"],
+                rolled_back=True,
+                scored=False,
+                targeted_finding_ids=wave_targeted_findings,
+            )
+
+        def _remaining_recovery_usd() -> float | None:
+            if not (max_swarm_usd and float(max_swarm_usd) > 0.0):
+                return None
+            return max(0.0, float(max_swarm_usd) * 0.92 - _current_total_spend_usd())
+
+        def _record_recovery_spend(kind: str, cost: float, tokens: int, status: str, note: str) -> None:
+            nonlocal tracked_worker_usd, tracked_critic_usd, cumulative_critic_usd, wave_attempt_seq
+            if kind in ("critic", "judge", "gate"):
+                tracked_critic_usd += cost
+                cumulative_critic_usd += cost
+            else:
+                tracked_worker_usd += cost
+            if eff_spend_log is not None:
+                wave_attempt_seq += 1
+                append_spend_event(
+                    eff_spend_log,
+                    wave=wave_idx,
+                    attempt=wave_attempt_seq,
+                    kind=kind,
+                    cost_usd=cost,
+                    tokens=tokens,
+                    status=status,
+                    note=note,
+                )
+
+        def _promote_isolated_winner(winner_res: Any, finding_ids: Sequence[str] = ()) -> bool:
+            nonlocal best_sha, best_score, best_critique, last_critique, promoted_wave, stale_waves, critique, prev_critic_shot, best_critic_shot
+            win_sha = str(winner_res.commit_sha or "")
+            if not win_sha:
+                return False
+            tr = CheckpointMergeTrain(root, db_path=db_path, integration_branch=integration_branch, enable_trace=False)
+            try:
+                wt_int = tr.ensure_worktree(base_ref=integration_branch)
+                ok_reset = _reset_integration_branch(root, integration_branch, win_sha, int_wt=wt_int)
+                if not ok_reset:
+                    return False
+                tr.board.set_integration_meta(integration_branch, win_sha)
+                _git(root, "tag", "-f", "paprika-swarm/best", win_sha)
+                win_crit: dict[str, Any] | None = None
+                if not skip_critic and not _budget_exceeded():
+                    install_paprika_worktree_mcp(
+                        wt_int, tr.git_common_dir,
+                        paprika_cmd=(*shlex.split(paprika_bin), "serve"),
+                        shared_node_modules=shared_nm,
+                    )
+                    _wc_t0 = time.monotonic()
+                    win_crit = run_visual_critic(
+                        root, quick=False, previous_review=last_critique,
+                        review_builders=1, review_base=best_sha or wave_start_sha,
+                        review_usd=_remaining_recovery_usd() or 0.0,
+                        agent_limit_usd=max_agent_usd if review_agent_usd is None else review_agent_usd,
+                        timeout_s=review.timeout(critic_command_override, claude_model, False, None if deadline_ts is None else deadline_ts - time.monotonic()),
+                        integration_worktree=wt_int, wave=wave_idx, active_lanes=active_lane_ids,
+                        claude_model=claude_model, critic_fn=critic_fn,
+                        critic_command_override=critic_command_override, paprika_root=paprika_root,
+                        prev_screenshot=prev_critic_shot, person_block=control.critic_block(), harness=harness,
+                    )
+                    wc_usage = (win_crit.get("usage") or {}) if isinstance(win_crit, Mapping) else {}
+                    wc_cost = float(wc_usage.get("cost_usd") or 0.0)
+                    wc_tokens = int(wc_usage.get("tokens") or wc_usage.get("input_tokens") or 0)
+                    ledger.record_invocation(
+                        wave=wave_idx, agent_id=f"critic-recovery-{wave_idx}", kind="critic",
+                        wall_s=time.monotonic() - _wc_t0, cost_usd=wc_cost,
+                        status="ok" if win_crit.get("returncode") == 0 else "failed",
+                    )
+                    _record_recovery_spend("critic", wc_cost, wc_tokens, "ok" if win_crit.get("returncode") == 0 else "failed", "recovery winner review")
+                prev_b_score = best_score if best_score >= 0 else None
+                prev_b_sha = best_sha
+                best_sha = win_sha
+                promoted_wave = wave_idx
+                stale_waves = 0
+                win_score: float | None = None
+                if isinstance(win_crit, Mapping) and win_crit.get("score") is not None:
+                    win_score = float(win_crit["score"])
+                    best_score = win_score
+                    win_crit["basis"] = basis
+                    best_critique = dict(win_crit)
+                    last_critique = dict(win_crit)
+                    critique = dict(win_crit)
+                    if win_crit.get("screenshot_path"):
+                        best_critic_shot = Path(win_crit["screenshot_path"])
+                        prev_critic_shot = best_critic_shot
+                win_tag = recovery.tag_attempt(root, eff_run_id, wave_idx, win_sha, exp_idx=winner_res.exp_idx or 1)
+                ledger.record_attempt(
+                    wave=wave_idx, exp_idx=winner_res.exp_idx, kind="recovery_promotion",
+                    strategy="competing_experiments", baseline_sha=prev_b_sha, sha=win_sha, tag=win_tag,
+                    verdict="promoted", baseline_score=prev_b_score, score=win_score, strict_improvement=True,
+                    summary=str((win_crit or {}).get("summary") or "Promoted recovery winner"),
+                    files_changed=winner_res.files_changed, wall_s=winner_res.wall_s, cost_usd=winner_res.cost_usd,
+                    target_finding_ids=finding_ids,
+                )
+                if isinstance(win_crit, Mapping):
+                    ledger.record_findings(
+                        wave_idx, list(win_crit.get("glitches") or ()),
+                        attempt_id=ledger.attempts[-1]["id"], rolled_back=False,
+                        scored=win_crit.get("score") is not None,
+                    )
+                return True
+            finally:
+                tr.close()
+
+        def _run_competing_and_promote(hypotheses: Sequence[Mapping[str, Any]], *, finding: Mapping[str, Any] | None) -> bool:
+            nonlocal stale_waves
+            _rec_worker_cmd = worker_command_override or build_claude_worker_command(
+                model=claude_model, max_turns=max_turns, effort="medium",
+                strict_mcp=True, setting_sources="project,local", no_session_persistence=True,
+            )
+            _rec_critic_cmd = critic_command_override or build_claude_worker_command(
+                model=claude_model, max_turns=max(12, min(max_turns, 20)), effort="medium",
+                strict_mcp=True, mcp_config=".mcp.json", setting_sources="project,local", no_session_persistence=True,
+            )
+            _win, _cmps = recovery.run_competing_experiments_round(
+                root, run_id=eff_run_id, wave_idx=wave_idx, best_sha=best_sha,
+                hypotheses=hypotheses, finding=finding, ledger=ledger,
+                worker_cmd=_rec_worker_cmd, critic_cmd=_rec_critic_cmd, harness=harness,
+                max_workers=n_workers, worker_timeout_s=worker_timeout_s,
+                critic_timeout_s=review.timeout(critic_command_override, claude_model, False, None if deadline_ts is None else deadline_ts - time.monotonic()),
+                remaining_usd_fn=_remaining_recovery_usd, record_spend_fn=_record_recovery_spend,
+                shared_node_modules=shared_nm, extra_env=extra_env, paprika_bin=paprika_bin,
+                run_tests=run_tests, cancel_event=_CANCEL_EVENT,
+            )
+            if _win is not None:
+                return _promote_isolated_winner(_win, [str(finding["id"])] if finding and finding.get("id") else ())
+            stale_waves += 1
+            return False
+
+        if (
+            plateau_recovery
+            and not blind_incomplete
+            and not (critique or {}).get("comparison_pending")
+            and not reset_baseline
+            and best_sha
+            and not rollback_failed
+            and not _CANCEL_EVENT.is_set()
+            and not _budget_exceeded()
+            and not _wall_budget_exceeded()
+        ):
+            _t2_candidates = [
+                f for f in ledger.open_findings()
+                if loop_policy.reached(f.get("failed_fix_attempts"), failed_fix_threshold)
+                and str(f.get("id") or "") not in fresh_diagnosed_findings
+            ]
+            _t2_rem = _remaining_recovery_usd()
+            if _t2_candidates and (_t2_rem is None or _t2_rem > 0.0):
+                _t2_finding = _t2_candidates[0]
+                _t2_fid = str(_t2_finding["id"])
+                fresh_diagnosed_findings.add(_t2_fid)
+                _t2_owners = list(_t2_finding.get("authorized_owner") or ()) or recovery.resolve_finding_owner_files(root, best_sha, _t2_finding)
+                _t2_cmd = worker_command_override or build_claude_worker_command(
+                    model=claude_model, max_turns=max_turns, effort="medium",
+                    strict_mcp=True, setting_sources="project,local", no_session_persistence=True,
+                )
+                _t2_specs = [
+                    recovery.IsolatedExperimentSpec(
+                        agent_id=f"w{wave_idx}-fresh-{_t2_fid.lower()}",
+                        task=recovery.build_trigger2_fresh_prompt(root, _t2_finding, _t2_owners, ledger.dead_ends_for_finding(_t2_fid)),
+                        command=_t2_cmd,
+                        timeout_s=worker_timeout_s,
+                        read_only=False,
+                        exp_idx=1,
+                        finding_ids=(_t2_fid,),
+                    )
+                ]
+                _t2_res_list = recovery.run_isolated_experiments(
+                    root, best_sha, _t2_specs,
+                    run_id=eff_run_id, harness=harness, shared_node_modules=shared_nm,
+                    extra_env=extra_env, max_concurrency=1, remaining_usd_budget=_t2_rem,
+                    cancel_event=_CANCEL_EVENT, paprika_bin=paprika_bin, run_tests=run_tests, verify_syntax=True,
+                )
+                if _t2_res_list:
+                    _t2_res = _t2_res_list[0]
+                    ledger.record_invocation(
+                        wave=wave_idx, agent_id=_t2_res.agent_id, kind="recovery",
+                        wall_s=_t2_res.wall_s, cost_usd=_t2_res.cost_usd,
+                        status="ok" if _t2_res.returncode == 0 else "failed",
+                    )
+                    _record_recovery_spend(
+                        "recovery", float(_t2_res.cost_usd or 0.0), _t2_res.tokens,
+                        "ok" if _t2_res.returncode == 0 else "failed", f"fresh-context {_t2_fid}",
+                    )
+                    _hyps = recovery.extract_competing_hypotheses(_t2_res.stdout)
+                    if _hyps:
+                        ledger.record_recovery_action(
+                            wave=wave_idx, trigger="trigger_2_fresh",
+                            summary=f"Fresh-context agent proposed {len(_hyps)} competing hypotheses for {_t2_fid}",
+                            finding_ids=[_t2_fid], owner_files=_t2_owners, outcome="competing_hypotheses",
+                        )
+                        _run_competing_and_promote(_hyps, finding=_t2_finding)
+                    elif _t2_res.commit_sha:
+                        _t2_tag = recovery.tag_attempt(root, eff_run_id, wave_idx, _t2_res.commit_sha, exp_idx=1)
+                        if not _t2_res.syntax_ok:
+                            ledger.record_attempt(
+                                wave=wave_idx, exp_idx=1, kind="fresh_recovery", strategy="fresh_context",
+                                baseline_sha=best_sha, sha=_t2_res.commit_sha, tag=_t2_tag, verdict="rejected_syntax",
+                                dead_end_reason="; ".join(_t2_res.syntax_errors)[:400],
+                                files_changed=_t2_res.files_changed, wall_s=_t2_res.wall_s, cost_usd=_t2_res.cost_usd,
+                                target_finding_ids=[_t2_fid],
+                            )
+                            ledger.record_recovery_action(
+                                wave=wave_idx, trigger="trigger_2_fresh",
+                                summary=f"Fresh-context fix for {_t2_fid} failed syntax verification",
+                                finding_ids=[_t2_fid], owner_files=_t2_owners, outcome="rejected_syntax",
+                            )
+                        else:
+                            _rec_critic_cmd = critic_command_override or build_claude_worker_command(
+                                model=claude_model, max_turns=max(12, min(max_turns, 20)), effort="medium",
+                                strict_mcp=True, mcp_config=".mcp.json", setting_sources="project,local", no_session_persistence=True,
+                            )
+                            _ab_out, _ab_info = recovery._fallback_compare_pair(
+                                root, best_sha, _t2_res.commit_sha, wave=wave_idx, cmp_idx=1,
+                                critic_cmd=_rec_critic_cmd, harness=harness,
+                                timeout_s=review.timeout(critic_command_override, claude_model, False, None if deadline_ts is None else deadline_ts - time.monotonic()),
+                                extra_env=extra_env, cancel_event=_CANCEL_EVENT, shared_node_modules=shared_nm,
+                            )
+                            ledger.record_invocation(
+                                wave=wave_idx, agent_id=str(_ab_info.get("agent_id") or f"blind-ab-w{wave_idx}-1"),
+                                kind="blind_ab", wall_s=float(_ab_info.get("wall_s") or 0.0),
+                                cost_usd=float(_ab_info.get("cost_usd") or 0.0),
+                                status="ok" if int(_ab_info.get("returncode") or 0) == 0 else "failed",
+                            )
+                            _record_recovery_spend("judge", float(_ab_info.get("cost_usd") or 0.0), int(_ab_info.get("tokens") or 0), "ok", f"fresh-ab {_ab_out}")
+                            if _ab_out == "candidate" or loop_policy.valid_tie(_ab_out, _ab_info):
+                                ledger.record_recovery_action(
+                                    wave=wave_idx, trigger="trigger_2_fresh",
+                                    summary=f"Selected fresh-context fix for {_t2_fid} after blind A/B ({_ab_out})",
+                                    finding_ids=[_t2_fid], owner_files=_t2_owners, outcome="promoted",
+                                )
+                                _promote_isolated_winner(_t2_res, [_t2_fid])
+                            else:
+                                ledger.record_attempt(
+                                    wave=wave_idx, exp_idx=1, kind="fresh_recovery", strategy="fresh_context",
+                                    baseline_sha=best_sha, sha=_t2_res.commit_sha, tag=_t2_tag,
+                                    verdict="tied" if _ab_out == "tie" else "rolled_back",
+                                    dead_end_reason=f"blind A/B {_ab_out}", files_changed=_t2_res.files_changed,
+                                    wall_s=_t2_res.wall_s, cost_usd=_t2_res.cost_usd, target_finding_ids=[_t2_fid],
+                                )
+                                ledger.record_recovery_action(
+                                    wave=wave_idx, trigger="trigger_2_fresh",
+                                    summary=f"Fresh-context fix for {_t2_fid} did not beat frozen best ({_ab_out})",
+                                    finding_ids=[_t2_fid], owner_files=_t2_owners, outcome=_ab_out,
+                                )
+                    else:
+                        ledger.record_recovery_action(
+                            wave=wave_idx, trigger="trigger_2_fresh",
+                            summary=f"Fresh-context agent produced no commit or hypotheses for {_t2_fid}",
+                            finding_ids=[_t2_fid], owner_files=_t2_owners, outcome="no_change",
+                        )
+
+        ledger.save()
         control.save_wave(
             wave_idx, critique=critique, merged=merged_this_wave, stale_waves=stale_waves, promoted_wave=promoted_wave,
+            outcomes=contributions(w_summary),
         )
         if rollback_failed:
             stop_reason = "rollback_failed"
@@ -6176,15 +6941,17 @@ def _run_paprika_swarm_impl(
                 requirements_path=eff_requirements_path,
                 scratchpad_path=eff_scratchpad_path,
                 spend_log_path=eff_spend_log,
+                experiments_path=eff_experiments_path,
+                run_id=eff_run_id,
                 board_db_bytes=board_db_bytes,
-                allow_overwrite=True,
+                receipts=control.receipts(), allow_overwrite=True,
             )
 
         # Early-stop / autonomous loop exit checks
         non_retired_reqs = [r for r in requirements_ledger if r.get("status") != "retired"]
         all_reqs_green = bool(non_retired_reqs) and all(r.get("status") == "passing" for r in non_retired_reqs)
         _apply_new_limits()
-        person_is_waiting = _person_is_waiting()
+        person_is_waiting = _person_is_waiting() or bool((critique or {}).get("comparison_pending")) or (reset_baseline and (best_critique or {}).get("basis") != basis)
         if not person_is_waiting and all_reqs_green and (critique is None or critique.get("score") is not None or promotion_mode == "external_gate") and (
             (promotion_mode == "external_gate" and promotion is not None and promotion.get("promoted"))
             or (promotion_mode != "external_gate" and (critique is None or not (critique.get("glitches") or critique.get("lane_tasks"))))
@@ -6203,7 +6970,78 @@ def _run_paprika_swarm_impl(
         if max_swarm_usd > 0 and spent_usd >= float(max_swarm_usd) * 0.92 and wave_idx < eff_max_waves:
             stop_reason = "usd_budget_reached"
             break
-        if not person_is_waiting and (loop_mode or eff_max_waves > 2) and stale_waves >= eff_plateau and wave_idx < eff_max_waves:
+        if (
+            plateau_recovery
+            and not blind_incomplete
+            and not person_is_waiting
+            and loop_policy.reassess(stale_waves, reassess_threshold, ledger.reassessments_used, max_reassessments)
+            and wave_idx < eff_max_waves
+            and not _CANCEL_EVENT.is_set()
+            and not _budget_exceeded()
+            and not _wall_budget_exceeded()
+        ):
+            _reassess_base = best_sha or _git(root, "rev-parse", "--verify", f"{integration_branch}^{{commit}}").stdout.strip()
+            _reassess_cmd = critic_command_override or worker_command_override or build_claude_worker_command(
+                model=claude_model, max_turns=max(1, min(max_turns, 8)), effort="medium",
+                strict_mcp=True, setting_sources="project,local", no_session_persistence=True,
+            )
+            _reassess_specs = [
+                recovery.IsolatedExperimentSpec(
+                    agent_id=f"w{wave_idx}-reassess-{ledger.reassessments_used + 1}",
+                    task=recovery.build_trigger4_reassess_prompt(root, ledger, ref=_reassess_base or "HEAD"),
+                    command=_reassess_cmd,
+                    timeout_s=min(worker_timeout_s, 240.0),
+                    read_only=True,
+                )
+            ]
+            _r4_rem = _remaining_recovery_usd()
+            if _r4_rem is None or _r4_rem > 0.0:
+                ledger.reassessments_used += 1
+                _r4_res_list = recovery.run_isolated_experiments(
+                    root, _reassess_base, _reassess_specs,
+                    run_id=eff_run_id, harness=harness, shared_node_modules=shared_nm,
+                    extra_env=extra_env, max_concurrency=1, remaining_usd_budget=_r4_rem,
+                    cancel_event=_CANCEL_EVENT, paprika_bin=paprika_bin, run_tests=False, verify_syntax=False,
+                )
+                _r4_res = _r4_res_list[0] if _r4_res_list else None
+                _r4_parsed = recovery.parse_reassessment_output(_r4_res.stdout if _r4_res else "")
+                if _r4_res is not None:
+                    ledger.record_invocation(
+                        wave=wave_idx, agent_id=_r4_res.agent_id, kind="recovery",
+                        wall_s=_r4_res.wall_s, cost_usd=_r4_res.cost_usd,
+                        status="ok" if _r4_res.returncode == 0 else "failed",
+                    )
+                    _record_recovery_spend(
+                        "recovery", float(_r4_res.cost_usd or 0.0), _r4_res.tokens,
+                        "ok" if _r4_res.returncode == 0 else "failed",
+                        f"reassess action={_r4_parsed['action']}",
+                    )
+                ledger.record_recovery_action(
+                    wave=wave_idx,
+                    trigger="trigger_4_reassess",
+                    summary=_r4_parsed.get("diagnosis") or f"Reassessment chose {_r4_parsed['action']}",
+                    outcome=_r4_parsed["action"],
+                    extra={"drop_tracks": _r4_parsed.get("drop_tracks") or []},
+                )
+                if _r4_parsed["action"] == "competing_experiments" and _r4_parsed.get("experiments") and best_sha:
+                    _run_competing_and_promote(_r4_parsed["experiments"], finding=None)
+                elif _r4_parsed["action"] == "pivot":
+                    stale_waves = 0
+                    pending_pivot_assignments = list(_r4_parsed.get("assignments") or []) or [
+                        {"owner_files": [], "task": _r4_parsed.get("diagnosis") or "Try a structurally different approach."}
+                    ]
+                else:
+                    ledger.save()
+                    stop_reason = "plateau_reassessed_stop"
+                    break
+                ledger.save()
+        if (
+            not person_is_waiting
+            and (loop_mode or eff_max_waves > 2)
+            and stale_waves >= eff_plateau
+            and (not plateau_recovery or ledger.reassessments_used >= max(0, int(max_reassessments)))
+            and wave_idx < eff_max_waves
+        ):
             stop_reason = "plateau_stopped"
             break
 
@@ -6215,22 +7053,31 @@ def _run_paprika_swarm_impl(
         "loop_mode": loop_mode,
         "style_skills": list(eff_style_skills),
         "preproduction": preprod_summary,
+        "pending_requests": len(control.unread()),
+        "starting_check": starting_check,
+        "starting_blocker": starting_blocker,
         "waves_completed": len(wave_reports),
         "promotion_mode": promotion_mode,
         "board_backend": board_backend,
         "last_coach_score": last_coach_score,
         "stop_reason": stop_reason,
-        "best_score": best_score if best_score >= 0 else None,
+        "best_score": best_score if best_score >= 0 and (best_critique or {}).get("review_kind") != "selective" else None,
         "best_sha": best_sha,
         "promoted_wave": promoted_wave,
         "promotion_history": promotion_history,
         "board_db_bytes": _compute_board_db_bytes(db_path),
+        "run_id": eff_run_id,
+        "experiments_path": str(eff_experiments_path),
+        "metrics": ledger.metrics(),
         "requirements_path": str(eff_requirements_path),
         "scratchpad_path": str(eff_scratchpad_path),
         "requirements_summary": _requirements_summary(requirements_ledger),
         "test_cmd": eff_test_cmd,
         "waves": wave_reports,
     }
+    ledger.save()
+    for row in wave_reports:
+        row["contributions"] = contributions(row["swarm"])
     report_md = _write_swarm_report_md(root, final_result)
     final_result["report_md_path"] = str(report_md)
     return final_result

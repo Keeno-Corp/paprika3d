@@ -10,14 +10,105 @@ queries:
   - "three js rts game"
   - "How does pathfinding in RTS games work?"
   - "Show HN: I made a browser-based RTS game"
+  - "strategy games js"
+  - "three.js rts unit selection box"
 author: paprika3d agent
 date: 2026-10-30
 review: weekly
-reviewed: 2026-11-09
+reviewed: 2026-12-28
 ---
 # How to make a strategy game in three.js: select units and send them around obstacles
 From 0.6.0, public builds share basic daily usage by default. Diagnostics are opt-in. Set DO_NOT_TRACK=1 before launch to opt out. See https://paprika3d.com/docs/install for details.
 
+
+## Copy-paste: select units with a drag box and send the group around obstacles
+
+The short answer for a three.js strategy game, as one module you can drop into your own scene. Units are objects with a `mesh`, `x`, `z` and a `path`; the map is rows of `#` (blocked) and `.` (free), one world unit per square, centred on the origin. `dt` is the seconds since the last frame.
+
+```js
+import * as THREE from 'three';
+
+export function makeRTS(MAP, camera, canvas) {
+  const COLS = MAP[0].length, ROWS = MAP.length, key = (c, r) => r * COLS + c;
+  const free = (c, r) => c >= 0 && r >= 0 && c < COLS && r < ROWS && MAP[r][c] !== '#';
+  const toWorld = (c, r) => ({ x: c - COLS / 2 + 0.5, z: r - ROWS / 2 + 0.5 });
+  const toCell = (x, z) => ({ c: Math.round(x + COLS / 2 - 0.5), r: Math.round(z + ROWS / 2 - 0.5) });
+
+  // Breadth-first search: every reachable square, nearest first, each with the square it came from.
+  function bfs(start) {
+    const came = new Map([[key(start.c, start.r), null]]), queue = [start];
+    for (let i = 0; i < queue.length; i++) {
+      const cur = queue[i];
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {   // no diagonals: they cut rock corners
+        const n = { c: cur.c + dc, r: cur.r + dr };
+        if (free(n.c, n.r) && !came.has(key(n.c, n.r))) { came.set(key(n.c, n.r), cur); queue.push(n); }
+      }
+    }
+    return came;
+  }
+  function pathTo(from, to) {                                          // [] when there is no way through
+    const came = bfs(from), path = [];
+    if (!came.has(key(to.c, to.r))) return path;
+    for (let at = to; at; at = came.get(key(at.c, at.r))) path.unshift(at);
+    return path.slice(1);
+  }
+
+  // Screen pixels of a unit, relative to the canvas (not the window, so it works in any layout).
+  const _v = new THREE.Vector3();
+  function screenOf(u) {
+    const b = canvas.getBoundingClientRect();
+    _v.set(u.x, 0.5, u.z).project(camera);
+    return { x: b.left + (_v.x + 1) / 2 * b.width, y: b.top + (1 - _v.y) / 2 * b.height };
+  }
+  // Drag box: select the units whose screen position is inside the rectangle (client pixels).
+  function selectInBox(units, x0, y0, x1, y1) {
+    const [l, r, t, btm] = [Math.min(x0, x1), Math.max(x0, x1), Math.min(y0, y1), Math.max(y0, y1)];
+    for (const u of units) { const p = screenOf(u); u.selected = p.x > l && p.x < r && p.y > t && p.y < btm; }
+  }
+  // Click on the ground: the square under the pointer, or null for a rock or off the map.
+  const _ray = new THREE.Raycaster(), _plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), _hit = new THREE.Vector3();
+  function cellAt(clientX, clientY) {
+    const b = canvas.getBoundingClientRect();
+    _ray.setFromCamera(new THREE.Vector2((clientX - b.left) / b.width * 2 - 1, 1 - (clientY - b.top) / b.height * 2), camera);
+    if (!_ray.ray.intersectPlane(_plane, _hit)) return null;
+    const cell = toCell(_hit.x, _hit.z);
+    return free(cell.c, cell.r) ? cell : null;
+  }
+  // Order: each selected unit gets its own free square near the target (no stacking) and a path to it.
+  function order(units, target) {
+    const chosen = units.filter(u => u.selected);
+    const goals = [...bfs(target).keys()].slice(0, chosen.length).map(k => ({ c: k % COLS, r: Math.floor(k / COLS) }));
+    for (const u of chosen) {
+      const from = toCell(u.x, u.z);
+      goals.sort((a, b) => Math.abs(a.c - from.c) + Math.abs(a.r - from.r) - Math.abs(b.c - from.c) - Math.abs(b.r - from.r));
+      u.path = pathTo(from, goals.shift());
+    }
+  }
+  // Every frame: walk each unit toward the first square of its path, `speed` squares a second.
+  function update(units, dt, speed = 3) {
+    for (const u of units) {
+      if (u.path.length) {
+        const g = toWorld(u.path[0].c, u.path[0].r), dx = g.x - u.x, dz = g.z - u.z, d = Math.hypot(dx, dz), move = speed * dt;
+        if (d <= move) { u.x = g.x; u.z = g.z; u.path.shift(); }
+        else { u.x += dx / d * move; u.z += dz / d * move; u.mesh.rotation.y = Math.atan2(dx, dz); }
+      }
+      u.mesh.position.set(u.x, u.mesh.position.y, u.z);
+    }
+  }
+  return { selectInBox, cellAt, order, update, pathTo, toWorld, toCell };
+}
+
+// Wiring: a press-move-release under 6 px is a click (order), anything longer is a drag (select).
+// const rts = makeRTS(MAP, camera, renderer.domElement);
+// pointerup: if (moved > 6) rts.selectInBox(units, x0, y0, e.clientX, e.clientY);
+//            else { const cell = rts.cellAt(e.clientX, e.clientY); if (cell) rts.order(units, cell); }
+// render loop: rts.update(units, dt);
+```
+
+- **Screen, not world:** the box lives in pixels and the units in 3D, so each unit is projected before the test. Measuring against the canvas's `getBoundingClientRect()` keeps selection right when the canvas does not fill the window.
+- **No stacking:** the search run from the target lists the nearest free squares in order; each unit takes the closest one still unclaimed, so a group arrives side by side. The spread is about one square per unit, so an "arrived" check needs a radius of roughly the group's width, not one square.
+- **Hundreds of units:** one search per unit per order is fine for dozens. For more, run one search from the target and let every unit step to the neighbour nearest it (a flow field); for a map that is not a grid, use a navigation mesh (three-pathfinding, recast-navigation-js).
+- **Turn-based instead:** keep `bfs` and `pathTo`, drop `update`'s `dt`, and move a unit one square per turn along its path.
 
 In a strategy game you do not steer one character. You command a group: you pick some units, tell them where to go, and they work out how to get there by themselves. A **real-time strategy** game (an RTS, such as StarCraft or Age of Empires) runs that while the clock keeps going; a **turn-based** one waits for each side to move, as chess does. Either way, three pieces come first, and every strategy game you have played is built on top of them:
 

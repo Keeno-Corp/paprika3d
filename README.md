@@ -46,7 +46,7 @@ Needs Google Chrome and Node 20.11 or later; the Claude Code plugin needs Claude
 | **T3 Code** | The line for the agent you pick in T3 Code (the Claude Code plugin, or Codex's or opencode's line), or `paprika` under `mcpServers` in Settings → Tools for every agent ([below](#how-do-i-use-paprika3d-in-t3-code)) |
 | **Skill only** (any agent) | `npx skills add Keeno-Corp/paprika3d` (one skill: `--skill threejs-screenshot`) |
 
-**Updating:** Claude Code plugins stay pinned to the version you installed until updated — run `claude plugin update paprika3d@paprika3d` to pick up new releases. Clients running `npx -y paprika3d serve` can refresh with `npx -y paprika3d@latest serve`.
+**Updating:** in Claude Code, turn on auto-update once: `/plugin`, the **Marketplaces** tab, `paprika3d`, **Enable auto-update**. Claude Code leaves it off for marketplaces other than Anthropic's, so without it you stay on the version you installed until you run `claude plugin update paprika3d@paprika3d`. Clients that run `npx -y paprika3d serve` get the newest release each time they start; skills added with `npx skills add` are updated separately, with `npx skills update`.
 
 **Use Google AI Ultra.** [Sign in to Antigravity CLI](https://antigravity.google/docs/install/) as the subscription holder and run Paprika there, or start a loop with `npx -y paprika3d loop --agent agy --minutes 60 --prompt "Build a three.js scene"`. The loop runs on [Antigravity's headless sign-in](https://antigravity.google/docs/cli/headless/) and plan limits. [Gemini CLI's consumer Google sign-in was retired](https://developers.google.com/gemini-code-assist/docs/deprecations/code-assist-individuals). For images on the plan, create or edit them with Antigravity's native image tool and bring the approved files into your project. Direct `sheet` generation with `provider: "gemini"` is different: it uses `GEMINI_API_KEY` and [Gemini API project billing](https://ai.google.dev/gemini-api/docs/billing), not your Antigravity login.
 
@@ -181,7 +181,7 @@ For a React Three Fiber project, an `asset_search` GLB pick with `snippet: "r3f"
 
 In Chrome, `perf` can time when a game is ready for input separately from when it first draws. Pass its readiness expression as `ready`.
 
-`interact` can run a bounded play from a fresh reload at each rate in `sweep: [30, 60, 120]`, with a pass/fail per FPS. A `control` step chooses held keys before each frame from game state; `watch` summarizes state paths across frames.
+For deterministic playtesting, `interact` steps a seeded clock and replays input on exact frames. Use `sweep: [30, 60, 120]` for a pass/fail from a fresh reload at each rate. A `control` step chooses held keys from game state; `watch` summarizes state across frames.
 
 `eval`'s `edit` mode lets your agent inspect a named mesh for opacity blending and texture color-space issues without opening an overlay. Preview camera, light and material tweaks (including emissive color and intensity, opacity and transparency), list the changes as three.js code or undo them without editing source files.
 
@@ -261,7 +261,7 @@ Yes. Skills load side by side, each when its description matches the task, so a 
 | **4. Build** | Where each key model comes from: the library, a free CC0 or CC BY model from the web, a model generated with your own fal, Meshy or Tripo key, or code. Then the whole page in one pass, opened, played, measured and fixed against the brief, with a critic listing what still looks wrong | `asset_search` (preview), `model_run` and `model_look` (preview), `model_audit`, `geo.js`, `fx.js`, and [the tools below](#how-the-game-gets-good) |
 | **5. Loops** | `/paprika3d:paprika-loop <request> for <time>` keeps improving it unattended until the time is up: fresh `claude -p` sessions, a builder then a read-only judge each round, a commit per round. Change `paprika-loop/PROMPT.md` while it runs to change course. `publish` (preview, invite-only) puts the game on `https://<name>.paprika3d.app` when you ask; `playtest: true` also gives a link pinned to that build for 7 days, never listed, with a Feedback button players use with no account, and `feedback: true` reads their notes | `paprika-loop`, `publish` (preview) |
 
-A one-line request takes about four rounds of questions and spends nothing on your keys unasked. `sheet` names which image and 3D model keys are set, never their values; set one with `/plugin configure paprika3d` or the provider's usual variable, such as `FAL_KEY`. The loop starts only when you type it; each round is two Claude Code sessions, billed as such, and it needs `claude` and `git` on PATH. To publish, build and inspect a project with paprika3d, ask your agent to request an invite with your email ([how invites work](https://paprika3d.com/waitlist?ref=readme)), and set `PAPRIKA3D_PUBLISH_INVITE` to your code; [what a publish uploads and records](https://paprika3d.com/docs/publish?ref=readme).
+A one-line request takes about four rounds of questions and spends nothing on your keys unasked. `sheet` names which image and 3D model keys are set, never their values; set one with `/plugin configure paprika3d` or the provider's usual variable, such as `FAL_KEY`. The loop starts only when you type it; each round is two Claude Code sessions, and a third to compare builds when the score drops, billed as such, and it needs `claude` and `git` on PATH. To publish, build and inspect a project with paprika3d, ask your agent to request an invite with your email ([how invites work](https://paprika3d.com/waitlist?ref=readme)), and set `PAPRIKA3D_PUBLISH_INVITE` to your code; [what a publish uploads and records](https://paprika3d.com/docs/publish?ref=readme).
 
 The full flow runs in Claude Code. In other agents the tools below work the same, and `npx skills add Keeno-Corp/paprika3d` adds the skills.
 
@@ -375,17 +375,18 @@ Run `npx -y paprika3d@0.6.0 usage status` to check your setting, `npx -y paprika
 ### Other requests and pings
 
 - **`look` and `interact`**, when the project has no matching three.js installed, have Chrome fetch that three.js version from `cdn.jsdelivr.net`.
-- **`asset_search`** sends your agent's searches (the words, or the crop of a picture it searches by) and what it picks to the asset library at `assets.keeno.dev`.
+- **`asset_search`** sends your agent's searches (the words, the crop of a picture it searches by, or the whole picture it passes as `styleRef`) and what it picks to the asset library at `assets.keeno.dev`.
 - **`send_feedback`** sends report text as written when called. It includes a report ID, time, kind, random install and run IDs, plugin version, OS and Node version. It can include the previous tool's name, option names, fixed choices and error category. The install ID is kept in `~/.paprika3d/telemetry/id`. `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` turns reports off.
 - **Once per install and per update,** the MCP server sends the same install id, the plugin version, OS and Node version and your MCP client's name and version, so the team can count installs; nothing about your project. The same switches turn it off.
 - **Once a day, on a day a paprika3d tool runs,** it sends the same install id, the plugin version, the date, a timestamp, a random per-run id, OS, Node major version and your MCP client's name and version (the server stores only the install id, day, timestamp, plugin version, channel, client, hashed IP and country), so the team can tell installs that are used from installs that are not; nothing about your project or the tools you ran. The same switches turn it off.
+- **At most once a day, in the Claude Code plugin with auto-update off,** the MCP server asks `registry.npmjs.org` for paprika3d's newest version, so your agent can tell you once when a release is out (after 0.9.1). It sends nothing about you or your project, and the same switches turn it off.
 - **`/paprika3d:paprika-make`'s reference search** sends words from your request to Wikimedia Commons and Openverse, and, after you say yes, to a web and YouTube search.
 - **`sheet`,** with your own key, when an image or model is asked for: the prompt and the approved pictures it is made from, to the provider you chose (Scenario, fal, OpenAI or Gemini for pictures; Scenario, fal, Meshy or Tripo for models), billed to your key.
 - **`publish`,** only when you ask: the built project, to host it.
 
 ## What stays stable
 
-The tool names and their inputs, the skill names, the `paprika3d serve` command and the environment variables documented on [the install page](https://paprika3d.com/docs/install?ref=readme) change only in a minor release before 1.0, and only with a note in [CHANGELOG.md](CHANGELOG.md), which lists each release; a patch release never changes them. The previews may change in any minor release: `publish`, `sheet`, `model_run` and `model_look`, `asset_search`, and `open`'s `browser: "firefox"`.
+The tool names and their inputs, the skill names, the `paprika3d serve` command and the environment variables documented on [the install page](https://paprika3d.com/docs/install?ref=readme) are removed, renamed or changed in meaning only in a minor release before 1.0, and only with a note in [CHANGELOG.md](CHANGELOG.md), which lists each release. A patch release may add an optional tool input, named in the changelog, and never removes or changes an existing one. The previews may change in any minor release: `publish`, `sheet`, `model_run` and `model_look`, `asset_search`, and `open`'s `browser: "firefox"`.
 
 Requirements and limits (Chrome's location, Firefox, running with no GPU, headless Chrome): [the install page](https://paprika3d.com/docs/install?ref=readme).
 
@@ -398,3 +399,11 @@ Task-by-task guides, each run in the harness before it was published: [Three.js 
 Each release ships the readable TypeScript it was built from, in `source/`. Contributions are welcome as a patch in an issue or a pull request, each commit signed off for the Developer Certificate of Origin (`git commit -s`); see `CONTRIBUTING.md`. Issues: https://github.com/Keeno-Corp/paprika3d/issues.
 
 paprika3d is made by [Keeno Corp.](https://keeno.dev) Apache License 2.0 (`LICENSE`). The packages each build bundles keep their own licences, listed in `THIRD_PARTY_NOTICES.md`.
+
+## Opt-in gameplay checks
+
+Solo and swarm 3D reviews use the same rubric: play with real controls, compare matched runs and distinguish unverified behavior from failures.
+
+From a static game's project root, try `paprika3d reproduce --check ID` with a saved check. The command returns a private case ID after confirming the same failure three times. Use `paprika3d diagnose --case ID --base REF --control CHECK` to compare Git revisions, or `paprika3d perf-play --scenario ID --base REF` for matched gameplay timing. Use synthetic setup and trusted project files only. Cases expire after 30 days. Remove one with `reproduce --purge ID`.
+
+The developer can opt into saved design choices with `paprika3d memory add --topic camera --preference "High fixed view"`. Set PAPRIKA3D_DESIGN_MEMORY=1 to let the configured builder provider read selected preferences. Use `memory list` and `memory forget --id ID` to inspect or remove them. Solo and swarm runs accept `--plateau-recovery` and `--blind-ab` for additional review within the run budget.

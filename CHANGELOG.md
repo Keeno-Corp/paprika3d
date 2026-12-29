@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.2 (2026-12-29)
+
+- The Claude Code plugin tells you once per release how to update when a newer paprika3d is out. With auto-update off, the MCP server checks `registry.npmjs.org` for the latest paprika3d version at most once a day, without an API key or any data about you or your project. Set `DO_NOT_TRACK=1` or `PAPRIKA3D_TELEMETRY=0` to turn off the check.
+- Solo and swarm 3D reviews use the same judge rubric: play with the real controls, compare like for like, and distinguish missing evidence from a failed check. Broad swarm reviews can split the brief across isolated judges reviewing the same revision.
+- Reproduce a saved play's failure and compare the failing play across Git revisions, or measure frame times during active input instead of idle frames. Paprika loops can use that evidence in reviews.
+- Opt into plateau recovery or blind A/B to test alternatives when a loop stalls. Swarm recovery retests an isolated worker rollback before discarding a mixed result.
+- `asset_search` can rank models by visual style. Pass `styleRef` with the id of a model you already found, or with a picture in your project such as `refs/01.jpg`, and `styleWeight` to set how much style counts against the words of the query. A model id sends no file. A picture is uploaded to assets.keeno.dev for that search, only when you pass one, and is not kept.
+- When a loop's score drops, it compares the two builds on the same inputs and rolls back only for a failure it can reproduce. A completed blind tie keeps the newer build. An interrupted loop keeps its unfinished build and finishes a pending review before making new edits. When the game is a folder of a larger repo, `paprika-loop` commits only that folder and tags `paprika-loop/<folder>/best`.
+- On a game that already has saved checks, `paprika-loop-swarm` runs them before the parallel work starts and can spend one wave on a repeatable failure. Its report lists each wave's contributions and separates a saved commit, a verified merge and the version selected for play. A swarm agent that is still working is no longer treated as stalled, and a silent one gets 240 s before it is.
+- In a project that uses three.js for only one part, the Claude Code skill reminder appears when your prompt names something of a scene or a game, not on every request to build or fix.
+- The TextGeometry guide now has copy-paste code to center, align and update 3D text. Guides for building games with Cursor, open-world and two-player games, and fixing dark glTF models now include install instructions. Guides for z-fighting, selective bloom, CSG subtraction, camera shake, GLSL debugging, `setState` in `useFrame`, enemy following, strategy games, a Minecraft clone and GitHub Copilot now have copy-paste code.
+
 ## 0.9.1 (2026-12-27)
 
 - `interact` with `record: "review"` shows up to 4.8 s of play as labelled pictures, 10 for each game second, so your agent can spot a flash, a limb that snaps or a body through the floor. In a test on one scene, agents found 12 of 12 such faults this way and none of 12 in the four pictures `record: true` shows.

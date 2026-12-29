@@ -22,7 +22,7 @@ npx -y paprika3d serve
 | 2. Look and character sheets | `reference` samples the palette from your pictures; `sheet` composes the board | `LOOK.md`, `CHARACTERS.md`, `refs/sheets/LOOK.png` (free); with your key and a yes, a look board and turnarounds in `refs/sheets/` | Where each key model comes from: the library, a free model from the web, generated with your key, or code |
 | 3. Design doc | For a game, the creative calls the request leaves open | `DESIGN.md` (yours, when you have one: read and added to, never overwritten), then `BRIEF.md` | Up to two design decisions, such as the tone or the win condition |
 | 4. Build | The page is written from `BRIEF.md` and the sheets, opened, looked at and played with the tools; then a critic subagent | The page; `CREDITS.md` for CC BY models; `paprika3d/sourcing.json` | Nothing. The reply says how to run it and what to try next |
-| 5. Loops | `paprika-loop`: a builder session and a read-only judge session each round, until the time is up | `paprika-loop/PROMPT.md`, `PROGRESS.md`, `loop.json`, `REPORT.md`; a git commit per round, the highest-scored tagged `paprika-loop/best` | Nothing after the brief. Edit `PROMPT.md` while it runs to change the request |
+| 5. Loops | `paprika-loop`: a builder session and a read-only judge session each round, until the time is up | `paprika-loop/PROMPT.md`, `PROGRESS.md`, `loop.json`, `REPORT.md`; a git commit per round, the one judged best tagged `paprika-loop/best` | Nothing after the brief. Edit `PROMPT.md` while it runs to change the request |
 
 ## 1. References
 
@@ -75,13 +75,13 @@ Once the page runs and has a look, a critic subagent reads the newest pictures a
 
 ## 5. Loops
 
-`/paprika3d:paprika-loop <request> for <time>` writes the same brief with you, to `paprika-loop/PROMPT.md`, then starts a driver in the background and stops. Each round is a fresh `claude -p` builder session that makes as many improvements as fit, then a read-only judge session that scores the page against the Must have list and writes the next three improvements. Every round is committed; the highest-scored commit is tagged `paprika-loop/best`. A request with no time gets 60 minutes.
+`/paprika3d:paprika-loop <request> for <time>` writes the same brief with you, to `paprika-loop/PROMPT.md`, then starts a driver in the background and stops. Each round is a fresh `claude -p` builder session that makes as many improvements as fit, then a read-only judge session that scores the page against the Must have list and writes the next three improvements. Every round is committed; the commit judged best is tagged `paprika-loop/best`: the highest-scored, unless a comparison of two builds picks the other. A game in a folder of a larger repo is tagged `paprika-loop/<folder>/best`. A request with no time gets 60 minutes.
 
 - `paprika-loop/PROMPT.md` is yours to change at any time: the running session reads the changed lines at its next tool call.
 - `paprika-loop/PROGRESS.md` holds each session's notes, and `loop.json` the scores, tokens and commits so far.
-- `paprika-loop/REPORT.md` appears when the time is up, with the highest-scored commit; `git checkout paprika-loop/best` shows it.
+- `paprika-loop/REPORT.md` appears when the time is up, with the commit judged best; `git checkout paprika-loop/best` shows it.
 
-It never starts by itself: you type it. Each round is two Claude Code sessions, billed as such, and the driver needs `claude` and `git` on PATH.
+It never starts by itself: you type it. Each round is two Claude Code sessions, and a third to compare builds when the score drops, billed as such, and the driver needs `claude` and `git` on PATH.
 
 ## The quick path
 

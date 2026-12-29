@@ -591,7 +591,7 @@ var drawnOn = (info) => {
   if (!tests)
     return SAFE_KEYPOINT_ID.test(id);
   return id.length <= 128 && id.trim().length > 0 && !id.startsWith(".") && !/[\\/\x00-\x1f\x7f]/.test(id);
-}, REPEATED = "holds expectVisual, or a key inside one, twice in one object, where JSON keeps only the last: keep one of each", REPLAY_KEYS, isReplay = (r) => isObj(r) && Object.keys(r).every((key) => REPLAY_KEYS.includes(key)) && Array.isArray(r.viewport) && r.viewport.length === 3 && r.viewport.every(isPositiveNumber) && (r.device === void 0 || r.device === "phone") && Array.isArray(r.buffer) && r.buffer.length === 2 && r.buffer.every((n) => isCount(n) && n > 0) && (r.camera === "perspective" || r.camera === "orthographic") && isCount(r.frame) && typeof r.software === "boolean", canonical = (x) => Array.isArray(x) ? `[${x.map(canonical).join(",")}]` : isObj(x) ? `{${Object.keys(x).sort().map((k) => `${JSON.stringify(k)}:${canonical(x[k])}`).join(",")}}` : JSON.stringify(x), hashOf = (c) => createHash2("sha256").update(canonical(c)).digest("hex"), isTime = (x) => typeof x === "string" && !Number.isNaN(Date.parse(x)), isPair = (x) => typeof x.hash === "string" && /^[0-9a-f]{64}$/.test(x.hash) && isTime(x.issued), isIssued = (r) => isObj(r) && typeof r.project === "string" && !!r.project && (r.pending === void 0 ? isPair(r) : isObj(r.pending) && isPair(r.pending) && Object.keys(r.pending).every((k) => k === "hash" || k === "issued") && (isPair(r) || r.hash === null && r.issued === null)), MissingChecks, pathValue = (o, path) => path.split(".").reduce((v, k) => v?.[k], o), show = (v) => {
+}, REPEATED = "holds expectVisual, or a key inside one, twice in one object, where JSON keeps only the last: keep one of each", REPLAY_KEYS, isReplay = (r) => isObj(r) && Object.keys(r).every((key) => REPLAY_KEYS.includes(key)) && Array.isArray(r.viewport) && r.viewport.length === 3 && r.viewport.every(isPositiveNumber) && (r.device === void 0 || r.device === "phone") && Array.isArray(r.buffer) && r.buffer.length === 2 && r.buffer.every((n) => isCount(n) && n > 0) && (r.camera === "perspective" || r.camera === "orthographic") && isCount(r.frame) && typeof r.software === "boolean", canonical = (x) => Array.isArray(x) ? `[${x.map(canonical).join(",")}]` : isObj(x) ? `{${Object.keys(x).sort().map((k) => `${JSON.stringify(k)}:${canonical(x[k])}`).join(",")}}` : JSON.stringify(x), hashOf = (c) => createHash2("sha256").update(canonical(c)).digest("hex"), isTime = (x) => typeof x === "string" && !Number.isNaN(Date.parse(x)), isPair = (x) => typeof x.hash === "string" && /^[0-9a-f]{64}$/.test(x.hash) && isTime(x.issued), isIssued = (r) => isObj(r) && typeof r.project === "string" && !!r.project && (r.pending === void 0 ? isPair(r) : isObj(r.pending) && isPair(r.pending) && Object.keys(r.pending).every((k) => k === "hash" || k === "issued") && (isPair(r) || r.hash === null && r.issued === null)), MissingChecks, replayOpen = (c) => ((r) => r && contractViewport(r))(c.keypoints.find((k) => k.replay)?.replay), pathValue = (o, path) => path.split(".").reduce((v, k) => v?.[k], o), show = (v) => {
   let s = v === void 0 ? "nothing" : JSON.stringify(v) ?? String(v);
   return s.length > 200 ? `${s.slice(0, 200)}…` : s;
 }, SYM, pathOf = (page) => /^https?:/.test(page) ? new URL(page).pathname : page.replace(/\?.*$/, ""), queryOf = (page) => {
@@ -662,6 +662,15 @@ var init_budgets = __esm(() => {
   SOFTWARE_GL = /SwiftShader|llvmpipe|softpipe|software|Basic Render Driver|\bWARP\b/i;
 });
 
+var exports_enterprise = {};
+__export(exports_enterprise, {
+  EnterprisePolicyError: () => EnterprisePolicyError,
+  assertOutboundAllowed: () => assertOutboundAllowed,
+  enterpriseHiddenTools: () => enterpriseHiddenTools,
+  guardedFetch: () => guardedFetch,
+  isEnterprise: () => isEnterprise,
+  isLoopbackHost: () => isLoopbackHost
+});
 function isEnterprise(env) {
   if (env && env !== process.env)
     return env.PAPRIKA3D_ENTERPRISE === "1" || env.PAPRIKA3D_ENTERPRISE_STRICT === "1";
@@ -865,6 +874,7 @@ var init_mcp_meta = __esm(() => {
       description: 'Measures the open page\'s frame time (fps), draw calls, triangles and asset size against a budget (desktop by default): it is for a frame a reply reports over budget, or a user who asks about performance (stutter, low fps). To find what costs the frame, give `variants`: each is measured on a fresh page against the baseline, in this one call, with named objects hidden, a pixel ratio, code run with `renderer` and `scene` (shadows or antialias off, a material swapped), or a `query` the page loads with ("noshadow&pr=0.5", for switches the game reads at load); no reopening or reload code needed. Sampling waits until no element covers the canvas (a loading screen), up to 15 s of the page running, and the load line says what it waited for or sampled under. With `optimize: true` it instead tries the @paprika3d/three-runtime switches one at a time: `resolution` (lowers the pixel ratio while frames run over budget), `defaults` (pixel ratio capped at 2, shaders compiled up front, shadow maps redrawn only when a caster moves), `instancing` (still meshes that share a geometry and material drawn as one), `lod` (simpler versions of meshes over 10,000 triangles at a distance) and `dispose` (frees the GPU memory of removed objects). `instancing` and `lod` stay only when frames get faster or draw calls drop by 20%, the others unless they slow frames. A switch is reverted if a saved test that passed without it fails with it, and `defaults`, `instancing` and `dispose` also if they change the picture; a kept `resolution` or `lod` that changes it comes with before and after pictures. What it keeps goes in the project\'s game-runtime.json, which the runtime reads at every load, so it lasts until that file changes; it ends with the final `test` of game-tests.json when the project has one. On a game without the runtime it changes nothing and says how to import it.',
       inputSchema: { type: "object", properties: {
         budget: { type: ["string", "object"], description: "desktop, mobile, quest, site (a 3D website: first scene frame within 3 s on fast-4g unless `network` says otherwise, 1 MB of script, 4 MB of assets), or limits to override: { frameMs, assetMB, triangles, drawCalls, textureMax, pixelRatioMax, firstSceneFrameMs, scriptMB }." },
+        scenario: { type: "string", description: 'Saved timed gameplay check ID with a phase invariant as its first assertion. Give only `budget` with it: it measures the game opened as "main", and a call that adds `game` or another option is refused.' },
         variants: { type: "array", maxItems: 8, items: { type: "object", properties: { label: { type: "string" }, hide: { type: "array", items: { type: "string" }, description: "Object names to hide: any object's name, nested or not; a group's hides its children." }, pixelRatio: { type: "number" }, code: { type: "string" }, query: { type: "string" } } } },
         costs: { type: "boolean", description: "Also list the main scene's visible content by named group (an object goes by its nearest meaningful named ancestor, skipping generic GLB names like Mesh_0 or RootNode): triangles, those casting shadows, draw calls and texture MB, the 12 groups with the most triangles and the rest in one line. Counted, not timed, with no frustum culling; `variants` with `hide` times a group." },
         throttle: { type: "number", minimum: 1, maximum: 20, description: "Slow the page's JavaScript this many times, as on a weak laptop (4 is a typical one); GPU work is not slowed." },
@@ -941,7 +951,7 @@ var init_mcp_meta = __esm(() => {
     },
     {
       name: "asset_search",
-      description: "Searches the hosted paprika3d asset library over the network (assets.keeno.dev) for a ready-made model (" + MODELS + ", CC BY or CC0, as GLB and some as USD), PBR texture or HDRI sky, and puts the one you pick in the project with its loading code. A search answers one numbered line per hit (id, name, size, licence, preview image, and for CC BY models the author and source page when available) and a contact sheet: the hits' thumbnails in one row, numbered as the lines are. `pick` an id from it (or its start, when no other hit shown in this project starts so) to download the file into assets/ (public/assets/ with vite) and get the code that loads it, a model at real size (or `height` units tall) and credited in CREDITS.md. `not` lists ids that missed, which the library learns from, and searches again without them; `more` searches the same query again for the next hits. `image` (a picture in the project, with `crop` to cut one thing out of it) ranks models by how alike they look, for the thing a reference picture shows that words miss. Search it before building any character, creature, vehicle, building, prop, surface texture or sky in code (paprika-make's picking round). Detailed models (scans, PBR packs) rank above blocky low-poly and voxel kits unless the query or `style` asks for low-poly, flat-shaded or voxel. The library logs model searches, picks and rejections with the agent's name.",
+      description: "Searches the hosted paprika3d asset library over the network (assets.keeno.dev) for a ready-made model (" + MODELS + ", CC BY or CC0, as GLB and some as USD), PBR texture or HDRI sky, and puts the one you pick in the project with its loading code. A search answers one numbered line per hit (id, name, size, licence, preview image, and for CC BY models the author and source page when available) and a contact sheet: the hits' thumbnails in one row, numbered as the lines are. `pick` an id from it (or its start, when no other hit shown in this project starts so) to download the file into assets/ (public/assets/ with vite) and get the code that loads it, a model at real size (or `height` units tall) and credited in CREDITS.md. `not` lists ids that missed, which the library learns from, and searches again without them; `more` searches the same query again for the next hits. `image` (a picture in the project, with `crop` to cut one thing out of it) ranks models by how alike they look, for the thing a reference picture shows that words miss. `styleRef` (explicit opt-in: a previously shown model id, or a picture path under cwd uploaded only to rank by visual style and never kept) ranks models by visual style alongside `query`. Search it before building any character, creature, vehicle, building, prop, surface texture or sky in code (paprika-make's picking round). Detailed models (scans, PBR packs) rank above blocky low-poly and voxel kits unless the query or `style` asks for low-poly, flat-shaded or voxel. The library logs model searches, picks and rejections with the agent's name.",
       inputSchema: { type: "object", properties: {
         cwd: CWD,
         query: { type: "string", description: 'What you need, e.g. "wooden barrel", "mossy cobblestone", "sunset sky".' },
@@ -955,6 +965,8 @@ var init_mcp_meta = __esm(() => {
         not: { type: "array", items: { type: "string" }, description: "Ids from the last search to reject." },
         more: { type: "boolean", description: "With the same query: the next hits, past every one it has shown, none of them rejected." },
         image: { type: "string", description: "Models only: a picture under cwd (refs/01.jpg) or a look baseline's name, to rank models by how alike they look to it (with query, by both); the reply shows the image searched with." },
+        styleRef: { type: "string", description: "Models only (explicit opt-in): a model id (ranks by visual style without uploading any file) or a picture path under cwd / look baseline name (e.g. refs/01.jpg; uploaded to rank by style, not kept)." },
+        styleWeight: { type: "number", minimum: 0, maximum: 1, description: "With styleRef: share of visual style vs text relevance (0.5 by default)." },
         crop: { type: "array", items: { type: "number" }, minItems: 4, maxItems: 4, description: "With image: [left, top, right, bottom] in the picture's pixels, as `reference` reads them: the one thing to find, cut out of the scene." },
         sheet: { type: "boolean", description: "false leaves out the contact sheet, the picture of the shown hits' thumbnails in one row, numbered as the lines are (on by default)." },
         save: { type: "string", description: "Also save the contact sheet to this .jpg under cwd." },
@@ -3958,7 +3970,13 @@ async function gameUp(game, keys, signal) {
   }
   return !1;
 }
-function run(game, steps, deadline, offset = 0, film, signal, progress, dt) {
+async function timedInputs(game, steps, deadline, signal) {
+  let times = [], start = Date.now(), r = await run(game, steps, deadline, 0, void 0, signal, void 0, void 0, () => times.push(Date.now() - start));
+  if (r.aborted || r.hint || times.length !== steps.length || Date.now() > deadline)
+    throw Error("incomplete scenario input");
+  return times;
+}
+function run(game, steps, deadline, offset = 0, film, signal, progress, dt, started, probes) {
   return game.queue(async () => {
     if (!Array.isArray(steps))
       throw Error('steps must be an array of steps, as in { steps: [{ key: "ArrowRight", frames: 5 }] }');
@@ -3998,6 +4016,10 @@ function run(game, steps, deadline, offset = 0, film, signal, progress, dt) {
     }), step = async (n, draw = !1) => {
       if (signal?.aborted)
         return;
+      if (real && started) {
+        await wall(n * 1000 / 60), frame += n;
+        return;
+      }
       if (real) {
         let k = Math.max(0, Math.floor(n));
         if (k)
@@ -4255,8 +4277,12 @@ function run(game, steps, deadline, offset = 0, film, signal, progress, dt) {
       let kind = kindOf(s), v = s[kind];
       if (!["state", "until", "wait", "clock"].includes(kind))
         input = `${kind === "key" ? v : typeof v === "string" ? `${kind} ${v}` : kind} (step ${offset + i + 1})`;
+      if (probes)
+        await probes.before(i);
+      started?.();
       try {
-        await one(s, i);
+        if (await one(s, i), probes)
+          await probes.after(i);
       } catch (e) {
         if (signal?.aborted) {
           await releaseOnAbort();
@@ -7131,6 +7157,312 @@ var init_record = __esm(() => {
   kept = /* @__PURE__ */ new WeakMap;
 });
 
+import { mkdirSync as mkdirSync4, rmSync as rmSync3 } from "node:fs";
+import { join as join7 } from "node:path";
+function realized(want, got) {
+  if (typeof want === "number" && typeof got === "number")
+    return Math.abs(want - got) < 0.000001;
+  if (Array.isArray(want))
+    return Array.isArray(got) && got.length === want.length && want.every((w, i) => realized(w, got[i]));
+  if (want && typeof want === "object")
+    return !!got && typeof got === "object" && Object.entries(want).every(([k, w]) => realized(w, got[k]));
+  return want === got;
+}
+function failure(p, state) {
+  let got = pathValue(state, p.path);
+  return holds(p, got) ? null : `expected ${p.path} ${p.op === "exists" ? "to exist" : `${p.op} ${show(p.value)}`}, got ${show(got)}`;
+}
+async function realize(game, state, since = 0) {
+  let { page } = game, missing = "";
+  for (let i = 0;i < STATE_TRIES; i++) {
+    if (i)
+      await sleep2(50);
+    let got;
+    try {
+      got = await page.evaluate((s) => {
+        let g = window.__game;
+        if (!g?.setState || !g?.observe)
+          return "no game";
+        return g.setState(s), g.observe();
+      }, state);
+    } catch (e) {
+      return `setState or observe() threw: ${firstLine(e)}`;
+    }
+    if (got === "no game")
+      return game.errors.length > since ? pageThrew(game) : NO_GAME;
+    if (!got)
+      return "observe() returned nothing after setState";
+    if (missing = Object.keys(state).filter((key) => !realized(state[key], got[key])).map((key) => `${key} set to ${show(state[key])}, observe() has ${show(got[key])}`).join("; "), !missing)
+      break;
+  }
+  return missing;
+}
+async function prepareKeypoint(game, state, { pictureOnly = !1, wait = { on: !0 }, since = 0, signal } = {}) {
+  if (signal?.aborted)
+    return null;
+  let { page } = game, threw = () => game.errors.length > since, setup = Object.keys(state).length > 0;
+  if (!pictureOnly && wait.on && !(setup && wait.setter === !1) && !await gameUp(game, setup ? ["setState", "observe"] : ["observe"], signal)) {
+    if (signal?.aborted)
+      return null;
+    if (setup && await page.evaluate("!!window.__game?.observe").catch(() => !1))
+      wait.setter = !1;
+    else
+      wait.on = !1;
+  }
+  if (signal?.aborted)
+    return null;
+  if (setup) {
+    let unreal = await realize(game, state, since);
+    if (signal?.aborted)
+      return null;
+    return unreal;
+  }
+  if (!pictureOnly && !wait.on && threw() && !await page.evaluate("!!window.__game?.observe").catch(() => !1))
+    return pageThrew(game);
+  return "";
+}
+async function runKeypoint(game, k, stepped, tests, wait, since, signal) {
+  if (signal?.aborted)
+    return null;
+  let { page } = game, threw = () => game.errors.length > since, setup = Object.keys(k.state).length > 0, vis = tests ? k.expectVisual : void 0, pictureOnly = !!vis && !setup && !k.expect.length, unreal = await prepareKeypoint(game, k.state, { pictureOnly, wait, since, signal });
+  if (unreal === null)
+    return null;
+  if (unreal)
+    return { outcome: "state_not_realized", detail: unreal };
+  if (signal?.aborted)
+    return null;
+  try {
+    await play(game, k.actions, { signal });
+  } catch (e) {
+    return signal?.aborted ? null : { outcome: "actions_incomplete", detail: e.message };
+  }
+  if (signal?.aborted)
+    return null;
+  let frames = k.frames ?? DEFAULT_FRAMES, last = frames > 10 ? (frames - 1) % 10 + 1 : frames, t = performance.now(), after, seen, STEP = last ? `await __clock.step(${last}); await __harness.sync();` : "";
+  try {
+    for (let left = frames - last;left > 0; left -= 10) {
+      if (signal?.aborted)
+        return null;
+      await page.evaluate("__clock.step(10)");
+    }
+    if (signal?.aborted)
+      return null;
+    if (vis) {
+      if (STEP)
+        await page.evaluate(`(async () => { ${STEP} })()`);
+      if (signal?.aborted)
+        return null;
+      if (seen = await measureVisual(game, Object.keys(vis)), signal?.aborted)
+        return null;
+    }
+    after = pictureOnly ? { none: !0 } : await page.evaluate(`(async () => { ${vis ? "" : STEP}
+      if (!window.__game?.observe) return { none: true };
+      try { return { state: __game.observe() }; } catch (e) { return { threw: String(e?.message ?? e) }; } })()`);
+  } catch (e) {
+    return signal?.aborted ? null : { outcome: "outcome_mismatch", mismatch: "unobserved", detail: `stepping or observe() failed: ${firstLine(e)}` };
+  }
+  if (signal?.aborted)
+    return null;
+  if (frames)
+    stepped.ms += performance.now() - t, stepped.frames += frames;
+  let pic = vis && visualVerdict(vis, seen ?? { unavailable: "error" }, k.replay), visual = pic ? { visual: pic.ok ? "passed" : pic.unavailable ? "unavailable" : "failed" } : {};
+  if (after.none && !pictureOnly)
+    return { outcome: "state_not_realized", detail: threw() ? pageThrew(game) : NO_GAME_PLAYED, ...visual };
+  if (after.threw !== void 0)
+    return { outcome: "outcome_mismatch", mismatch: "unobserved", detail: `observe() threw: ${after.threw.split(`
+`)[0]}`, ...visual };
+  let state = after.none ? {} : after.state;
+  if (!state || typeof state !== "object")
+    return { outcome: "outcome_mismatch", mismatch: "unobserved", detail: `observe() returned ${show(state)}, not the state as an object`, ...visual };
+  let wrong = tests ? verdicts(k.expect, state).filter((v) => !v.ok).map((v) => `${v.path} ${show(v.got)}, expected ${v.want}`) : k.expect.map((p) => failure(p, state)).filter(Boolean), stated = pic && k.expect.length ? { state: wrong.length ? "failed" : "passed" } : {};
+  if (!wrong.length && (!pic || pic.ok))
+    return { outcome: "passed", detail: "", ...visual, ...stated };
+  let said = [...wrong.length ? [wrong.join("; ")] : k.expect.length ? ["state passed"] : [], ...pic ? [pic.ok ? "visual passed" : `visual: ${pic.detail}`] : []].join("; ");
+  if (threw())
+    return { outcome: "outcome_mismatch", mismatch: "unobserved", detail: `the page raised an error before observe(): ${game.errors[since].split(`
+`)[0]}; then ${said}`, ...visual };
+  if (!wrong.length && pic?.unavailable)
+    return { outcome: "outcome_mismatch", mismatch: "unobserved", detail: said, ...visual, ...stated };
+  return { outcome: "outcome_mismatch", mismatch: "asserted", failedExpect: k.expect.flatMap((p, i) => holds(p, pathValue(state, p.path)) ? [] : [i]), detail: said, ...visual, ...stated };
+}
+function frameLine({ ms, frames }, budget, software) {
+  if (!frames)
+    return "";
+  let each = ms / frames;
+  return `
+Frames: ${frames} stepped at ${each.toFixed(2)} ms each (budget ${budget} ms)${each <= budget ? "" : software ? `; ${SOFTWARE_NOTE}` : "; over budget (`perf` with optimize: true tries the runtime switches)"}`;
+}
+function backendNote(k, game) {
+  let now = drawnOn(game.info);
+  if (!now)
+    return "";
+  if (k.drawn)
+    return k.drawn === now ? "" : ` (saved while the page drew on ${BACKEND[k.drawn]}; it now draws on ${BACKEND[now]}, which the harness or the machine chose, not the game: if only the backend differs, save the check again)`;
+  return now === "webgpu" && game.software && process.platform === "linux" ? " (the page draws on WebGPU here; paprika3d 0.4.2 and earlier drew a WebGPURenderer page on WebGL 2 on a Linux machine with no GPU, so a check saved then that reads the backend fails by the harness's change, not the game's: save it again)" : "";
+}
+function queryLine(failing, page) {
+  let at = [...new Set(failing.map((k) => k.page).filter((p) => !!p && p !== page && !p.includes("?") && page.startsWith(`${p}?`)))];
+  if (!at.length)
+    return [];
+  let n = failing.filter((k) => at.includes(k.page)).length;
+  return [`${n === 1 ? "1 failing check was" : `${n} failing checks were`} saved on ${at.join(", ")} and ran here on ${page}, the open page: if that query changes what the page loads, open ${at.join(", ")} and run test again.`];
+}
+function allKeypointsExecuted(contract, result) {
+  let total = contract.keypoints.length;
+  if (total === 0 || result.paused || result.stopped || result.cancelled)
+    return !1;
+  if (result.outcomes.length !== total || result.failed !== 0 || result.passed !== total)
+    return !1;
+  let expected = new Set(contract.keypoints.map((k) => k.id));
+  if (expected.size !== total)
+    return !1;
+  let seen = /* @__PURE__ */ new Set;
+  for (let o of result.outcomes) {
+    if (o.outcome !== "passed" || !expected.has(o.id) || seen.has(o.id))
+      return !1;
+    seen.add(o.id);
+  }
+  return seen.size === total;
+}
+function check(game, contract, { cwd = game.root, print = "", tests = !1, yieldTo, signal, cancelSilent = !1, resume, restart = !0, progress, stop, runsDir, strict = !1 } = {}) {
+  return game.queue(async () => {
+    let start = Date.now();
+    if (print ||= fingerprint(cwd), strict && !contract.keypoints.length)
+      return { passed: 0, failed: 1, outcomes: [], durationMs: Date.now() - start, fingerprint: print, text: "Strict check failed: contract has no keypoints." };
+    if (strict || resume?.print !== print)
+      resume = void 0;
+    let outcomes = [...resume?.outcomes ?? []], cancelledResult = () => ({ passed: 0, failed: 0, outcomes, durationMs: (resume?.ms ?? 0) + Date.now() - start, fingerprint: print, text: "", cancelled: !0 }), abortReason = () => signal?.reason === "cancelled" ? "the call was cancelled" : "the call reached its time limit";
+    if (signal?.aborted && cancelSilent)
+      return cancelledResult();
+    let launch = "", stepped = resume?.stepped ?? { ms: 0, frames: 0 }, wait = resume?.wait ?? { on: !0 }, stopped = signal?.aborted ? abortReason() : "", outDir = runsDir ?? game.runDir, told = (o) => progress?.(outcomes.length, contract.keypoints.length, o.outcome === "passed" ? `✓ ${o.id}` : `✗ ${o.id}: ${o.outcome}`);
+    if (!stopped)
+      for (let k of contract.keypoints.slice(outcomes.length)) {
+        if (signal?.aborted) {
+          if (cancelSilent)
+            return cancelledResult();
+          stopped = abortReason();
+          break;
+        }
+        let base = { id: k.id, title: k.title };
+        if (stop && (stopped = stop(outcomes.length ? (Date.now() - start) / outcomes.length : 0)))
+          break;
+        let edited = !!yieldTo && restart && !launch && fingerprint(cwd) !== print;
+        if (!launch && (edited || yieldTo?.())) {
+          if (strict) {
+            stopped = edited ? "sources changed during strict check" : "yield requested during strict check";
+            break;
+          }
+          let paused = { print, outcomes, stepped, wait, ms: (resume?.ms ?? 0) + Date.now() - start, edited };
+          return { passed: 0, failed: 0, outcomes, durationMs: paused.ms, fingerprint: print, text: "", paused };
+        }
+        let since = game.errors.length, vis = tests && !!k.expectVisual && k.replay, refused = !vis ? "" : !visualReplay(game.engine) ? "saved visual checks replay in Chrome only" : replayRefusal(vis, pageView(game), drawsSoftware(game));
+        if (refused) {
+          outcomes.push({ ...base, outcome: "outcome_mismatch", mismatch: "unobserved", visual: "unavailable", detail: `visual: not replayed, ${refused}` }), told(outcomes.at(-1));
+          continue;
+        }
+        let armed = !vis, keypointLaunch = launch, run = async () => {
+          if (signal?.aborted)
+            return null;
+          if (armed = !0, !keypointLaunch)
+            try {
+              await game.reload(void 0, game.homeUrl);
+            } catch (e) {
+              if (signal?.aborted)
+                return null;
+              if (keypointLaunch = launchLine(e), game.page.isClosed() || !game.page.browser().connected)
+                launch = keypointLaunch;
+            }
+          if (signal?.aborted)
+            return null;
+          return keypointLaunch ? null : runKeypoint(game, k, stepped, tests, wait, since, signal);
+        }, blind = vis ? { visual: "unavailable" } : {}, ran = await (vis && !keypointLaunch ? withVisualEvidence(game, run).catch((e) => {
+          if (signal?.aborted)
+            return null;
+          if (armed)
+            throw e;
+          return { outcome: "outcome_mismatch", mismatch: "unobserved", detail: "visual: not replayed, the page could not be set to keep what a count stands on" };
+        }) : run());
+        if (signal?.aborted) {
+          if (cancelSilent)
+            return cancelledResult();
+          stopped = abortReason();
+          break;
+        }
+        if (!ran) {
+          outcomes.push({ ...base, outcome: "launch_failed", detail: keypointLaunch || launch, ...blind }), told(outcomes.at(-1));
+          continue;
+        }
+        let r = { ...blind, ...ran }, picture = join7(outDir, `kp-${safeFileId(k.id)}.png`);
+        if (r.outcome === "passed") {
+          rmSync3(picture, { force: !0 }), outcomes.push({ ...base, ...r }), told(outcomes.at(-1));
+          continue;
+        }
+        if (signal?.aborted) {
+          if (cancelSilent)
+            return cancelledResult();
+          stopped = abortReason();
+          break;
+        }
+        if (runsDir)
+          mkdirSync4(outDir, { recursive: !0 });
+        let saved = await game.page.screenshot({ path: picture }).then(() => !0, () => !1);
+        outcomes.push({ ...base, ...r, detail: r.detail + backendNote(k, game), ...saved ? { picture } : {} }), told(outcomes.at(-1));
+      }
+    let notRun = contract.keypoints.slice(outcomes.length);
+    if (strict && notRun.length) {
+      let reason = stopped || "check ended before every keypoint executed";
+      for (let k of notRun)
+        outcomes.push({ id: k.id, title: k.title, outcome: "actions_incomplete", detail: `strict check did not execute keypoint (${reason})` }), told(outcomes.at(-1));
+    }
+    let passed = outcomes.filter((o) => o.outcome === "passed").length, failed = outcomes.length - passed, durationMs = (resume?.ms ?? 0) + Date.now() - start, setup = (k) => {
+      let s = `state ${JSON.stringify(k.state)}; actions ${JSON.stringify(k.actions)}; frames ${k.frames ?? 60}`;
+      return s.length > 700 ? `${s.slice(0, 700)}…` : s;
+    }, pageWide = (o) => o.outcome === "launch_failed" || o.detail === NO_GAME || o.detail === NO_GAME_PLAYED, lines = [], grouped = /* @__PURE__ */ new Set;
+    outcomes.forEach((o, i) => {
+      if (o.outcome === "passed")
+        return;
+      let same = pageWide(o) ? outcomes.filter((x) => x.outcome === o.outcome && x.detail === o.detail) : [o];
+      if (same.length > 1) {
+        let key = `${o.outcome}\x00${o.detail}`;
+        if (!grouped.has(key))
+          grouped.add(key), lines.push(`✗ ${same.length} keypoints — ${o.outcome}: ${o.detail} (${same.map((x) => x.title).join("; ")})`);
+        return;
+      }
+      lines.push(`✗ ${o.title} — ${o.outcome === "outcome_mismatch" ? "" : `${o.outcome}: `}${o.detail}
+    ${setup(contract.keypoints[i])}`);
+    });
+    let why = (o) => `${o.outcome === "outcome_mismatch" ? "" : `${o.outcome}: `}${o.detail}`, text = [
+      ...tests ? outcomes.map((o) => o.outcome === "passed" ? `✓ ${o.id}` : `✗ ${o.id}: ${why(o)}`) : lines,
+      `${passed} of ${outcomes.length} ${tests ? "saved checks" : "keypoints"} passed in ${(durationMs / 1000).toFixed(1)} s`,
+      ...tests ? queryLine(contract.keypoints.filter((_, i) => outcomes[i] && outcomes[i].outcome !== "passed"), pageOf(game.homeUrl ?? game.url)) : [],
+      ...stopped ? [`Stopped: ${stopped}. Not run: ${notRun.map((k) => k.id).join(", ")}.`] : []
+    ].join(`
+`) + frameLine(stepped, Number(contract.budget?.frameMs ?? BUDGETS.desktop.frameMs), game.software);
+    return { passed, failed, outcomes, durationMs, fingerprint: print, text, ...stopped ? { stopped } : {} };
+  });
+}
+var pageView = (game) => {
+  let v = game.page.viewport();
+  return v && { ...v, ...game.resized?.back };
+}, drawsSoftware = (game) => game.software ? !0 : hasPositiveGpuRenderer(game.gpu) ? !1 : null, DEFAULT_FRAMES = 60, NO_GAME, NO_GAME_PLAYED = "no window.__game.observe after the check's actions and frames", pageThrew = (game) => `the page threw before window.__game existed: ${game.errors.at(-1).split(`
+`)[0]}`, STATE_TRIES = 3, sleep2 = (ms) => new Promise((r) => setTimeout(r, ms)), firstLine = (e) => e.message.split(`
+`)[0], launchLine = (e) => {
+  let [head = "", ...rest] = e.message.split(`
+`), said = rest.map((l) => l.trim()).filter(Boolean).slice(0, 2);
+  return said.length ? `${head}; the page said: ${said.join(" | ").slice(0, 400)}` : head;
+}, BACKEND, safeFileId = (id) => id.replace(/[\\/\x00-\x1f\x7f]|\.\./g, "_");
+var init_check = __esm(() => {
+  init_browser();
+  init_contract();
+  init_input();
+  init_look();
+  init_engines();
+  init_fingerprint();
+  init_budgets();
+  NO_GAME = `no window.__game.setState and observe ${GAME_LATE}`;
+  BACKEND = { webgpu: "WebGPU", webgl2: "WebGL 2" };
+});
+
 class USDAParser {
   parseText(text) {
     text = this._preprocess(text);
@@ -8459,9 +8791,268 @@ var init_usd = __esm(() => {
   USD = /\.usd[acz]?$/i, LAYER = /\.usd[ac]?$/i, IMAGE = /\.(png|jpe?g|webp|ktx2|avif)$/i;
 });
 
-import { closeSync as closeSync2, openSync as openSync2, readdirSync as readdirSync4, readSync as readSync2, statSync as statSync4 } from "node:fs";
-import { join as join10, extname as extname5, relative as relative4 } from "node:path";
+var exports_cases = {};
+__export(exports_cases, {
+  buildId: () => buildId,
+  day: () => day,
+  failureKey: () => failureKey,
+  hash: () => hash,
+  newId: () => newId,
+  records: () => records
+});
+import { createHash as createHash3, randomUUID } from "node:crypto";
+import { closeSync as closeSync2, lstatSync as lstatSync2, mkdirSync as mkdirSync7, openSync as openSync2, readFileSync as readFileSync7, readSync as readSync2, realpathSync as realpathSync4 } from "node:fs";
+import { join as join10, resolve as resolve7, sep as sep2 } from "node:path";
+import { harnessHome as harnessHome2, locked as locked2 } from "./state.js";
+function failureKey(k, r) {
+  if (r.outcome !== "outcome_mismatch" || r.mismatch === "unobserved" || r.visual === "unavailable")
+    return;
+  let failed = r.failedExpect?.map((i) => k.expect[i]) ?? [];
+  if (!failed.length && r.visual !== "failed")
+    return;
+  return hash([r.outcome, r.mismatch, failed, r.visual === "failed" && k.expectVisual]);
+}
+function buildId(root) {
+  let h = createHash3("sha256"), buffer = Buffer.alloc(65536);
+  root = realpathSync4(root);
+  let add = (name) => {
+    if (name === ".git")
+      return;
+    let path = join10(root, name);
+    if (realpathSync4(path) !== path)
+      throw Error("linked case source");
+    let fd = openSync2(path, "r"), file = createHash3("sha256");
+    try {
+      for (let n;(n = readSync2(fd, buffer)) > 0; )
+        file.update(buffer.subarray(0, n));
+    } finally {
+      closeSync2(fd);
+    }
+    h.update(name + "\x00").update(file.digest());
+  };
+  sourceFiles(root, add);
+  for (let file of ["game-runtime.json", "public/game-runtime.json"])
+    if (lstatSync2(join10(root, file), { throwIfNoEntry: !1 })?.isFile())
+      add(file);
+  return h.digest("hex");
+}
+function fileFor(cwd, bucket) {
+  let root = realpathSync4(cwd), home = resolve7(harnessHome2());
+  if (!/^[a-z]+$/.test(bucket))
+    throw Error("invalid bucket");
+  if (home === root || home.startsWith(root + sep2))
+    throw Error("private home inside project");
+  mkdirSync7(home, { recursive: !0, mode: 448 });
+  let base = realpathSync4(home);
+  if (base === root || base.startsWith(root + sep2) || lstatSync2(home).isSymbolicLink())
+    throw Error("unsafe private home");
+  let project = hash(bucket === "defaults" || bucket === "leases" ? "global" : root), folder = join10(base, "private-" + project);
+  if (mkdirSync7(folder, { recursive: !0, mode: 448 }), realpathSync4(folder) !== folder || process.platform !== "win32" && lstatSync2(folder).mode & 63)
+    throw Error("unsafe private folder");
+  return { project, path: join10(folder, bucket + ".json") };
+}
+function records(cwd, bucket) {
+  let { project, path } = fileFor(cwd, bucket), change = (fn) => locked2(path, (held) => {
+    let rows = [], info = lstatSync2(path, { throwIfNoEntry: !1 });
+    if (info) {
+      if (!info.isFile() || info.nlink !== 1 || info.size > cap2)
+        throw Error("unsafe private data");
+      let data = JSON.parse(readFileSync7(path, "utf8"));
+      if (data.v !== 1 || data.project !== project || data.bucket !== bucket || !Array.isArray(data.rows))
+        throw Error("wrong private data");
+      rows = data.rows;
+    }
+    let now = Date.now(), live = rows.filter((x) => x.expires > now), previous = JSON.stringify(rows), result = fn(live);
+    if (live.length > 4096 || new Set(live.map((x) => x.id)).size !== live.length || live.some((x) => !/^[a-zA-Z0-9_-]{1,96}$/.test(x.id) || !Number.isSafeInteger(x.expires) || x.value === void 0 || Buffer.byteLength(JSON.stringify(x)) > 524288))
+      throw Error("invalid or oversized private record");
+    if (previous !== JSON.stringify(live)) {
+      let data = JSON.stringify({ v: 1, project, bucket, rows: live });
+      if (Buffer.byteLength(data) > cap2)
+        throw Error("private store full");
+      held.stage(path, data)();
+    }
+    return result;
+  });
+  return {
+    change,
+    list: () => change((rows) => rows.map((x) => x.value)),
+    get: (id) => change((rows) => rows.find((x) => x.id === id)?.value),
+    put: (id, value, expires = Date.now() + 30 * day) => change((rows) => {
+      let old = rows.find((x) => x.id === id);
+      if (old)
+        Object.assign(old, { value, expires });
+      else
+        rows.push({ id, value, expires });
+    }),
+    forget: (id) => change((rows) => {
+      let i = rows.findIndex((x) => x.id === id);
+      if (i >= 0)
+        rows.splice(i, 1);
+      return i >= 0;
+    })
+  };
+}
+var hash = (value) => createHash3("sha256").update(JSON.stringify(value)).digest("hex"), newId = () => randomUUID().replaceAll("-", ""), day = 86400000, cap2 = 8388608;
+var init_cases = __esm(() => {
+  init_fingerprint();
+});
+
+import { existsSync as existsSync6, mkdtempSync, realpathSync as realpathSync5, rmSync as rmSync4, statSync as statSync4 } from "node:fs";
+import { join as join11, resolve as resolve8, sep as sep3 } from "node:path";
+function localFile(root, file) {
+  root = realpathSync5(root);
+  let path = resolve8(root, file);
+  if (!path.startsWith(root + sep3) || realpathSync5(path) !== path || !statSync4(path).isFile())
+    throw Error("expected project file");
+  return path;
+}
+function pageFile(cwd, page) {
+  if (!/^\/(?!\/)/.test(page) || /[\\#\s]|%2[ef]|%5c/i.test(page) || pageOf("http://localhost" + page) !== page)
+    throw Error("unsafe or noncanonical page");
+  let [path] = page.split("?"), file = decodeURIComponent(path.slice(1)) + (path.endsWith("/") ? "index.html" : "");
+  if (!/^[\w./ -]+\.html?$/.test(file))
+    throw Error("local HTML required");
+  return localFile(cwd, file), file + page.slice(path.length);
+}
+function trustedCheck(cwd, id, fixture) {
+  let found = [];
+  for (let file of fixture ? [fixture] : ["game-tests.json", "game-contract.json"]) {
+    if (!fixture && !existsSync6(join11(cwd, file)))
+      continue;
+    if (!/^[\w./-]+\.json$/.test(file) || file.startsWith("/") || file.split("/").some((part) => !part || part === "." || part === "..") || statSync4(localFile(cwd, file)).size > 2000000)
+      throw Error("invalid fixture");
+    let { contract, checks } = loadChecks(cwd, { file });
+    for (let k of contract.keypoints)
+      if (k.id === id)
+        found.push({ k, checks, contract });
+  }
+  if (found.length !== 1)
+    throw Error("expected exactly one matching trusted check");
+  let { k, contract, checks } = found[0];
+  return { k, page: k.page ?? "/", viewport: replayOpen({ keypoints: [k] }) ?? contractViewport(contract), checks: checks.digest };
+}
+function validatePlay(cwd, p) {
+  let { k, page, viewport: v } = p, contract = { v: k.replay ? 2 : 1, keypoints: [k], prompt: "", schema: {}, issued: "" };
+  if (validateContract(contract, { tests: !0 }).length || k.page && k.page !== page || !k.expect.length && !k.expectVisual || k.actions.length > 256 || k.actions.some((a) => ("state" in a) || ("clock" in a) || ("eval" in a)) || ![v.width, v.height, v.deviceScaleFactor].every((x) => x > 0 && x <= 4096) || v.deviceScaleFactor > 4 || !Number.isSafeInteger(p.seed ?? 1))
+    throw Error("unsupported play");
+  return { contract, url: pageFile(cwd, page) };
+}
+var init_replay_case = __esm(() => {
+  init_browser();
+  init_check();
+  init_contract();
+  init_cases();
+});
+
+var init_reproduce = __esm(() => {
+  init_cases();
+  init_replay_case();
+  init_contract();
+});
+
+var init_diagnose = __esm(() => {
+  init_browser();
+  init_check();
+  init_contract();
+  init_input();
+  init_cases();
+  init_reproduce();
+  init_replay_case();
+});
+
+var exports_perf_scenario = {};
+__export(exports_perf_scenario, {
+  during: () => during,
+  leased: () => leased,
+  scenario: () => scenario,
+  setupScenario: () => setupScenario
+});
 import { setTimeout as sleep3 } from "node:timers/promises";
+function scenario(cwd, id) {
+  let play = trustedCheck(cwd, id), { k } = play;
+  if (validatePlay(cwd, play), !k.expect.length || k.expectVisual || !k.actions.some((x) => !("wait" in x)) || k.actions.some((x) => !(("key" in x) || ("wait" in x) || x.mouse === "click" || x.touch === "tap") || ("down" in x)))
+    throw Error("expected timed gameplay inputs and a phase assertion");
+  let frames = k.actions.reduce((n, a) => n + Number(a.wait ?? a.frames ?? 1), 0);
+  if (frames < 30 || frames > 600)
+    throw Error("scenario requires 30–600 input frames");
+  return { play, phase: k.expect[0], menu: id.startsWith("menu-"), duration: frames * 1000 / 60 };
+}
+async function setupScenario(g, s, signal) {
+  if (!g.homeUrl.startsWith("http://127.0.0.1:") && !g.homeUrl.startsWith("http://localhost:"))
+    throw Error("local static game required");
+  if (pageOf(g.homeUrl) !== s.play.page || await prepareKeypoint(g, s.play.k.state, { signal }) !== "")
+    throw Error("scenario setup failed");
+}
+async function during(g, s, signal) {
+  let start = Date.now(), cancel = new AbortController, stop = signal ? AbortSignal.any([cancel.signal, signal]) : cancel.signal, probes = 0, done = !1, probe = async (end = !1) => {
+    if (!s.menu && await overlayOf(g.page, Date.now(), 0, stop))
+      throw Error("gameplay covered by overlay");
+    let state = await g.page.evaluate("window.__game.observe()");
+    for (let p of end ? s.play.k.expect : [s.phase])
+      if (!holds(p, pathValue(state, p.path)))
+        throw Error("scenario left its expected phase or missed its outcome");
+    probes++;
+  };
+  await probe(), await g.page.evaluate("__perf.t = [], __perf.c = [], __perf.g = [], __perf.long = 0");
+  let inputs = timedInputs(g, s.play.k.actions, Date.now() + s.duration + 500, stop).finally(async () => {
+    done = !0, await g.page.evaluate("__perf.on = false");
+  }), monitor = (async () => {
+    while (!done && !stop.aborted) {
+      if (await sleep3(60, void 0, { signal: stop }), !done)
+        await probe();
+      if (g.progress)
+        g.progress.at = Date.now();
+    }
+  })();
+  try {
+    let [times] = await Promise.all([inputs, monitor]);
+    await probe(!0);
+    let elapsed = Date.now() - start;
+    if (stop.aborted || elapsed < s.duration * 0.9 || elapsed > s.duration + 500 || probes < 4)
+      throw Error("invalid gameplay coverage");
+    return { times, elapsed, probes };
+  } finally {
+    cancel.abort(), await Promise.allSettled([inputs, monitor]);
+    for (let key of g.held)
+      await g.page.keyboard.up(key).catch(() => {});
+    g.held.clear();
+  }
+}
+async function leased(cwd, run) {
+  let db = records(cwd, "leases"), id = newId();
+  await db.change((rows) => {
+    for (let row of rows) {
+      try {
+        process.kill(row.value.pid, 0);
+      } catch (e) {
+        if (e.code === "ESRCH")
+          continue;
+      }
+      throw Error("another measurement is active");
+    }
+    rows.splice(0, rows.length, { id, value: { pid: process.pid, id }, expires: Date.now() + 1800000 });
+  });
+  try {
+    return await run();
+  } finally {
+    await db.forget(id);
+  }
+}
+var init_perf_scenario = __esm(() => {
+  init_contract();
+  init_check();
+  init_input();
+  init_replay_case();
+  init_cases();
+  init_browser();
+  init_budgets();
+  init_perf();
+  init_diagnose();
+});
+
+import { closeSync as closeSync3, openSync as openSync3, readdirSync as readdirSync4, readSync as readSync3, statSync as statSync5 } from "node:fs";
+import { join as join12, extname as extname5, relative as relative4 } from "node:path";
+import { setTimeout as sleep4 } from "node:timers/promises";
 function medianFrame(timed) {
   let frames = [...Map.groupBy(timed, (t) => t.frame).values()].sort((a, b) => a.reduce((s, x) => s + x.ms, 0) - b.reduce((s, x) => s + x.ms, 0)), f = frames[Math.floor((frames.length - 1) / 2)];
   return f && f.length > 1 ? f.map(({ pass, ms, calls, triangles }) => ({ pass, ms: round2(ms), calls, triangles })) : void 0;
@@ -8510,9 +9101,9 @@ async function pageRan(game) {
 }
 function ranFiles(root, pageUrl, urls) {
   let page = new URL(pageUrl), files = /* @__PURE__ */ new Set, onDisk = (path) => {
-    for (let base of [root, join10(root, "public")])
-      for (let f of [join10(base, path), join10(base, path, "index.html")])
-        if (statSync4(f, { throwIfNoEntry: !1 })?.isFile())
+    for (let base of [root, join12(root, "public")])
+      for (let f of [join12(base, path), join12(base, path, "index.html")])
+        if (statSync5(f, { throwIfNoEntry: !1 })?.isFile())
           return f;
   };
   for (let u of [page.href, ...urls]) {
@@ -8554,7 +9145,7 @@ function fetchedAssets(root, origin, fetched) {
       return;
     try {
       let rel = decodeURIComponent(u.pathname).replace(/^\/+/, "");
-      return [join10(root, rel), join10(root, "public", rel)].find((p) => !relative4(root, p).startsWith("..") && statSync4(p, { throwIfNoEntry: !1 })?.isFile());
+      return [join12(root, rel), join12(root, "public", rel)].find((p) => !relative4(root, p).startsWith("..") && statSync5(p, { throwIfNoEntry: !1 })?.isFile());
     } catch {
       return;
     }
@@ -8564,7 +9155,7 @@ function fetchedAssets(root, origin, fetched) {
     if (!file)
       continue;
     if (local.set(k, file), !bytes || parts.has(k))
-      by.set(k, statSync4(file).size);
+      by.set(k, statSync5(file).size);
     if (DIM_EXTS.has(extname5(file).toLowerCase()))
       try {
         dims.set(k, imageDim(file));
@@ -8642,29 +9233,30 @@ function comparePaired(pairs, work = !1) {
   return formatCompare(pairedRatioInterval(pairs), base.length ? sortNum(base)[base.length >> 1] : 0, pairs.length, work);
 }
 async function sample(page, timeoutMs, game, signal) {
-  await page.evaluate("__perf.t = [], __perf.c = [], __perf.g = [], __perf.long = 0");
+  if (timeoutMs >= 0)
+    await page.evaluate("__perf.t = [], __perf.c = [], __perf.g = [], __perf.long = 0");
   for (let end = Date.now() + timeoutMs;!signal?.aborted && Date.now() < end && !await page.evaluate(SETTLED); ) {
     if (game?.progress)
       game.progress.at = Date.now();
-    await sleep3(50);
+    await sleep4(50);
   }
   let count = () => page.evaluate("__perf.t.length");
-  for (let i = 0;!signal?.aborted && await count() < 2 && i < 15; i++) {
+  for (let i = 0;timeoutMs >= 0 && !signal?.aborted && await count() < 2 && i < 15; i++) {
     if (game?.progress)
       game.progress.at = Date.now();
-    await sleep3(1000);
+    await sleep4(1000);
   }
   let r = await page.evaluate("__perf.finish ? __perf.finish() : ({ t: __perf.t, long: __perf.long })"), frames = windowedFrames(r.t), h = frames.length >> 1;
   return { a: frames.slice(0, h), b: frames.slice(h), long: r.long };
 }
 async function pacedCost(page, clock, seconds) {
-  await page.evaluate(PACE), await sleep3(500);
+  await page.evaluate(PACE), await sleep4(500);
   let read = async () => ({
     ms: ((await page.metrics()).TaskDuration ?? NaN) * 1000,
     at: performance.now(),
     ...await page.evaluate((k) => ({ t: Number(window.__game.observe()[k]), n: window.__perf.paced }), clock)
   }), a = await read();
-  await sleep3(seconds * 1000);
+  await sleep4(seconds * 1000);
   let b = await read(), game = b.t - a.t, frames = b.n - a.n;
   return frames > 0 ? { ...!Number.isNaN(b.ms - a.ms) && { mainMsPerFrame: round2((b.ms - a.ms) / frames) }, gameSpeed: round2(game / ((b.at - a.at) / 1000)) } : null;
 }
@@ -8674,15 +9266,15 @@ function imageDim(path) {
     return 0;
   if (ext === ".usdz")
     return usdzImageDim(path);
-  let fd = openSync2(path, "r"), at = (pos, len) => {
+  let fd = openSync3(path, "r"), at = (pos, len) => {
     let b = Buffer.alloc(len);
-    return b.subarray(0, readSync2(fd, b, 0, len, pos));
+    return b.subarray(0, readSync3(fd, b, 0, len, pos));
   };
   try {
     if (ext !== ".glb")
       return side(...imageSize(at, 0, ext));
     let h = at(12, 8), len = h.length === 8 ? h.readUInt32LE(0) : 0, bin = 20 + len + 8;
-    if (h.toString("latin1", 4, 8) !== "JSON" || len > statSync4(path).size)
+    if (h.toString("latin1", 4, 8) !== "JSON" || len > statSync5(path).size)
       return 0;
     let gltf;
     try {
@@ -8695,7 +9287,7 @@ function imageDim(path) {
       return v && MIME[img.mimeType] ? side(...imageSize(at, bin + (v.byteOffset ?? 0), MIME[img.mimeType])) : 0;
     }));
   } finally {
-    closeSync2(fd);
+    closeSync3(fd);
   }
 }
 function imageSize(at, base, ext) {
@@ -8732,7 +9324,7 @@ function assetFiles(dir) {
     for (let e of readdirSync4(d, { withFileTypes: !0 })) {
       if (e.name.startsWith("."))
         continue;
-      let p = join10(d, e.name);
+      let p = join12(d, e.name);
       if (e.isDirectory()) {
         if (!SKIP_DIRS2.has(e.name))
           walk(p);
@@ -8740,7 +9332,7 @@ function assetFiles(dir) {
       }
       let ext = extname5(e.name).toLowerCase();
       if (e.isFile() && ASSET_EXTS.has(ext))
-        out.push({ path: p, bytes: statSync4(p).size, dim: DIM_EXTS.has(ext) ? imageDim(p) : 0 });
+        out.push({ path: p, bytes: statSync5(p).size, dim: DIM_EXTS.has(ext) ? imageDim(p) : 0 });
     }
   };
   return walk(dir), out;
@@ -8758,7 +9350,7 @@ async function overlayOf(page, from, limitMs, signal) {
     return;
   let left = what;
   while (left.length && !signal?.aborted && Date.now() - from < limitMs)
-    await sleep3(100), left = await over();
+    await sleep4(100), left = await over();
   return { what: what.join(", "), ms: Date.now() - from, cleared: !left.length };
 }
 function formatFirstFrame(args) {
@@ -8809,7 +9401,7 @@ function firstFrame(game, network, ready, signal) {
       for (;; ) {
         if (signal?.aborted)
           break;
-        if (await sleep3(100), signal?.aborted)
+        if (await sleep4(100), signal?.aborted)
           break;
         let s = await game.page.evaluate(poll).catch(() => null);
         if (s && (ready === void 0 || s.origin !== prior)) {
@@ -8884,7 +9476,7 @@ function variantSetup(v) {
     ${v.code ? `(new Function("renderer", "scene", ${JSON.stringify(v.code)}))(renderer, scene);` : ""}
   })()`;
 }
-function perf(game, budget, { seconds = 2, warmMs = 1000, state, clock, setup, url, passes = !1, work = !1, throttle, network, ready, costs = !1, overlayMs = OVERLAY_MS, signal } = {}) {
+function perf(game, budget, { seconds = 2, warmMs = 1000, state, clock, setup, url, passes = !1, work = !1, throttle, network, ready, costs = !1, overlayMs = OVERLAY_MS, signal, scenario } = {}) {
   return game.queue(async () => {
     if (!throttle || throttle <= 1)
       return measure();
@@ -8901,7 +9493,7 @@ function perf(game, budget, { seconds = 2, warmMs = 1000, state, clock, setup, u
         game.progress.at = Date.now();
       if (signal?.aborted)
         throw new CooperativeAbort("`perf` stopped cooperatively (cancelled or call time limit reached); the page is kept.", String(signal.reason ?? "aborted"));
-    }, abortableSleep = (ms) => !signal ? sleep3(ms) : new Promise((r) => {
+    }, abortableSleep = (ms) => !signal ? sleep4(ms) : new Promise((r) => {
       if (signal.aborted) {
         r();
         return;
@@ -8915,17 +9507,25 @@ function perf(game, budget, { seconds = 2, warmMs = 1000, state, clock, setup, u
     });
     checkAbort();
     let first = network ? await firstFrame(game, network, ready, signal) : void 0;
-    if (checkAbort(), await game.reload(void 0, url), checkAbort(), state)
+    if (checkAbort(), await game.reload(void 0, url), checkAbort(), scenario) {
+      if (setup || state || network || ready || clock)
+        throw Error("unsupported scenario combination");
+      await (await Promise.resolve().then(() => (init_perf_scenario(), exports_perf_scenario))).setupScenario(game, scenario, signal);
+    }
+    if (state)
       await game.page.evaluate((s) => window.__game.setState(s), state);
     try {
       await game.page.evaluate(START2), clockRunning = !0;
       let ran = Date.now();
       await abortableSleep(warmMs), checkAbort();
-      let overlay = overlayMs ? await overlayOf(game.page, ran, overlayMs, signal) : void 0;
+      let overlay = overlayMs && !scenario?.menu ? await overlayOf(game.page, ran, overlayMs, signal) : void 0;
       if (checkAbort(), setup)
         await game.page.evaluate(setup), await abortableSleep(300);
-      checkAbort();
-      let { a, b, long } = await sample(game.page, (setup ? seconds : seconds * 2) * 1000, game, signal);
+      if (checkAbort(), scenario && overlay && !overlay.cleared)
+        throw Error("gameplay covered by overlay");
+      let gameplay = scenario && await (await Promise.resolve().then(() => (init_perf_scenario(), exports_perf_scenario))).during(game, scenario, signal), { a, b, long } = await sample(game.page, gameplay ? -1 : (setup ? seconds : seconds * 2) * 1000, game, signal);
+      if (gameplay && a.length + b.length < 4)
+        throw Error("too few gameplay frames");
       checkAbort();
       let all = sortNum([...a, ...b]), why = all.length ? "" : await game.page.evaluate(NO_FRAMES), paced = clock ? await pacedCost(game.page, clock, seconds * 2) : null, info = await game.page.evaluate(STOP2);
       clockRunning = !1, checkAbort();
@@ -8947,6 +9547,7 @@ function perf(game, budget, { seconds = 2, warmMs = 1000, state, clock, setup, u
         ...first && network === "fast-4g" && { firstSceneFrameMs: first.firstVisibleFrameMs ?? first.ms ?? 1 / 0 }
       };
       return {
+        ...gameplay && { gameplay: { ...gameplay, samples: all.length } },
         median: round2(median),
         p95: round2(pick(all, 0.95)),
         fps: Math.round(all.length / (all.reduce((s, x) => s + x, 0) / 1000)),
@@ -9242,8 +9843,8 @@ var init_perf = __esm(() => {
   KINDS2 = [["scripts", /\.m?js$/], ["models", /\.(glb|gltf|bin|fbx|obj|drc|usd[acz]?)$/], ["textures", /\.(png|jpe?g|webp|avif|gif|ktx2|basis|hdr|exr|dds)$/], ["fonts", /\.(woff2?|ttf|otf)$/]], CDP_KIND = { Script: "scripts", Image: "textures", Font: "fonts" };
 });
 
-import { existsSync as existsSync7, readFileSync as readFileSync8 } from "node:fs";
-import { basename as basename2, dirname as dirname7, join as join12, resolve as resolve7 } from "node:path";
+import { existsSync as existsSync8, readFileSync as readFileSync9, realpathSync as realpathSync7 } from "node:fs";
+import { basename as basename2, dirname as dirname7, isAbsolute as isAbsolute4, join as join14, relative as relative7, resolve as resolve9, sep as sep5 } from "node:path";
 async function utilPage(chrome) {
   let p = util && await util.catch(() => null);
   if (p && !p.isClosed() && p.browser().connected)
@@ -9306,19 +9907,35 @@ async function inPage(a) {
   }
   return { W, H, box, scale: +scale.toFixed(2), outW: out.width, outH: out.height, samples, compare, jpeg: out.toDataURL("image/jpeg", 0.85).split(",")[1] };
 }
+function isContainedInDir(rootReal, candidate) {
+  let real = realpathSync7(candidate), rel = relative7(rootReal, real);
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep5}`) && !isAbsolute4(rel);
+}
 function pictureFile(dir, f) {
-  let file = typeof f === "string" && f ? resolve7(dir, f) : "";
-  if (file && existsSync7(file))
-    return { file, name: f };
-  let base = typeof f === "string" && /^[\w-]{1,64}$/.test(f) && `${baselinePath(dir, f)}.png`;
-  if (base && existsSync7(base))
+  let rootAbs = resolve9(dir), rootReal = existsSync8(rootAbs) ? realpathSync7(rootAbs) : rootAbs;
+  if (typeof f === "string" && f) {
+    let file = resolve9(rootAbs, f);
+    if (existsSync8(file)) {
+      if (!isContainedInDir(rootReal, file))
+        throw Error(`reference: ${f} is outside ${dir}: give a path under cwd, or a baseline name from look { save }`);
+      return { file, name: f };
+    }
+    let lexRel = relative7(rootAbs, file);
+    if (lexRel === ".." || lexRel.startsWith(`..${sep5}`) || isAbsolute4(lexRel))
+      throw Error(`reference: ${f} is outside ${dir}: give a path under cwd, or a baseline name from look { save }`);
+  }
+  let base = typeof f === "string" && /^[\w-]{1,64}$/.test(f) && `${baselinePath(rootAbs, f)}.png`;
+  if (base && existsSync8(base)) {
+    if (!isContainedInDir(rootReal, base))
+      throw Error(`reference: ${f} is outside ${dir}: give a path under cwd, or a baseline name from look { save }`);
     return { file: base, name: `baseline ${f}` };
+  }
   throw Error(`reference: no file ${f ?? ""} under ${dir}: give the picture's path relative to cwd, or a baseline name from look { save }`);
 }
 function viewpoint(dir, file) {
-  for (let f of [join12(dir, "refs", "cameras.json"), join12(dirname7(file), "cameras.json")])
+  for (let f of [join14(dir, "refs", "cameras.json"), join14(dirname7(file), "cameras.json")])
     try {
-      let c = JSON.parse(readFileSync8(f, "utf8"))[basename2(file)];
+      let c = JSON.parse(readFileSync9(f, "utf8"))[basename2(file)];
       if (Array.isArray(c?.position))
         return c;
     } catch {}
@@ -9336,7 +9953,7 @@ async function reference(chrome, o, name = o.file) {
       throw Error("reference: crop is [left, top, right, bottom] in the picture's pixels, right > left and bottom > top");
     crop = [given[0], given[1], given[0] + given[2], given[1] + given[3]], notes.push(`crop ${JSON.stringify(given)} read as [x, y, width, height]: [${crop.join(", ")}].`);
   }
-  let page = await utilPage(chrome), pic = readFileSync8(o.file).toString("base64"), look = o.look ? readFileSync8(o.look).toString("base64") : null, r = await page.evaluate(inPage, { pic, look, crop, grid: o.grid ?? 0, sample: o.sample ?? [], panel: PANEL, channel: CHANNEL2, cells: N });
+  let page = await utilPage(chrome), pic = readFileSync9(o.file).toString("base64"), look = o.look ? readFileSync9(o.look).toString("base64") : null, r = await page.evaluate(inPage, { pic, look, crop, grid: o.grid ?? 0, sample: o.sample ?? [], panel: PANEL, channel: CHANNEL2, cells: N });
   if (!r.jpeg)
     throw Error(`reference: crop ${JSON.stringify(crop)} is outside the ${r.W} × ${r.H} picture`);
   if (crop && r.box.some((v, i) => v !== crop[i]))
@@ -17771,21 +18388,21 @@ var init_meshopt_simplifier = __esm(() => {
   }();
 });
 
-import { closeSync as closeSync3, existsSync as existsSync8, mkdirSync as mkdirSync7, openSync as openSync3, readFileSync as readFileSync9, readSync as readSync3, statSync as statSync5 } from "node:fs";
-import { basename as basename3, dirname as dirname8, extname as extname6, join as join13, relative as relative7, resolve as resolve8 } from "node:path";
+import { closeSync as closeSync4, existsSync as existsSync9, mkdirSync as mkdirSync8, openSync as openSync4, readFileSync as readFileSync10, readSync as readSync4, statSync as statSync6 } from "node:fs";
+import { basename as basename3, dirname as dirname8, extname as extname6, join as join15, relative as relative8, resolve as resolve10 } from "node:path";
 function withFile(path, fn) {
-  let fd = openSync3(path, "r");
+  let fd = openSync4(path, "r");
   try {
     return fn((pos, len) => {
       let b = Buffer.alloc(len);
-      return b.subarray(0, readSync3(fd, b, 0, len, pos));
+      return b.subarray(0, readSync4(fd, b, 0, len, pos));
     });
   } finally {
-    closeSync3(fd);
+    closeSync4(fd);
   }
 }
 function readGlb(file, at) {
-  let size = statSync5(file).size, h = at(0, 12);
+  let size = statSync6(file).size, h = at(0, 12);
   if (h.length < 12 || h.toString("latin1", 0, 4) !== "glTF")
     throw Error(`${file}: not a GLB (no glTF header)`);
   let version = h.readUInt32LE(4), length = h.readUInt32LE(8);
@@ -17820,7 +18437,7 @@ function readModel(file) {
     return readUsd(file);
   let glb = extname6(file).toLowerCase() === ".glb";
   return withFile(file, (at) => {
-    let { gltf, bin } = glb ? readGlb(file, at) : { gltf: JSON.parse(readFileSync9(file, "utf8")), bin: 0 };
+    let { gltf, bin } = glb ? readGlb(file, at) : { gltf: JSON.parse(readFileSync10(file, "utf8")), bin: 0 };
     if (!gltf.asset || Number(gltf.asset.version?.[0]) < 2)
       throw unloadable(file, "GLTFLoader reads glTF 2.0 and up, named in its asset.version");
     let decode = (u) => {
@@ -17829,11 +18446,11 @@ function readModel(file) {
       } catch {
         return u;
       }
-    }, uri = (u) => typeof u === "string" && !u.startsWith("data:") ? resolve8(dirname8(file), decode(u)) : null, external = [...gltf.buffers ?? [], ...gltf.images ?? []].map((x) => uri(x.uri)).filter((p) => !!p && existsSync8(p)), bytes = statSync5(file).size + external.reduce((n, p) => n + statSync5(p).size, 0), textureBytes = 0, textures = (gltf.images ?? []).map((img) => {
+    }, uri = (u) => typeof u === "string" && !u.startsWith("data:") ? resolve10(dirname8(file), decode(u)) : null, external = [...gltf.buffers ?? [], ...gltf.images ?? []].map((x) => uri(x.uri)).filter((p) => !!p && existsSync9(p)), bytes = statSync6(file).size + external.reduce((n, p) => n + statSync6(p).size, 0), textureBytes = 0, textures = (gltf.images ?? []).map((img) => {
       let loose = uri(img.uri), format = FORMAT2[img.mimeType] ?? (loose ? extname6(loose).slice(1).toLowerCase().replace(/^jpg$/, "jpeg") : "?"), ext = EXT[format], v = gltf.bufferViews?.[img.bufferView], size = [0, 0];
-      if (textureBytes += v?.byteLength ?? (loose && existsSync8(loose) ? statSync5(loose).size : 0), ext && glb && v && !gltf.buffers?.[v.buffer ?? 0]?.uri)
+      if (textureBytes += v?.byteLength ?? (loose && existsSync9(loose) ? statSync6(loose).size : 0), ext && glb && v && !gltf.buffers?.[v.buffer ?? 0]?.uri)
         size = imageSize(at, bin + (v.byteOffset ?? 0), ext);
-      else if (ext && loose && existsSync8(loose))
+      else if (ext && loose && existsSync9(loose))
         size = withFile(loose, (a) => imageSize(a, 0, ext));
       return { w: size[0], h: size[1], format };
     }), triangles = 0, lineOrPointPrims = 0, countMesh = (m) => {
@@ -17905,18 +18522,18 @@ function shrinkFix(rel, r, limit) {
   let over = r.bytes > limit.bytes, geometry = r.bytes - r.textureBytes, max = textureCap(r, limit.textures, over), room = limit.bytes - (max ? 0 : r.textureBytes), share = over && room > 0 && room < geometry ? r.triangles * room / geometry : r.triangles, fits = Math.min(limit.triangles ?? 1 / 0, share < r.triangles ? Math.floor(share / 1000) * 1000 || Math.floor(share) : share), triangles = fits >= 1 && fits < r.triangles ? fits : 0;
   if (!max && !triangles && (r.glb || !limit.glb))
     return r.textures.some((t) => t.format === "ktx2") ? `Fix: ${AT_SOURCE}` : null;
-  let out = join13(dirname8(rel), `${basename3(rel, extname6(rel))}-opt.glb`), args = [...max ? [`textures: ${max}`] : [], ...triangles ? [`triangles: ${triangles}`] : []].join(", "), gives = [...max ? [`each texture at most ${max} px (WebP; textures: false drops them)`] : [], ...triangles ? [`about ${triangles.toLocaleString("en-US")} triangles`] : []].join(" and ");
+  let out = join15(dirname8(rel), `${basename3(rel, extname6(rel))}-opt.glb`), args = [...max ? [`textures: ${max}`] : [], ...triangles ? [`triangles: ${triangles}`] : []].join(", "), gives = [...max ? [`each texture at most ${max} px (WebP; textures: false drops them)`] : [], ...triangles ? [`about ${triangles.toLocaleString("en-US")} triangles`] : []].join(" and ");
   return `Fix: \`model_audit\` { path: ${JSON.stringify(rel)}, shrink: ${args ? `{ ${args} }` : "{}"} } writes ${out}${gives && ` with ${gives}`}; then \`look\` compare against a look saved before (save).`;
 }
 function extensionFix(rel, unsupported) {
-  let rest = unsupported.filter((e) => e !== "KHR_materials_pbrSpecularGlossiness"), arg = (p) => /^[\w./][\w./-]*$/.test(p) ? p : `'${join13(".", p).replace(/^-/, "./-").replace(/'/g, "'\\''")}'`, out = join13(dirname8(rel), `${basename3(rel, extname6(rel))}-metalrough.glb`);
+  let rest = unsupported.filter((e) => e !== "KHR_materials_pbrSpecularGlossiness"), arg = (p) => /^[\w./][\w./-]*$/.test(p) ? p : `'${join15(".", p).replace(/^-/, "./-").replace(/'/g, "'\\''")}'`, out = join15(dirname8(rel), `${basename3(rel, extname6(rel))}-metalrough.glb`);
   return `Fix: ${[
     ...rest.length < unsupported.length ? [`\`npx @gltf-transform/cli metalrough ${arg(rel)} ${arg(out)}\` converts its KHR_materials_pbrSpecularGlossiness materials to the metal and roughness three.js reads`] : [],
     ...rest.length ? [`export it again without ${rest.join(", ")}`] : []
   ].join("; ")}.`;
 }
 function pageFix(cwd, file, textures, excess) {
-  let rel = relative7(cwd, file);
+  let rel = relative8(cwd, file);
   if (USD.test(rel))
     return `Fix: ${CONVERT(rel)}`;
   try {
@@ -17930,17 +18547,17 @@ function heavyPick(cwd, file, r) {
   let budget = BUDGETS.site.assetMB, MB = mb(r.bytes);
   if (MB <= budget || USD.test(file))
     return null;
-  let rel = relative7(cwd, file), out = join13(dirname8(rel), `${basename3(rel, extname6(rel))}-opt.glb`), triangles = Math.max(1000, Math.round(r.triangles * (budget / 4) / MB / 1000) * 1000), max = textureCap(r, 1024, !0), args = [...max ? [`textures: ${max}`] : [], ...triangles < r.triangles ? [`triangles: ${triangles}`] : []].join(", ");
+  let rel = relative8(cwd, file), out = join15(dirname8(rel), `${basename3(rel, extname6(rel))}-opt.glb`), triangles = Math.max(1000, Math.round(r.triangles * (budget / 4) / MB / 1000) * 1000), max = textureCap(r, 1024, !0), args = [...max ? [`textures: ${max}`] : [], ...triangles < r.triangles ? [`triangles: ${triangles}`] : []].join(", ");
   return `${rel} is ${MB} MB, over the ${budget} MB site budget for all of a page's assets on its own${r.draco || !args ? `; ${AT_SOURCE}` : `: \`model_audit\` { path: ${JSON.stringify(rel)}, shrink: { ${args} } } writes ${out} smaller (then check it with \`look\`).`}`;
 }
 function assetsText(cwd, path, target) {
   if (!TARGETS[target])
     throw Error(`target must be one of ${Object.keys(TARGETS).join(", ")}`);
-  let abs = resolve8(cwd, path), files = statSync5(abs).isDirectory() ? assetFiles(abs).map((f) => f.path).filter((f) => /\.gl(b|tf)$/i.test(f) || USD.test(f)) : [abs];
+  let abs = resolve10(cwd, path), files = statSync6(abs).isDirectory() ? assetFiles(abs).map((f) => f.path).filter((f) => /\.gl(b|tf)$/i.test(f) || USD.test(f)) : [abs];
   if (!files.length)
     throw Error(`no .glb, .gltf or USD file under ${path}`);
   return files.map((f) => {
-    let rel = relative7(cwd, f), r;
+    let rel = relative8(cwd, f), r;
     try {
       r = readModel(f);
     } catch (e) {
@@ -17961,7 +18578,7 @@ function assetsText(cwd, path, target) {
 `);
 }
 async function shrink(file, o, chrome) {
-  let before = readModel(file), out = o.out ?? join13(dirname8(file), `${basename3(file, extname6(file))}-opt.glb`);
+  let before = readModel(file), out = o.out ?? join15(dirname8(file), `${basename3(file, extname6(file))}-opt.glb`);
   if (before.draco)
     throw Error(`model_audit: ${basename3(file)} is Draco-compressed, which shrink cannot decode; shrink the source model before its Draco step`);
   if (typeof o.textures === "number" && !(o.textures >= 1))
@@ -18002,7 +18619,7 @@ async function shrink(file, o, chrome) {
     if (webp)
       doc.createExtension(EXTTextureWebP).setRequired(!0);
   }
-  return mkdirSync7(dirname8(out), { recursive: !0 }), await io.write(out, doc), { out, before, after: readModel(out) };
+  return mkdirSync8(dirname8(out), { recursive: !0 }), await io.write(out, doc), { out, before, after: readModel(out) };
 }
 function dropNodes(doc, names) {
   let nodes = doc.getRoot().listNodes(), named = (n, name) => n.getName() === name || threeName(n.getName()) === name;
@@ -18065,7 +18682,7 @@ async function decimate(doc, ratio) {
     }
 }
 function shrinkText(cwd, file, s, target) {
-  return [`Before: ${factsLine(relative7(cwd, file), s.before)}`, `After: ${factsLine(relative7(cwd, s.out), s.after)}`, verdict(s.after, target)].join(`
+  return [`Before: ${factsLine(relative8(cwd, file), s.before)}`, `After: ${factsLine(relative8(cwd, s.out), s.after)}`, verdict(s.after, target)].join(`
 `);
 }
 var THREE_EXTENSIONS, unloadable = (file, why) => Error(`${file}: three.js cannot load it: ${why}`), FORMAT2, EXT, TARGETS, mb = (bytes) => +(bytes / 1048576).toFixed(2), texSide = (t, target) => target === "shopify" ? Math.max(t.w, t.h) : Math.round(Math.sqrt(t.w * t.h)), CONVERT = (rel) => `convert ${rel} to GLB (Blender's USD import, then its glTF export; or usd2gltf), which \`model_audit\` shrink can then make smaller.`, resizable = (r) => Math.max(0, ...r.textures.filter((t) => t.format !== "ktx2").map((t) => t.w ? Math.max(t.w, t.h) : 1 / 0)), textureCap = (r, cap, over) => {
@@ -18112,11 +18729,11 @@ var init_glb = __esm(() => {
   TARGETS = { site: BUDGETS.site, shopify: { assetMB: 4, textureMax: 2048 } };
 });
 
-import { closeSync as closeSync4, constants, existsSync as existsSync9, fstatSync, linkSync, lstatSync as lstatSync3, mkdirSync as mkdirSync8, mkdtempSync, openSync as openSync4, readFileSync as readFileSync10, realpathSync as realpathSync5, rmSync as rmSync5, statSync as statSync6, unlinkSync, writeFileSync as writeFileSync7, writeSync } from "node:fs";
-import { createHash as createHash3, randomUUID } from "node:crypto";
+import { closeSync as closeSync5, constants, existsSync as existsSync10, fstatSync, linkSync, lstatSync as lstatSync4, mkdirSync as mkdirSync9, mkdtempSync as mkdtempSync2, openSync as openSync5, readFileSync as readFileSync11, realpathSync as realpathSync8, rmSync as rmSync6, statSync as statSync7, unlinkSync, writeFileSync as writeFileSync7, writeSync } from "node:fs";
+import { createHash as createHash4, randomUUID as randomUUID2 } from "node:crypto";
 import { tmpdir } from "node:os";
-import { basename as basename4, dirname as dirname9, extname as extname7, isAbsolute as isAbsolute4, join as join14, relative as relative8, resolve as resolve9, sep as sep3 } from "node:path";
-import { harnessDir as harnessDir4, locked as locked2 } from "./state.js";
+import { basename as basename4, dirname as dirname9, extname as extname7, isAbsolute as isAbsolute5, join as join16, relative as relative9, resolve as resolve11, sep as sep6 } from "node:path";
+import { harnessDir as harnessDir4, locked as locked3 } from "./state.js";
 function resolveAssetApi(env = process.env) {
   let configured = env.PAPRIKA3D_ASSET_API?.trim();
   if (isEnterprise(env)) {
@@ -18131,7 +18748,7 @@ function resolveAssetApi(env = process.env) {
 }
 function readSourcing(cwd) {
   try {
-    let j = JSON.parse(readFileSync10(join14(cwd, "paprika3d", SOURCING), "utf8"));
+    let j = JSON.parse(readFileSync11(join16(cwd, "paprika3d", SOURCING), "utf8"));
     return { searches: j.searches ?? [], built: j.built ?? [], hinted: j.hinted };
   } catch {
     return { searches: [], built: [] };
@@ -18140,7 +18757,7 @@ function readSourcing(cwd) {
 function logSourcing(cwd, change, read) {
   try {
     let s = read ?? readSourcing(cwd);
-    change(s), writeFileSync7(join14(harnessDir4(cwd), SOURCING), JSON.stringify(s, null, 1) + `
+    change(s), writeFileSync7(join16(harnessDir4(cwd), SOURCING), JSON.stringify(s, null, 1) + `
 `);
   } catch {}
 }
@@ -18164,49 +18781,49 @@ async function get(url, init = {}, ms = 30000) {
   return r;
 }
 function within2(cwd, path) {
-  let root = realpathSync5(cwd);
+  let root = realpathSync8(cwd);
   for (let at = path;; at = dirname9(at)) {
-    if (!lstatSync3(at, { throwIfNoEntry: !1 }))
+    if (!lstatSync4(at, { throwIfNoEntry: !1 }))
       continue;
     let rel = "..";
     try {
-      rel = relative8(root, realpathSync5(at));
+      rel = relative9(root, realpathSync8(at));
     } catch {}
-    if (rel.split(sep3)[0] !== ".." && !isAbsolute4(rel))
+    if (rel.split(sep6)[0] !== ".." && !isAbsolute5(rel))
       return;
-    throw Error(`pick: ${relative8(cwd, at)} is outside the project (${cwd}) or links out of it, so nothing is written there: replace the link with a real folder or file, then pick again.`);
+    throw Error(`pick: ${relative9(cwd, at)} is outside the project (${cwd}) or links out of it, so nothing is written there: replace the link with a real folder or file, then pick again.`);
   }
 }
 function holds2(cwd, { dest, bytes }) {
-  if (within2(cwd, dest), !lstatSync3(dest, { throwIfNoEntry: !1 }))
+  if (within2(cwd, dest), !lstatSync4(dest, { throwIfNoEntry: !1 }))
     return !1;
   let same = !1;
   try {
-    same = readFileSync10(dest).equals(bytes);
+    same = readFileSync11(dest).equals(bytes);
   } catch {}
   if (same)
     return !0;
-  throw Error(`pick: ${relative8(cwd, dest)} already exists and holds something else, which pick never overwrites: move, rename or delete it, then pick again.`);
+  throw Error(`pick: ${relative9(cwd, dest)} already exists and holds something else, which pick never overwrites: move, rename or delete it, then pick again.`);
 }
 function anchor(cwd, dir) {
-  within2(cwd, dir), mkdirSync8(dir, { recursive: !0 }), within2(cwd, dir);
-  let real = realpathSync5(dir), { dev, ino } = lstatSync3(real, { bigint: !0 });
+  within2(cwd, dir), mkdirSync9(dir, { recursive: !0 }), within2(cwd, dir);
+  let real = realpathSync8(dir), { dev, ino } = lstatSync4(real, { bigint: !0 });
   return { real, dev, ino };
 }
 function create2(cwd, a, path, bytes) {
-  let fd = openSync4(path, "wx"), made, done = !1;
+  let fd = openSync5(path, "wx"), made, done = !1;
   try {
     let { dev, ino } = fstatSync(fd, { bigint: !0 });
-    if (made = { path, dev, ino }, !still(a) || !same(made, lstatSync3(path, BIG)))
-      throw Error(`pick: ${relative8(realpathSync5(cwd), a.real) || "the project folder"} was moved, or replaced by a link, while the pick was being written, so nothing is written there: pick again.`);
+    if (made = { path, dev, ino }, !still(a) || !same(made, lstatSync4(path, BIG)))
+      throw Error(`pick: ${relative9(realpathSync8(cwd), a.real) || "the project folder"} was moved, or replaced by a link, while the pick was being written, so nothing is written there: pick again.`);
     return writeFileSync7(fd, bytes), done = !0, made;
   } finally {
-    if (closeSync4(fd), !done && made)
+    if (closeSync5(fd), !done && made)
       unmake(made);
   }
 }
 function place(cwd, a, o) {
-  let to = join14(a.real, basename4(o.dest)), tmp = create2(cwd, a, join14(a.real, `.${basename4(o.dest)}.${randomUUID()}.tmp`), o.bytes);
+  let to = join16(a.real, basename4(o.dest)), tmp = create2(cwd, a, join16(a.real, `.${basename4(o.dest)}.${randomUUID2()}.tmp`), o.bytes);
   try {
     return linkSync(tmp.path, to), { ...tmp, path: to, bytes: o.bytes };
   } catch (e) {
@@ -18224,32 +18841,32 @@ function place(cwd, a, o) {
   }
 }
 function openCredits(cwd, dir) {
-  let a = anchor(cwd, dir), path = join14(a.real, "CREDITS.md"), flags = constants.O_RDWR | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0), fd, made, why = "";
+  let a = anchor(cwd, dir), path = join16(a.real, "CREDITS.md"), flags = constants.O_RDWR | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0), fd, made, why = "";
   try {
     try {
-      fd = openSync4(path, flags);
+      fd = openSync5(path, flags);
     } catch (e) {
       if (e.code !== "ENOENT")
         throw e;
-      made = { ...create2(cwd, a, path, new Uint8Array), bytes: new Uint8Array }, fd = openSync4(path, flags);
+      made = { ...create2(cwd, a, path, new Uint8Array), bytes: new Uint8Array }, fd = openSync5(path, flags);
     }
     let s = fstatSync(fd, { bigint: !0 });
-    if (s.isFile() && Number(s.nlink) === 1 && same(s, lstatSync3(path, BIG)) && still(a))
+    if (s.isFile() && Number(s.nlink) === 1 && same(s, lstatSync4(path, BIG)) && still(a))
       return { fd, made };
   } catch (e) {
     why = `: ${reason(e)}`;
   }
   if (fd !== void 0)
-    closeSync4(fd);
+    closeSync5(fd);
   if (made)
     unmake(made);
-  throw Error(`pick: ${relative8(cwd, join14(dir, "CREDITS.md"))} is not a plain file of its own (a folder, a link, or a file with a second name${why}), so no credit is appended to it and nothing was written: move or replace it, then pick again.`);
+  throw Error(`pick: ${relative9(cwd, join16(dir, "CREDITS.md"))} is not a plain file of its own (a folder, a link, or a file with a second name${why}), so no credit is appended to it and nothing was written: move or replace it, then pick again.`);
 }
 function save(cwd, dir, files, credit) {
-  let home = anchor(cwd, join14(cwd, "paprika3d")).real;
-  return harnessDir4(cwd), locked2(join14(home, "assets"), () => {
+  let home = anchor(cwd, join16(cwd, "paprika3d")).real;
+  return harnessDir4(cwd), locked3(join16(home, "assets"), () => {
     if (credit)
-      within2(cwd, join14(dir, "CREDITS.md"));
+      within2(cwd, join16(dir, "CREDITS.md"));
     let todo = files.filter((o) => !holds2(cwd, o)), made = [], folders = /* @__PURE__ */ new Map, credits = credit ? openCredits(cwd, dir) : void 0, done = !1;
     try {
       for (let o of todo) {
@@ -18260,7 +18877,7 @@ function save(cwd, dir, files, credit) {
           made.push(m);
       }
       if (credits) {
-        let old = readFileSync10(credits.fd, "utf8");
+        let old = readFileSync11(credits.fd, "utf8");
         if (!`${old}
 `.includes(credit))
           writeSync(credits.fd, (old && !old.endsWith(`
@@ -18270,7 +18887,7 @@ function save(cwd, dir, files, credit) {
       done = !0;
     } finally {
       if (credits)
-        closeSync4(credits.fd);
+        closeSync5(credits.fd);
       if (!done) {
         for (let m of made.reverse())
           unmake(m);
@@ -18281,12 +18898,12 @@ function save(cwd, dir, files, credit) {
   });
 }
 async function untextured(model) {
-  let tmp = mkdtempSync(join14(tmpdir(), "paprika3d-pick-"));
+  let tmp = mkdtempSync2(join16(tmpdir(), "paprika3d-pick-"));
   try {
-    let src = join14(tmp, "in.glb"), out = join14(tmp, "out.glb");
-    return writeFileSync7(src, model), await shrink(src, { textures: !1, out }), readFileSync10(out);
+    let src = join16(tmp, "in.glb"), out = join16(tmp, "out.glb");
+    return writeFileSync7(src, model), await shrink(src, { textures: !1, out }), readFileSync11(out);
   } finally {
-    rmSync5(tmp, { recursive: !0, force: !0 });
+    rmSync6(tmp, { recursive: !0, force: !0 });
   }
 }
 async function drawSheet(pics, cell) {
@@ -18310,10 +18927,10 @@ async function contactSheet(chrome, urls) {
   return page.evaluate(drawSheet, pics, CELL);
 }
 function lookFilters(cwd) {
-  let file = join14(cwd, "LOOK.md");
-  if (!existsSync9(file))
+  let file = join16(cwd, "LOOK.md");
+  if (!existsSync10(file))
     return {};
-  let line = readFileSync10(file, "utf8").match(/^## Assets[ \t]*\n([^\n]*)/m)?.[1] ?? "", style = line.match(/\bstyle:\s*([a-z-]+)/i)?.[1]?.toLowerCase(), tris = Number(line.match(/\bmaxTris:?\s*([\d,]+)/i)?.[1]?.replace(/,/g, ""));
+  let line = readFileSync11(file, "utf8").match(/^## Assets[ \t]*\n([^\n]*)/m)?.[1] ?? "", style = line.match(/\bstyle:\s*([a-z-]+)/i)?.[1]?.toLowerCase(), tris = Number(line.match(/\bmaxTris:?\s*([\d,]+)/i)?.[1]?.replace(/,/g, ""));
   return { ...style && STYLES.includes(style) ? { style } : {}, ...tris > 0 ? { maxTris: tris } : {} };
 }
 function proceduralSkillHint(text) {
@@ -18334,14 +18951,29 @@ async function search(q, agent, cwd, chrome) {
   let manifestPath = process.env.PAPRIKA3D_ASSET_MANIFEST?.trim();
   if (manifestPath)
     return searchLocalManifest(manifestPath, q, cwd, chrome);
-  let kind = q.kind ?? "model", not = q.not ?? [], key = `${kind}:${q.query}:${q.image ? createHash3("sha1").update(q.image).digest("hex") : ""}`;
-  if (!q.query && !q.image)
+  let kind = q.kind ?? "model", not = q.not ?? [], hasStyleRef = Boolean(q.styleRef || q.styleRefImage);
+  if (!q.query && !q.image && !hasStyleRef)
     throw Error('query is needed: what you want, e.g. "wooden barrel"; or an image of it');
   if (kind === "sprite")
     throw Error("sprite search requires a local asset pack manifest (PAPRIKA3D_ASSET_MANIFEST); the hosted library serves model, texture, and hdri");
   if (q.image && kind !== "model")
     throw Error("image search is for models only: give textures and HDRIs a query");
-  let to = q.save && cwd ? savePath(cwd, q.save) : void 0;
+  if (hasStyleRef && kind !== "model")
+    throw Error("styleRef is for models only: give textures and HDRIs a query");
+  if (q.styleRef && q.image)
+    throw Error("use either image or styleRef, not both");
+  if (q.styleRef && !q.query)
+    throw Error("styleRef with a model id needs query (what object you want in that style)");
+  let resolvedStyleUid = q.styleRef;
+  if (resolvedStyleUid) {
+    let known = [.../* @__PURE__ */ new Set([...seen.keys(), ...cwd ? Object.keys(projectHits(cwd)) : []])];
+    if (!known.includes(resolvedStyleUid)) {
+      let m = known.filter((k) => k.startsWith(resolvedStyleUid));
+      if (m.length === 1)
+        resolvedStyleUid = m[0];
+    }
+  }
+  let styleKey = q.styleRefImage ? `img:${q.styleRefImage.hash}` : resolvedStyleUid ? `uid:${resolvedStyleUid}` : "", weightKey = hasStyleRef && q.styleWeight !== void 0 ? `@${q.styleWeight}` : "", key = `${kind}:${q.query ?? ""}:${q.image ? createHash4("sha1").update(q.image).digest("hex") : ""}:${styleKey}${weightKey}`, to = q.save && cwd ? savePath(cwd, q.save) : void 0;
   if (to && !chrome)
     throw Error("save writes the contact sheet, and sheet: false leaves it out: drop one of them");
   for (let id of not) {
@@ -18353,8 +18985,17 @@ async function search(q, agent, cwd, chrome) {
   if (q.image) {
     let r = await (await get(`${resolveAssetApi()}/similar?${qs({ q: q.query, k: Math.min(100, 5 + skip.length), ...filters })}`, { method: "POST", headers: { "x-agent-model": agent, "content-type": "image/jpeg" }, body: Buffer.from(q.image, "base64") })).json();
     hits = r.hits.map((m) => ({ kind: "model", sid: r.search_id, m }));
+  } else if (q.styleRefImage) {
+    let body = Buffer.from(q.styleRefImage.data);
+    if (q.query) {
+      let r = await (await get(`${resolveAssetApi()}/pick?${qs({ q: q.query, by: "style", weight: q.styleWeight, ...filters, exclude: skip.join(",") || void 0 })}`, { method: "POST", headers: { "x-agent-model": agent, "content-type": q.styleRefImage.mime }, body })).json();
+      hits = (r.candidates ?? r.hits).map((m) => ({ kind: "model", sid: r.search_id, m }));
+    } else {
+      let r = await (await get(`${resolveAssetApi()}/similar?${qs({ by: "style", weight: q.styleWeight, k: Math.min(100, 5 + skip.length), ...filters })}`, { method: "POST", headers: { "x-agent-model": agent, "content-type": q.styleRefImage.mime }, body })).json();
+      hits = r.hits.map((m) => ({ kind: "model", sid: r.search_id, m }));
+    }
   } else if (kind === "model") {
-    let r = await api(`/pick?${qs({ q: q.query, ...filters, exclude: skip.join(",") || void 0 })}`, agent);
+    let r = await api(`/pick?${qs({ q: q.query, ...filters, style_ref: resolvedStyleUid, ref_by: resolvedStyleUid ? "style" : void 0, style_weight: resolvedStyleUid ? q.styleWeight : void 0, exclude: skip.join(",") || void 0 })}`, agent);
     hits = r.candidates.map((m) => ({ kind, sid: r.search_id, m }));
   } else
     hits = (await api(`/${kind === "texture" ? "textures" : "hdris"}/search?${qs({ q: q.query, k: 5 + skip.length })}`, agent)).hits.map((m) => ({ kind, m }));
@@ -18368,7 +19009,7 @@ async function search(q, agent, cwd, chrome) {
     seen.set(idOf(h), h);
   try {
     if (cwd)
-      writeFileSync7(join14(harnessDir4(cwd), HITS), JSON.stringify({ ...projectHits(cwd), ...Object.fromEntries(hits.map((h) => [idOf(h), { kind: h.kind, sid: h.kind === "model" ? h.sid : void 0 }])) }));
+      writeFileSync7(join16(harnessDir4(cwd), HITS), JSON.stringify({ ...projectHits(cwd), ...Object.fromEntries(hits.map((h) => [idOf(h), { kind: h.kind, sid: h.kind === "model" ? h.sid : void 0 }])) }));
   } catch {}
   if (shown2.set(key, [...shown2.get(key) ?? [], ...hits.map(idOf)]), cwd && kind === "model")
     logSourcing(cwd, (s) => {
@@ -18391,12 +19032,12 @@ No contact sheet: ${reason(e)}` };
   }
   if (!to)
     return { text, sheet };
-  return mkdirSync8(dirname9(to), { recursive: !0 }), writeFileSync7(to, Buffer.from(sheet, "base64")), { text: `${text}
-Saved the contact sheet to ${relative8(cwd, to)}, numbered as the lines are.`, sheet };
+  return mkdirSync9(dirname9(to), { recursive: !0 }), writeFileSync7(to, Buffer.from(sheet, "base64")), { text: `${text}
+Saved the contact sheet to ${relative9(cwd, to)}, numbered as the lines are.`, sheet };
 }
 function savePath(cwd, path) {
-  let to = resolve9(cwd, path), rel = relative8(cwd, to);
-  if (!rel || rel.split(sep3)[0] === ".." || resolve9(rel) === rel)
+  let to = resolve11(cwd, path), rel = relative9(cwd, to);
+  if (!rel || rel.split(sep6)[0] === ".." || resolve11(rel) === rel)
     throw Error(`save: ${path} is outside the project (${cwd}); give a path under it, e.g. refs/assets/barrel.jpg`);
   if (!/\.jpe?g$/i.test(to))
     throw Error("save: the contact sheet is a JPEG; give a .jpg path, e.g. refs/assets/barrel.jpg");
@@ -18413,7 +19054,7 @@ async function pick2(id, kind, cwd, agent, height, textures, format, snippet) {
     throw Error(`pick: "${id}" matches ${ids.slice(0, 5).join(", ")}${ids.length > 5 ? ` and ${ids.length - 5} more` : ""}: give the whole id`);
   let full = ids[0] ?? id, was = ids.length ? seen.get(full) ?? file[full] : { kind }, isShortPrefix = !ids.length && (full.length < 16 || /^[0-9a-f]{4,31}$/i.test(full)), h = seen.get(full) ?? { ...was, m: await api(`/${was.kind === "model" ? "asset" : was.kind === "texture" ? "textures" : "hdris"}/${encodeURIComponent(full)}`, agent).catch((e) => {
     throw String(e?.message).startsWith("asset library answered 404") ? Error(isShortPrefix ? `pick: no shown hit in this project starts with "${full}". Search by what it is (\`query\`) and pick from the hits, or give the full id.` : `pick: ${full} is not in the library. ${was.kind === "model" ? "Its models are a filtered subset of Objaverse's 2022 Sketchfab snapshot, so a model published later, or one the filter left out, has no id here" : `No ${was.kind === "texture" ? "texture" : "HDRI sky"} has that id`}: search by what it is (\`query\`) and pick from the hits.`) : e;
-  }) }, vite = isVite(cwd), dir = join14(cwd, vite ? "public" : "", "assets"), base = vite ? "three/examples/jsm" : "three/addons", url = (file) => relative8(dir, file).split("\\").join("/"), saved = [], code = [], where = "", heavy = null;
+  }) }, vite = isVite(cwd), dir = join16(cwd, vite ? "public" : "", "assets"), base = vite ? "three/examples/jsm" : "three/addons", url = (file) => relative9(dir, file).split("\\").join("/"), saved = [], code = [], where = "", heavy = null;
   if (snippet === "r3f" && (h.kind !== "model" || format === "usd" || !h.m.glb_url))
     throw Error('pick: snippet: "r3f" requires a GLB model');
   if (h.kind === "model") {
@@ -18422,10 +19063,10 @@ async function pick2(id, kind, cwd, agent, height, textures, format, snippet) {
       throw Error(`pick: ${m.uid} has no USD file; pick it without format for its GLB`);
     if (usd && textures === !1)
       throw Error('pick: textures: false rewrites a GLB; give format: "glb" or leave textures out');
-    let file = join14(dir, `${slug(m.name)}-${m.uid.slice(0, 6)}${textures === !1 ? "-no-textures" : ""}${usd ? src.match(/\.usd[acz]?$/i)?.[0] ?? ".usdz" : ".glb"}`), v = varName(m.name), got = await fetched(src);
+    let file = join16(dir, `${slug(m.name)}-${m.uid.slice(0, 6)}${textures === !1 ? "-no-textures" : ""}${usd ? src.match(/\.usd[acz]?$/i)?.[0] ?? ".usdz" : ".glb"}`), v = varName(m.name), got = await fetched(src);
     if (await save(cwd, dir, [{ dest: file, bytes: textures === !1 ? await untextured(got) : got }], `- ${m.name}: ${m.attribution}
 `), textures === !1)
-      where = `${relative8(cwd, file)} without its textures`;
+      where = `${relative9(cwd, file)} without its textures`;
     saved.push(file);
     try {
       heavy = heavyPick(cwd, file, readModel(file));
@@ -18475,21 +19116,21 @@ async function pick2(id, kind, cwd, agent, height, textures, format, snippet) {
         `${v}Mixer.clipAction(${v}.animations[0]).play(); // ${v}Mixer.update(dt) each frame; ${v}.animations holds every clip by name`
       ] : []);
   } else if (h.kind === "texture") {
-    let m = h.m, folder = join14(dir, "textures", m.tid), maps = Object.keys(m.maps).filter((k) => SLOTS[k] && m.maps[k]["1k"]), out = [];
+    let m = h.m, folder = join16(dir, "textures", m.tid), maps = Object.keys(m.maps).filter((k) => SLOTS[k] && m.maps[k]["1k"]), out = [];
     for (let k of maps)
-      out.push({ dest: join14(folder, k + (m.maps[k]["1k"].match(/\.\w+$/)?.[0] ?? ".webp")), bytes: await fetched(m.maps[k]["1k"]) });
-    await save(cwd, dir, out), saved.push(...out.map((o) => o.dest)), where = `${relative8(cwd, folder)}/: ${maps.join(", ")}`;
+      out.push({ dest: join16(folder, k + (m.maps[k]["1k"].match(/\.\w+$/)?.[0] ?? ".webp")), bytes: await fetched(m.maps[k]["1k"]) });
+    await save(cwd, dir, out), saved.push(...out.map((o) => o.dest)), where = `${relative9(cwd, folder)}/: ${maps.join(", ")}`;
     let [w, d] = m.size_m ?? [1, 1];
     code.push(`const ${varName(m.name)} = (() => {`, "  const loadMap = (file, srgb) => {", `    const t = new THREE.TextureLoader().load(${JSON.stringify(`assets/${url(folder)}/`)} + file);`, "    t.wrapS = t.wrapT = THREE.RepeatWrapping;", `    t.repeat.set(10 / ${num2(w)}, 10 / ${num2(d)}); // a 10 × 10 m surface with 0-1 UVs; with UVs in metres, 1 / ${num2(w)}`, "    if (srgb) t.colorSpace = THREE.SRGBColorSpace; // colour map only", "    return t;", "  };", "  return new THREE.MeshStandardMaterial({", ...saved.map((f, i) => `    ${SLOTS[maps[i]]}: loadMap(${JSON.stringify(url(f).split("/").pop())}${maps[i] === "basecolor" ? ", true" : ""}),`), maps.includes("metalness") ? "    metalness: 1, // the map sets it" : null, maps.includes("opacity") ? "    alphaTest: 0.5," : null, "  });", "})();");
   } else {
-    let m = h.m, src = m.urls["1k"] ?? Object.values(m.urls)[0], ext = src.match(/\.(\w+)$/)?.[1] ?? "hdr", file = join14(dir, "hdri", `${m.hid}.${ext}`);
+    let m = h.m, src = m.urls["1k"] ?? Object.values(m.urls)[0], ext = src.match(/\.(\w+)$/)?.[1] ?? "hdr", file = join16(dir, "hdri", `${m.hid}.${ext}`);
     await save(cwd, dir, [{ dest: file, bytes: await fetched(src) }]), saved.push(file);
-    let loaders = join14(cwd, "node_modules", "three", "examples", "jsm", "loaders"), L = ext === "exr" ? "EXRLoader" : !existsSync9(join14(loaders, "HDRLoader.js")) && existsSync9(join14(loaders, "RGBELoader.js")) ? "RGBELoader" : "HDRLoader";
+    let loaders = join16(cwd, "node_modules", "three", "examples", "jsm", "loaders"), L = ext === "exr" ? "EXRLoader" : !existsSync10(join16(loaders, "HDRLoader.js")) && existsSync10(join16(loaders, "RGBELoader.js")) ? "RGBELoader" : "HDRLoader";
     code.push(`import { ${L} } from "${base}/loaders/${L}.js";`, "", "{", "  const pmrem = new THREE.PMREMGenerator(renderer);", `  const sky = await new ${L}().loadAsync(${JSON.stringify(`assets/${url(file)}`)});`, "  scene.environment = pmrem.fromEquirectangular(sky).texture;", "  sky.mapping = THREE.EquirectangularReflectionMapping;", "  scene.background = sky; // the sky as backdrop; leave this line out to keep your own", "  pmrem.dispose();", "}");
   }
   return [
     ...full === id ? [] : [`Picked ${full}, the one shown id that starts with "${id}".`],
-    `Saved ${where || relative8(cwd, saved[0])} (${h.m.name}, ${h.m.license})${h.kind === "model" ? `; credited in ${relative8(cwd, join14(dir, "CREDITS.md"))}` : ""}`,
+    `Saved ${where || relative9(cwd, saved[0])} (${h.m.name}, ${h.m.license})${h.kind === "model" ? `; credited in ${relative9(cwd, join16(dir, "CREDITS.md"))}` : ""}`,
     ...vite || h.kind === "texture" ? [] : ["If the import map has no `three/addons/`, map it to three's `examples/jsm/` folder."],
     ...heavy ? [heavy] : [],
     snippet === "r3f" ? "```jsx" : "```js",
@@ -18499,34 +19140,34 @@ async function pick2(id, kind, cwd, agent, height, textures, format, snippet) {
 `);
 }
 function loadLocalManifest(rawPath) {
-  let manifestFile = resolve9(rawPath);
-  if (!existsSync9(manifestFile))
+  let manifestFile = resolve11(rawPath);
+  if (!existsSync10(manifestFile))
     throw Error(`local asset manifest not found: ${manifestFile}`);
-  if (statSync6(manifestFile).isDirectory())
-    manifestFile = join14(manifestFile, "pack.json");
-  if (!existsSync9(manifestFile))
+  if (statSync7(manifestFile).isDirectory())
+    manifestFile = join16(manifestFile, "pack.json");
+  if (!existsSync10(manifestFile))
     throw Error(`local asset manifest not found: ${manifestFile}`);
   let parsed;
   try {
-    parsed = JSON.parse(readFileSync10(manifestFile, "utf8"));
+    parsed = JSON.parse(readFileSync11(manifestFile, "utf8"));
   } catch (e) {
     throw Error(`local asset manifest is not valid JSON (${manifestFile}): ${reason(e)}`);
   }
   let m = parsed;
   if (!m || typeof m !== "object" || m.v !== 1 || !Array.isArray(m.slots))
     throw Error(`local asset manifest ${manifestFile} must be a v1 pack.json with a slots array`);
-  return { manifest: m, packDirReal: realpathSync5(dirname9(manifestFile)) };
+  return { manifest: m, packDirReal: realpathSync8(dirname9(manifestFile)) };
 }
 function resolveLocalPackFile(packDirReal, relFile) {
-  if (typeof relFile !== "string" || !relFile || relFile.includes("\\") || relFile.includes("\x00") || isAbsolute4(relFile) || relFile.startsWith("/"))
+  if (typeof relFile !== "string" || !relFile || relFile.includes("\\") || relFile.includes("\x00") || isAbsolute5(relFile) || relFile.startsWith("/"))
     throw Error(`local asset manifest: unsafe asset path "${relFile}"`);
   if (relFile.split("/").some((p) => p === "" || p === "." || p === ".."))
     throw Error(`local asset manifest: unsafe asset path "${relFile}"`);
-  let candidate = resolve9(packDirReal, relFile);
-  if (!existsSync9(candidate))
+  let candidate = resolve11(packDirReal, relFile);
+  if (!existsSync10(candidate))
     throw Error(`local asset manifest: file missing "${relFile}"`);
-  let realTarget = realpathSync5(candidate), rel = relative8(packDirReal, realTarget);
-  if (!rel || rel.startsWith("..") || isAbsolute4(rel))
+  let realTarget = realpathSync8(candidate), rel = relative9(packDirReal, realTarget);
+  if (!rel || rel.startsWith("..") || isAbsolute5(rel))
     throw Error(`local asset manifest: path "${relFile}" escapes pack directory`);
   return realTarget;
 }
@@ -18534,9 +19175,9 @@ function localPackBytes(packDirReal, relFile, expectedSha256) {
   let file = resolveLocalPackFile(packDirReal, relFile);
   if (expectedSha256 && !SHA256_RE.test(expectedSha256))
     throw Error(`local asset manifest: invalid sha256 "${expectedSha256}" for "${relFile}"`);
-  let bytes = readFileSync10(file);
+  let bytes = readFileSync11(file);
   if (expectedSha256) {
-    let actual = createHash3("sha256").update(bytes).digest("hex");
+    let actual = createHash4("sha256").update(bytes).digest("hex");
     if (actual !== expectedSha256.toLowerCase())
       throw Error(`local asset manifest: SHA-256 mismatch for "${relFile}" (expected ${expectedSha256}, got ${actual})`);
   }
@@ -18653,7 +19294,7 @@ async function localContactSheet(chrome, packDirReal, slots) {
       let realFile = resolveLocalPackFile(packDirReal, candidate);
       if (!/\.(png|jpe?g|webp|gif)$/i.test(realFile))
         return null;
-      return readFileSync10(realFile).toString("base64");
+      return readFileSync11(realFile).toString("base64");
     } catch {
       return null;
     }
@@ -18699,7 +19340,7 @@ async function searchLocalManifest(manifestPath, q, cwd, chrome) {
   localShown.set(key, [...localShown.get(key) ?? [], ...hits.map((s) => s.slotId)]);
   try {
     if (cwd)
-      writeFileSync7(join14(harnessDir4(cwd), HITS), JSON.stringify({
+      writeFileSync7(join16(harnessDir4(cwd), HITS), JSON.stringify({
         ...projectHits(cwd),
         ...Object.fromEntries(hits.flatMap((s) => [[s.slotId, { kind: s.kind }], [s.sha256.slice(0, 16), { kind: s.kind }]]))
       }));
@@ -18727,8 +19368,8 @@ No contact sheet: ${reason(e)}` };
     return { text };
   if (!to)
     return { text, sheet };
-  return mkdirSync8(dirname9(to), { recursive: !0 }), writeFileSync7(to, Buffer.from(sheet, "base64")), { text: `${text}
-Saved the contact sheet to ${relative8(cwd, to)}, numbered as the lines are.`, sheet };
+  return mkdirSync9(dirname9(to), { recursive: !0 }), writeFileSync7(to, Buffer.from(sheet, "base64")), { text: `${text}
+Saved the contact sheet to ${relative9(cwd, to)}, numbered as the lines are.`, sheet };
 }
 function findLocalManifestSlot(manifest, rawId) {
   let key = rawId.trim();
@@ -18760,7 +19401,7 @@ function findLocalManifestSlot(manifest, rawId) {
   throw Error(`pick: "${key}" is not in local asset pack "${manifest.packId}@${manifest.version}"; search first to list available slots`);
 }
 async function pickLocalManifest(manifestPath, id, cwd, height, textures, format) {
-  let { manifest, packDirReal } = loadLocalManifest(manifestPath), slot = findLocalManifestSlot(manifest, id), src = localPackBytes(packDirReal, slot.file, slot.sha256), vite = isVite(cwd), dir = join14(cwd, vite ? "public" : "", "assets"), base = vite ? "three/examples/jsm" : "three/addons", url = (file) => relative8(dir, file).split("\\").join("/"), lic = slot.provenance?.license ?? manifest.license?.name ?? "Private", credit = `- ${slot.name} (${slot.slotId}): ${localAttribution(slot, manifest)}
+  let { manifest, packDirReal } = loadLocalManifest(manifestPath), slot = findLocalManifestSlot(manifest, id), src = localPackBytes(packDirReal, slot.file, slot.sha256), vite = isVite(cwd), dir = join16(cwd, vite ? "public" : "", "assets"), base = vite ? "three/examples/jsm" : "three/addons", url = (file) => relative9(dir, file).split("\\").join("/"), lic = slot.provenance?.license ?? manifest.license?.name ?? "Private", credit = `- ${slot.name} (${slot.slotId}): ${localAttribution(slot, manifest)}
 `, saved = [], code = [], where = "", heavy = null;
   if (slot.kind === "model") {
     let ext = extname7(slot.file).toLowerCase() || ".glb", usd = format === "usd" || /^\.usd[acz]?$/.test(ext);
@@ -18768,9 +19409,9 @@ async function pickLocalManifest(manifestPath, id, cwd, height, textures, format
       throw Error(`pick: ${slot.slotId} has no USD file in local pack "${manifest.packId}"`);
     if (usd && textures === !1)
       throw Error('pick: textures: false rewrites a GLB; give format: "glb" or leave textures out');
-    let dest = join14(dir, `${slug(slot.name)}-${slot.sha256.slice(0, 6)}${textures === !1 ? "-no-textures.glb" : ext}`);
+    let dest = join16(dir, `${slug(slot.name)}-${slot.sha256.slice(0, 6)}${textures === !1 ? "-no-textures.glb" : ext}`);
     if (await save(cwd, dir, [{ dest, bytes: textures === !1 ? await untextured(src) : src }], credit), textures === !1)
-      where = `${relative8(cwd, dest)} without its textures`;
+      where = `${relative9(cwd, dest)} without its textures`;
     saved.push(dest);
     try {
       heavy = heavyPick(cwd, dest, readModel(dest));
@@ -18778,32 +19419,32 @@ async function pickLocalManifest(manifestPath, id, cwd, height, textures, format
     let v = varName(slot.name), tall = slot.bbox?.[1], root = usd ? "usd" : "gltf.scene", loaded = JSON.stringify(`assets/${url(dest)}`), scaleToReal = slot.realHeightM && tall && tall > 0 ? +(slot.realHeightM / tall).toPrecision(4) : null;
     code.push(...usd ? [`import { USDLoader } from "${base}/loaders/USDLoader.js";`] : [`import { GLTFLoader } from "${base}/loaders/GLTFLoader.js";`, `import { MeshoptDecoder } from "${base}/libs/meshopt_decoder.module.js";`], "", `const ${v} = new THREE.Group();`, "{", ...usd ? [`  const usd = await new USDLoader().loadAsync(${loaded});`] : ["  const loader = new GLTFLoader();", "  loader.setMeshoptDecoder(MeshoptDecoder);", `  const gltf = await loader.loadAsync(${loaded});`], `  const box = new THREE.Box3().setFromObject(${root});`, `  ${root}.position.set(-(box.min.x + box.max.x) / 2, -box.min.y, -(box.min.z + box.max.z) / 2); // origin to floor centre`, `  ${v}.add(${root});`, slot.animated ? `  ${v}.animations = ${usd ? "usd" : "gltf"}.animations;` : null, "}", height && tall ? `${v}.scale.setScalar(${height} / ${num2(tall)}); // ${height} units tall` : scaleToReal ? `${v}.scale.setScalar(${scaleToReal}); // real size${slot.realHeightM ? `, about ${slot.realHeightM} m tall` : ""}` : null, `scene.add(${v});`);
   } else if (slot.kind === "sprite") {
-    let ext = extname7(slot.file).toLowerCase() || ".png", stem = `${slug(slot.name)}-${slot.sha256.slice(0, 6)}`, dest = join14(dir, "sprites", `${stem}${ext}`), out = [{ dest, bytes: src }], atlasRel;
+    let ext = extname7(slot.file).toLowerCase() || ".png", stem = `${slug(slot.name)}-${slot.sha256.slice(0, 6)}`, dest = join16(dir, "sprites", `${stem}${ext}`), out = [{ dest, bytes: src }], atlasRel;
     if (slot.spriteAtlas?.atlasFile) {
-      let atlasDest = join14(dir, "sprites", `${stem}.atlas.json`);
+      let atlasDest = join16(dir, "sprites", `${stem}.atlas.json`);
       out.push({ dest: atlasDest, bytes: localPackBytes(packDirReal, slot.spriteAtlas.atlasFile) }), atlasRel = `assets/${url(atlasDest)}`;
     }
     await save(cwd, dir, out, credit), saved.push(...out.map((o) => o.dest));
     let v = varName(slot.name), spriteUrl = JSON.stringify(`assets/${url(dest)}`), atlas = slot.spriteAtlas, cols = atlas?.width && atlas?.frameWidth ? Math.max(1, Math.floor(atlas.width / atlas.frameWidth)) : 1, rows = atlas?.height && atlas?.frameHeight ? Math.max(1, Math.floor(atlas.height / atlas.frameHeight)) : 1;
-    where = atlasRel ? `${relative8(cwd, dest)} + ${relative8(cwd, saved[1])}` : relative8(cwd, dest), code.push(`const ${v}Texture = await new THREE.TextureLoader().loadAsync(${spriteUrl});`, `${v}Texture.colorSpace = THREE.SRGBColorSpace;`, `${v}Texture.magFilter = THREE.NearestFilter;`, cols > 1 || rows > 1 ? `${v}Texture.repeat.set(1 / ${cols}, 1 / ${rows}); // ${cols}x${rows} sprite sheet` : null, atlasRel ? `const ${v}Atlas = await (await window.fetch(${JSON.stringify(atlasRel)})).json();` : null, `const ${v}Sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: ${v}Texture, transparent: true }));`, `scene.add(${v}Sprite);`);
+    where = atlasRel ? `${relative9(cwd, dest)} + ${relative9(cwd, saved[1])}` : relative9(cwd, dest), code.push(`const ${v}Texture = await new THREE.TextureLoader().loadAsync(${spriteUrl});`, `${v}Texture.colorSpace = THREE.SRGBColorSpace;`, `${v}Texture.magFilter = THREE.NearestFilter;`, cols > 1 || rows > 1 ? `${v}Texture.repeat.set(1 / ${cols}, 1 / ${rows}); // ${cols}x${rows} sprite sheet` : null, atlasRel ? `const ${v}Atlas = await (await window.fetch(${JSON.stringify(atlasRel)})).json();` : null, `const ${v}Sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: ${v}Texture, transparent: true }));`, `scene.add(${v}Sprite);`);
   } else if (slot.kind === "texture") {
-    let folder = join14(dir, "textures", slug(slot.slotId)), rawMaps = slot.textureMaps ?? { basecolor: slot.file }, maps = Object.keys(rawMaps).filter((k) => SLOTS[k]), out = [];
+    let folder = join16(dir, "textures", slug(slot.slotId)), rawMaps = slot.textureMaps ?? { basecolor: slot.file }, maps = Object.keys(rawMaps).filter((k) => SLOTS[k]), out = [];
     for (let k of maps) {
       let relMap = rawMaps[k];
-      out.push({ dest: join14(folder, `${k}${extname7(relMap) || ".png"}`), bytes: relMap === slot.file ? src : localPackBytes(packDirReal, relMap) });
+      out.push({ dest: join16(folder, `${k}${extname7(relMap) || ".png"}`), bytes: relMap === slot.file ? src : localPackBytes(packDirReal, relMap) });
     }
-    await save(cwd, dir, out, credit), saved.push(...out.map((o) => o.dest)), where = `${relative8(cwd, folder)}/: ${maps.join(", ")}`;
+    await save(cwd, dir, out, credit), saved.push(...out.map((o) => o.dest)), where = `${relative9(cwd, folder)}/: ${maps.join(", ")}`;
     let w = slot.dimensions?.width ?? 1, d = slot.dimensions?.height ?? 1;
     code.push(`const ${varName(slot.name)} = (() => {`, "  const loadMap = (file, srgb) => {", `    const t = new THREE.TextureLoader().load(${JSON.stringify(`assets/${url(folder)}/`)} + file);`, "    t.wrapS = t.wrapT = THREE.RepeatWrapping;", `    t.repeat.set(10 / ${num2(w)}, 10 / ${num2(d)});`, "    if (srgb) t.colorSpace = THREE.SRGBColorSpace;", "    return t;", "  };", "  return new THREE.MeshStandardMaterial({", ...saved.map((f, i) => `    ${SLOTS[maps[i]]}: loadMap(${JSON.stringify(url(f).split("/").pop())}${maps[i] === "basecolor" ? ", true" : ""}),`), maps.includes("metalness") ? "    metalness: 1," : null, maps.includes("opacity") ? "    alphaTest: 0.5," : null, "  });", "})();");
   } else {
-    let ext = extname7(slot.file).replace(/^\./, "") || "hdr", dest = join14(dir, "hdri", `${slug(slot.slotId)}-${slot.sha256.slice(0, 6)}.${ext}`);
+    let ext = extname7(slot.file).replace(/^\./, "") || "hdr", dest = join16(dir, "hdri", `${slug(slot.slotId)}-${slot.sha256.slice(0, 6)}.${ext}`);
     await save(cwd, dir, [{ dest, bytes: src }], credit), saved.push(dest);
-    let loaders = join14(cwd, "node_modules", "three", "examples", "jsm", "loaders"), L = ext === "exr" ? "EXRLoader" : !existsSync9(join14(loaders, "HDRLoader.js")) && existsSync9(join14(loaders, "RGBELoader.js")) ? "RGBELoader" : "HDRLoader";
+    let loaders = join16(cwd, "node_modules", "three", "examples", "jsm", "loaders"), L = ext === "exr" ? "EXRLoader" : !existsSync10(join16(loaders, "HDRLoader.js")) && existsSync10(join16(loaders, "RGBELoader.js")) ? "RGBELoader" : "HDRLoader";
     code.push(`import { ${L} } from "${base}/loaders/${L}.js";`, "", "{", "  const pmrem = new THREE.PMREMGenerator(renderer);", `  const sky = await new ${L}().loadAsync(${JSON.stringify(`assets/${url(dest)}`)});`, "  scene.environment = pmrem.fromEquirectangular(sky).texture;", "  sky.mapping = THREE.EquirectangularReflectionMapping;", "  scene.background = sky;", "  pmrem.dispose();", "}");
   }
   return [
     ...slot.slotId === id ? [] : [`Picked ${slot.slotId} (${slot.sha256.slice(0, 16)}) from local pack ${manifest.packId}@${manifest.version}.`],
-    `Saved ${where || relative8(cwd, saved[0])} (${slot.name}, ${lic}); credited in ${relative8(cwd, join14(dir, "CREDITS.md"))}`,
+    `Saved ${where || relative9(cwd, saved[0])} (${slot.name}, ${lic}); credited in ${relative9(cwd, join16(dir, "CREDITS.md"))}`,
     ...vite || slot.kind === "texture" || slot.kind === "sprite" ? [] : ["If the import map has no `three/addons/`, map it to three's `examples/jsm/` folder."],
     ...heavy ? [heavy] : [],
     "```js",
@@ -18812,9 +19453,9 @@ async function pickLocalManifest(manifestPath, id, cwd, height, textures, format
   ].join(`
 `);
 }
-var DEFAULT_API = "https://assets.keeno.dev", seen, shown2, idOf = (h) => h.kind === "model" ? h.m.uid : h.kind === "texture" ? h.m.tid : h.m.hid, HITS = "asset-hits.json", projectHits = (cwd) => {
+var DEFAULT_API = "https://assets.keeno.dev", isStyleRefFile = (ref) => typeof ref === "string" && (/[\\/]/.test(ref) || ref.includes("..") || /\.(jpe?g|png|webp|gif)$/i.test(ref)), seen, shown2, idOf = (h) => h.kind === "model" ? h.m.uid : h.kind === "texture" ? h.m.tid : h.m.hid, HITS = "asset-hits.json", projectHits = (cwd) => {
   try {
-    return JSON.parse(readFileSync10(join14(cwd, "paprika3d", HITS), "utf8"));
+    return JSON.parse(readFileSync11(join16(cwd, "paprika3d", HITS), "utf8"));
   } catch {
     return {};
   }
@@ -18840,13 +19481,13 @@ var DEFAULT_API = "https://assets.keeno.dev", seen, shown2, idOf = (h) => h.kind
   return bytes;
 }, BIG, same = (a, b) => !!b && a.dev === b.dev && a.ino === b.ino, still = (a) => {
   try {
-    return same(a, lstatSync3(a.real, BIG)) && realpathSync5(a.real) === a.real;
+    return same(a, lstatSync4(a.real, BIG)) && realpathSync8(a.real) === a.real;
   } catch {
     return !1;
   }
 }, unmake = (m) => {
   try {
-    if (same(m, lstatSync3(m.path, BIG)) && (!m.bytes || readFileSync10(m.path).equals(m.bytes)))
+    if (same(m, lstatSync4(m.path, BIG)) && (!m.bytes || readFileSync11(m.path).equals(m.bytes)))
       unlinkSync(m.path);
   } catch {}
 }, NO_LINKS, qs = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== void 0 && v !== "").map(([k, v]) => [k, String(v)])).toString(), licence = (m) => {
@@ -18863,7 +19504,7 @@ var DEFAULT_API = "https://assets.keeno.dev", seen, shown2, idOf = (h) => h.kind
   return "";
 }, sourcePage = (m) => !/^CC[ -]BY\b/i.test(m.license) ? "" : safeSourcePage(m.source_url), line = (h) => h.kind === "model" ? [h.m.uid, h.m.name, h.m.style, `${h.m.tris} tris`, `${h.m.mb} MB`, h.m.real_height_m ? `about ${h.m.real_height_m} m tall` : "", [h.m.rigged ? "rigged" : "", h.m.animated ? "animated" : ""].filter(Boolean).join(", "), h.m.usd_url ? h.m.glb_url ? "also USD" : "USD only" : "", licence(h.m), h.m.thumb_url, sourcePage(h.m)] : h.kind === "texture" ? [h.m.tid, h.m.name, `maps: ${Object.keys(h.m.maps).join(", ")}`, h.m.size_m ? `tiles every ${h.m.size_m.join(" × ")} m` : "", h.m.license, h.m.preview_url] : [h.m.hid, h.m.name, h.m.tags.join(", "), h.m.license, h.m.preview_url], CELL = 160, STYLES, isVite = (cwd) => {
   try {
-    let p = JSON.parse(readFileSync10(join14(cwd, "package.json"), "utf8"));
+    let p = JSON.parse(readFileSync11(join16(cwd, "package.json"), "utf8"));
     return !!(p.dependencies?.vite ?? p.devDependencies?.vite);
   } catch {
     return !1;
@@ -18884,8 +19525,8 @@ var init_asset = __esm(() => {
   SHA256_RE = /^[0-9a-f]{64}$/i, localShown = /* @__PURE__ */ new Map;
 });
 
-import { lstatSync as lstatSync4, readFileSync as readFileSync15, realpathSync as realpathSync7, statSync as statSync8 } from "node:fs";
-import { dirname as dirname11, isAbsolute as isAbsolute6, join as join19, relative as relative12, resolve as resolve14 } from "node:path";
+import { lstatSync as lstatSync5, readFileSync as readFileSync16, realpathSync as realpathSync10, statSync as statSync9 } from "node:fs";
+import { dirname as dirname11, isAbsolute as isAbsolute7, join as join21, relative as relative13, resolve as resolve16 } from "node:path";
 function sections(text) {
   let out = /* @__PURE__ */ new Map, at;
   for (let line of text.split(/\r?\n/)) {
@@ -18898,24 +19539,24 @@ function sections(text) {
   return out;
 }
 function unsafe(cwd, f) {
-  let full = resolve14(cwd, f);
-  if (isAbsolute6(f) || relative12(resolve14(cwd), full).startsWith(".."))
+  let full = resolve16(cwd, f);
+  if (isAbsolute7(f) || relative13(resolve16(cwd), full).startsWith(".."))
     return "it is outside the project";
   try {
-    if (!lstatSync4(full, { throwIfNoEntry: !1 }))
+    if (!lstatSync5(full, { throwIfNoEntry: !1 }))
       return "missing";
   } catch {
     return "missing";
   }
   let real;
   try {
-    real = realpathSync7(full);
+    real = realpathSync10(full);
   } catch {
     return "missing";
   }
-  if (relative12(realpathSync7(cwd), real).startsWith(".."))
+  if (relative13(realpathSync10(cwd), real).startsWith(".."))
     return "it links outside the project";
-  return statSync8(real).isFile() ? null : "it is not a file";
+  return statSync9(real).isFile() ? null : "it is not a file";
 }
 function lintBrief(cwd) {
   let file = briefFile(cwd);
@@ -18924,7 +19565,7 @@ function lintBrief(cwd) {
   let why = unsafe(cwd, file);
   if (why)
     return [`${file} is not read: ${why}.`];
-  let read = (f) => readFileSync15(join19(cwd, f), "utf8"), out = [], brief = sections(read(file)), must = numbered(brief.get("must have"));
+  let read = (f) => readFileSync16(join21(cwd, f), "utf8"), out = [], brief = sections(read(file)), must = numbered(brief.get("must have"));
   if (ownWords(file, brief))
     return [];
   if (!brief.has("what it is"))
@@ -18935,7 +19576,7 @@ function lintBrief(cwd) {
     out.push(`${file} has no "## Sheets" section: it names each sheet and logs the answers.`);
   let named = sheetNames(brief.get("sheets"));
   for (let name of named) {
-    let beside = join19(dirname11(file), name).split("\\").join("/"), f = unsafe(cwd, beside) !== "missing" ? beside : name, why = unsafe(cwd, f);
+    let beside = join21(dirname11(file), name).split("\\").join("/"), f = unsafe(cwd, beside) !== "missing" ? beside : name, why = unsafe(cwd, f);
     if (why === "missing") {
       out.push(`${file} names ${f} under "## Sheets", and there is no such file.`);
       continue;
@@ -18984,7 +19625,7 @@ function briefText(cwd) {
   try {
     if (file = briefFile(cwd), !file)
       return "";
-    let brief = unsafe(cwd, file) ? null : sections(readFileSync15(join19(cwd, file), "utf8"));
+    let brief = unsafe(cwd, file) ? null : sections(readFileSync16(join21(cwd, file), "utf8"));
     if (brief && ownWords(file, brief))
       return "";
     let lacks = lintBrief(cwd);
@@ -19014,8 +19655,8 @@ function envKey(env, ...names) {
   }
 }
 var absent = (v) => !v || !v.trim() || /^\$\{[^}]*\}$/.test(v.trim()) || v.trim().toLowerCase() === "none", missingKey = (provider, setup) => `no key for ${provider} (${setup})`;
-import { randomUUID as randomUUID2 } from "node:crypto";
-import { existsSync as existsSync13, mkdirSync as mkdirSync12, readFileSync as readFileSync16, renameSync as renameSync2, rmdirSync, writeFileSync as writeFileSync11 } from "node:fs";
+import { randomUUID as randomUUID3 } from "node:crypto";
+import { existsSync as existsSync14, mkdirSync as mkdirSync13, readFileSync as readFileSync17, renameSync as renameSync2, rmdirSync, writeFileSync as writeFileSync11 } from "node:fs";
 import { dirname as dirname12 } from "node:path";
 function assetCap(raw) {
   if (raw === void 0)
@@ -19026,11 +19667,11 @@ function assetCap(raw) {
   return cap;
 }
 function updateLedger(path, update, waitMs = LOCK_WAIT_MS) {
-  mkdirSync12(dirname12(path), { recursive: !0 });
+  mkdirSync13(dirname12(path), { recursive: !0 });
   let lock = path + ".lock", deadline = Date.now() + waitMs;
   for (;; )
     try {
-      mkdirSync12(lock);
+      mkdirSync13(lock);
       break;
     } catch (err) {
       if (err.code !== "EEXIST")
@@ -19041,7 +19682,7 @@ function updateLedger(path, update, waitMs = LOCK_WAIT_MS) {
       Atomics.wait(LOCK_SLEEP, 0, 0, Math.min(20, remaining));
     }
   try {
-    let entries = existsSync13(path) ? JSON.parse(readFileSync16(path, "utf8")) : [];
+    let entries = existsSync14(path) ? JSON.parse(readFileSync17(path, "utf8")) : [];
     if (!Array.isArray(entries) || entries.some((e) => !e || !Number.isSafeInteger(e.reservedMicrousd) || e.reservedMicrousd < 0 || e.actualMicrousd !== null && (!Number.isSafeInteger(e.actualMicrousd) || e.actualMicrousd < 0)))
       throw Error("sheet: invalid asset spend ledger");
     update(entries);
@@ -19049,7 +19690,7 @@ function updateLedger(path, update, waitMs = LOCK_WAIT_MS) {
     writeFileSync11(next, JSON.stringify(entries, null, 2) + `
 `, { mode: 384 }), renameSync2(next, path);
   } finally {
-    if (!existsSync13(lock + "/next"))
+    if (!existsSync14(lock + "/next"))
       rmdirSync(lock);
   }
 }
@@ -19063,7 +19704,7 @@ function reserveAssetSpend(env, path, operation, fixedPriceUsd) {
   let rate = Object.hasOwn(rates, operation) ? rates[operation] : fixedPriceUsd, reservedMicrousd = typeof rate === "number" ? Math.ceil(rate * USD_SCALE) : NaN;
   if (!Number.isSafeInteger(reservedMicrousd) || reservedMicrousd < 0 || typeof rate !== "number" || rate < 0)
     throw Error(`sheet: asset price is unknown for ${operation}; blocked by the asset spend cap`);
-  let id = randomUUID2();
+  let id = randomUUID3();
   return updateLedger(path, (entries) => {
     if (entries.reduce((sum, e) => sum + Math.max(e.actualMicrousd ?? 0, e.reservedMicrousd), 0) + reservedMicrousd > Math.floor(cap * USD_SCALE))
       throw Error(`sheet: asset spend cap of $${cap} would be exceeded`);
@@ -19080,9 +19721,9 @@ var init_sheet_budget = __esm(() => {
   LOCK_SLEEP = new Int32Array(new SharedArrayBuffer(4));
 });
 
-import { existsSync as existsSync14, mkdirSync as mkdirSync13, readFileSync as readFileSync17, realpathSync as realpathSync8, writeFileSync as writeFileSync12 } from "node:fs";
+import { existsSync as existsSync15, mkdirSync as mkdirSync14, readFileSync as readFileSync18, realpathSync as realpathSync11, writeFileSync as writeFileSync12 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
-import { dirname as dirname13, extname as extname9, join as join20, relative as relative13, resolve as resolve15, sep as sep5 } from "node:path";
+import { dirname as dirname13, extname as extname9, join as join22, relative as relative14, resolve as resolve17, sep as sep8 } from "node:path";
 function keyHosts(p) {
   let hosts = /* @__PURE__ */ new Set;
   for (let e of [p.board, p.textImage, p.turnaround, p.model, p.rig])
@@ -19139,7 +19780,7 @@ function optionProblem(env = process.env) {
 }
 function prefs(env = process.env) {
   try {
-    let p = JSON.parse(readFileSync17(prefsFile(env), "utf8"));
+    let p = JSON.parse(readFileSync18(prefsFile(env), "utf8"));
     return p && typeof p === "object" ? p : {};
   } catch {
     return {};
@@ -19151,7 +19792,7 @@ function remember(env, answer) {
     p.picture_sheets = "yes";
   else
     delete p.picture_sheets;
-  return mkdirSync13(dirname13(file), { recursive: !0 }), writeFileSync12(file, JSON.stringify(p, null, 2) + `
+  return mkdirSync14(dirname13(file), { recursive: !0 }), writeFileSync12(file, JSON.stringify(p, null, 2) + `
 `), answer === "yes" ? `Remembered in ${file}: this person wants picture sheets, so later projects skip the question (remember: "ask" forgets it).` : `Forgot the picture-sheet answer in ${file}: the next brief asks again.`;
 }
 function checkText(env = process.env, jobs = []) {
@@ -19290,7 +19931,7 @@ function generationEndpoint(p, kind, count, o) {
   return e;
 }
 async function generate(f, kind, prompt, refs, o = {}) {
-  let p = f.provider, e = generationEndpoint(p, kind, refs.length, o), env = o.env ?? process.env, model = o.model ?? e.model, settle = isEnterprise(env) && reserveAssetSpend(env, env.PAPRIKA3D_ASSET_LEDGER_PATH ?? join20(dirname13(prefsFile(env)), "asset-spend.json"), `${p.name}/${kind}/${model}`, model === e.model && !e.about && !e.pre && !e.upload && PROVIDERS.includes(p) ? e.price : void 0), state = "failed";
+  let p = f.provider, e = generationEndpoint(p, kind, refs.length, o), env = o.env ?? process.env, model = o.model ?? e.model, settle = isEnterprise(env) && reserveAssetSpend(env, env.PAPRIKA3D_ASSET_LEDGER_PATH ?? join22(dirname13(prefsFile(env)), "asset-spend.json"), `${p.name}/${kind}/${model}`, model === e.model && !e.about && !e.pre && !e.upload && PROVIDERS.includes(p) ? e.price : void 0), state = "failed";
   try {
     let result = await generateAsset(f, e, kind, model, prompt, refs, o);
     return state = "succeeded", result;
@@ -19415,13 +20056,13 @@ function made2(bytes, e, model, kind, seed) {
   return { bytes, ext, model, price: e.price, about: !!e.about, seed };
 }
 function inside3(cwd, path) {
-  let to = resolve15(cwd, path), rel = relative13(cwd, to);
-  if (!rel || rel.split(sep5)[0] === ".." || resolve15(rel) === rel)
+  let to = resolve17(cwd, path), rel = relative14(cwd, to);
+  if (!rel || rel.split(sep8)[0] === ".." || resolve17(rel) === rel)
     throw Error(`sheet: ${path} is outside the project (${cwd}); give a path under it`);
   return to;
 }
 async function sheet2(chrome, a, env = process.env, o = {}) {
-  let cwd = resolve15(a.cwd);
+  let cwd = resolve17(a.cwd);
   if (a.remember)
     return { text: localSheetsOnly(env) ? LOCAL_SHEETS : remember(env, a.remember) };
   if (a.check)
@@ -19454,23 +20095,23 @@ async function sheet2(chrome, a, env = process.env, o = {}) {
   let refs = [];
   for (let p of kind === "model" ? pics.slice(0, 1) : pics) {
     let file = inside3(cwd, p.file);
-    if (!existsSync14(file))
+    if (!existsSync15(file))
       throw Error(`sheet: no file ${p.file} under ${cwd}`);
-    let root = realpathSync8(cwd), target = inside3(root, realpathSync8(file));
+    let root = realpathSync11(cwd), target = inside3(root, realpathSync11(file));
     if (isStudy(root, target))
       throw Error(`sheet: ${p.file} points to a study reference in refs/study/`);
-    refs.push(p.crop ? { data: Buffer.from((await reference(chrome(), { file, crop: p.crop }, p.file)).jpeg, "base64"), mime: "image/jpeg", name: "ref.jpg" } : { data: readFileSync17(file), mime: MIME2[extname9(file).toLowerCase()] ?? "image/png", name: `ref${extname9(file)}` });
+    refs.push(p.crop ? { data: Buffer.from((await reference(chrome(), { file, crop: p.crop }, p.file)).jpeg, "base64"), mime: "image/jpeg", name: "ref.jpg" } : { data: readFileSync18(file), mime: MIME2[extname9(file).toLowerCase()] ?? "image/png", name: `ref${extname9(file)}` });
   }
-  let name = slug2(a.name ?? (kind === "board" ? "LOOK-board" : kind)).replace(/^look-board$/, "LOOK-board"), inputs = (kind === "model" ? pics.slice(0, 1) : pics).map((p) => ({ file: relative13(cwd, resolve15(cwd, p.file)), crop: p.crop, label: p.label })), redact = (text) => all.reduce((s, key) => hideKey(key, s), text), save = (dir, m, as = name, what = kind) => {
-    let file = join20(cwd, dir, as + m.ext);
-    mkdirSync13(dirname13(file), { recursive: !0 }), writeFileSync12(file, m.bytes);
+  let name = slug2(a.name ?? (kind === "board" ? "LOOK-board" : kind)).replace(/^look-board$/, "LOOK-board"), inputs = (kind === "model" ? pics.slice(0, 1) : pics).map((p) => ({ file: relative14(cwd, resolve17(cwd, p.file)), crop: p.crop, label: p.label })), redact = (text) => all.reduce((s, key) => hideKey(key, s), text), save = (dir, m, as = name, what = kind) => {
+    let file = join22(cwd, dir, as + m.ext);
+    mkdirSync14(dirname13(file), { recursive: !0 }), writeFileSync12(file, m.bytes);
     let manifest = JSON.stringify({ provider: f.provider.name, model: m.model, kind: what, prompt: a.prompt, seed: m.seed, inputs, price: m.price, priceAbout: m.about, source: m.url?.split(/[?#]/)[0], at: (/* @__PURE__ */ new Date()).toISOString() }, null, 2);
-    return writeFileSync12(join20(cwd, dir, `${as}.json`), redact(manifest) + `
-`), relative13(cwd, file);
+    return writeFileSync12(join22(cwd, dir, `${as}.json`), redact(manifest) + `
+`), relative14(cwd, file);
   }, rigged = (m) => [save("assets/generated", m, `${name}-rigged`, "rig"), ...(m.clips ?? []).map((c) => {
-    let file = join20(cwd, "assets/generated", `${name}-${c.name}.glb`);
-    return writeFileSync12(file, c.bytes), relative13(cwd, file);
-  })], dir = kind === "concept" ? "refs/generated" : kind === "model" || kind === "texture" ? "assets/generated" : "refs/sheets", id = join20(cwd, dir, name);
+    let file = join22(cwd, "assets/generated", `${name}-${c.name}.glb`);
+    return writeFileSync12(file, c.bytes), relative14(cwd, file);
+  })], dir = kind === "concept" ? "refs/generated" : kind === "model" || kind === "texture" ? "assets/generated" : "refs/sheets", id = join22(cwd, dir, name);
   if (jobs.get(id)?.state === "running")
     throw Error(`sheet: a job writing ${dir}/${name} is running; \`sheet\` { check: true } says when it is done`);
   if (kind !== "board") {
@@ -19503,7 +20144,7 @@ async function sheet2(chrome, a, env = process.env, o = {}) {
     let why = redact(`${f.provider.name} made no ${kind}: ${err?.message ?? err}`);
     if (!pics.length)
       return { text: `${why}.` };
-    if (existsSync14(inside3(cwd, "refs/sheets/LOOK.png")))
+    if (existsSync15(inside3(cwd, "refs/sheets/LOOK.png")))
       return { text: `${why}. The free board refs/sheets/LOOK.png stands as it was.` };
     let free = await compose(chrome, cwd, { ...a, out: void 0 });
     return { text: `${why}. The free board stands:
@@ -19560,16 +20201,16 @@ async function compose(chrome, cwd, a) {
     throw Error(`sheet: palette colours are #rrggbb, got ${bad.hex}`);
   let loaded = pics.map((p, i) => {
     let file = inside3(cwd, p.file);
-    if (!existsSync14(file))
+    if (!existsSync15(file))
       throw Error(`sheet: no file ${p.file} under ${cwd}`);
-    return { b64: readFileSync17(file).toString("base64"), crop: p.crop ?? null, label: p.label ?? p.file, n: badge(p.label, i) };
+    return { b64: readFileSync18(file).toString("base64"), crop: p.crop ?? null, label: p.label ?? p.file, n: badge(p.label, i) };
   }), r = await (await utilPage(chrome())).evaluate(drawBoard, { pics: loaded, palette, title: a.title ?? "", notes: a.notes ?? "", type }, CELL2);
-  return mkdirSync13(dirname13(out), { recursive: !0 }), writeFileSync12(out, Buffer.from(r.file, "base64")), { text: `Saved ${relative13(cwd, out)} (${r.size[0]} × ${r.size[1]}): ${pics.length} picture${pics.length === 1 ? "" : "s"}, numbered as their labels are, and ${palette.length} swatch${palette.length === 1 ? "" : "es"}. Made here, free; nothing was sent anywhere.`, jpeg: r.preview };
+  return mkdirSync14(dirname13(out), { recursive: !0 }), writeFileSync12(out, Buffer.from(r.file, "base64")), { text: `Saved ${relative14(cwd, out)} (${r.size[0]} × ${r.size[1]}): ${pics.length} picture${pics.length === 1 ? "" : "s"}, numbered as their labels are, and ${palette.length} swatch${palette.length === 1 ? "" : "es"}. Made here, free; nothing was sent anywhere.`, jpeg: r.preview };
 }
-var bearer, scenario, falPoll, openaiImage, PROVIDERS, IMAGE_ORDER, MODEL_ORDER, byName = (n) => PROVIDERS.find((p) => p.name === n), endpoint = (p, k, hasRefs = !0) => k === "rig" ? p.rig : k === "model" ? p.model : !hasRefs && p.textImage ? p.textImage : k === "turnaround" ? p.turnaround ?? p.board : p.board, scenarioKey = (pair) => pair.match(/^([^:\s]+):([^:\s]+)$/)?.[0], imageOption = (env, field) => envKey(env, `PAPRIKA3D_IMAGE_${field}`, `CLAUDE_PLUGIN_OPTION_IMAGE_${field}`)?.value, localSheetsOnly = (env) => isEnterprise(env) && env.PAPRIKA3D_ENTERPRISE_ALLOW_SHEET === "local", LOCAL_SHEETS = "Picture sheets: local only. Paid generation is disabled by enterprise policy; free picture sheets are composed locally from approved references.", usd = (n) => {
+var bearer, scenario2, falPoll, openaiImage, PROVIDERS, IMAGE_ORDER, MODEL_ORDER, byName = (n) => PROVIDERS.find((p) => p.name === n), endpoint = (p, k, hasRefs = !0) => k === "rig" ? p.rig : k === "model" ? p.model : !hasRefs && p.textImage ? p.textImage : k === "turnaround" ? p.turnaround ?? p.board : p.board, scenarioKey = (pair) => pair.match(/^([^:\s]+):([^:\s]+)$/)?.[0], imageOption = (env, field) => envKey(env, `PAPRIKA3D_IMAGE_${field}`, `CLAUDE_PLUGIN_OPTION_IMAGE_${field}`)?.value, localSheetsOnly = (env) => isEnterprise(env) && env.PAPRIKA3D_ENTERPRISE_ALLOW_SHEET === "local", LOCAL_SHEETS = "Picture sheets: local only. Paid generation is disabled by enterprise policy; free picture sheets are composed locally from approved references.", usd = (n) => {
   let t = +n.toFixed(3);
   return `$${t.toFixed(Math.round(t * 1000) % 10 ? 3 : 2)}`;
-}, price = (e) => e.note ?? `${e.about ? "about " : ""}${usd(e.price)}`, prefsFile = (env = process.env) => join20(env.PAPRIKA3D_CONFIG_DIR || join20(env.XDG_CONFIG_HOME || join20(homedir3(), ".config"), "paprika3d"), "prefs.json"), tpl = (s, ...from) => s.replace(/\{([\w.]+)\}/g, (_, p) => {
+}, price = (e) => e.note ?? `${e.about ? "about " : ""}${usd(e.price)}`, prefsFile = (env = process.env) => join22(env.PAPRIKA3D_CONFIG_DIR || join22(env.XDG_CONFIG_HOME || join22(homedir3(), ".config"), "paprika3d"), "prefs.json"), tpl = (s, ...from) => s.replace(/\{([\w.]+)\}/g, (_, p) => {
   for (let o of from) {
     let v = dig(o, p);
     if (v !== void 0 && v !== null)
@@ -19578,14 +20219,14 @@ var bearer, scenario, falPoll, openaiImage, PROVIDERS, IMAGE_ORDER, MODEL_ORDER,
   throw Error(`the reply has no ${p}`);
 }), encode = (r, as) => as === "inline" ? { inlineData: { mimeType: r.mime, data: r.data.toString("base64") } } : `data:${r.mime};base64,${r.data.toString("base64")}`, authHeaders = (p, f) => ({
   [p.auth.header]: `${p.auth.prefix ?? ""}${p.auth.prefix === "Basic " ? Buffer.from(f.key).toString("base64") : f.key}`
-}), jobs, MIME2, MIME_EXT, isStudy = (cwd, file) => /(^|\/)refs\/study\//.test(relative13(cwd, resolve15(cwd, file)).split("\\").join("/")), slug2 = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "sheet", CELL2, badge = (label, i) => /^\s*(\d+)\s*(?:[·.:)\]-]|$)/.exec(label ?? "")?.[1] ?? String(i + 1);
+}), jobs, MIME2, MIME_EXT, isStudy = (cwd, file) => /(^|\/)refs\/study\//.test(relative14(cwd, resolve17(cwd, file)).split("\\").join("/")), slug2 = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "sheet", CELL2, badge = (label, i) => /^\s*(\d+)\s*(?:[·.:)\]-]|$)/.exec(label ?? "")?.[1] ?? String(i + 1);
 var init_sheet = __esm(() => {
   init_brief();
   init_reference();
   init_library();
   init_enterprise();
   init_sheet_budget();
-  bearer = { header: "Authorization", prefix: "Bearer " }, scenario = {
+  bearer = { header: "Authorization", prefix: "Bearer " }, scenario2 = {
     url: "https://api.cloud.scenario.com/v1/generate/custom/{model}",
     body: "json",
     upload: { url: "https://api.cloud.scenario.com/v1/assets", id: "asset.id", maxBytes: 4000000 },
@@ -19728,8 +20369,8 @@ var init_sheet = __esm(() => {
       env: ["SCENARIO_API_KEY"],
       auth: { header: "Authorization", prefix: "Basic " },
       why: "generates or edits from a reusable style reference",
-      board: { ...scenario, model: "model_google-gemini-3-1-flash-lite-image", optionalRefs: !0, template: { prompt: "$prompt", referenceImages: "$refs" }, time: "up to 90 s" },
-      model: { ...scenario, model: "model_meshy-7-5-img23d", template: { image: ["$ref"], texturePrompt: "$prompt" }, time: "several minutes" }
+      board: { ...scenario2, model: "model_google-gemini-3-1-flash-lite-image", optionalRefs: !0, template: { prompt: "$prompt", referenceImages: "$refs" }, time: "up to 90 s" },
+      model: { ...scenario2, model: "model_meshy-7-5-img23d", template: { image: ["$ref"], texturePrompt: "$prompt" }, time: "several minutes" }
     }
   ];
   IMAGE_ORDER = ["fal", "gemini", "openai", "scenario"], MODEL_ORDER = ["fal", "tripo", "meshy", "scenario"];
@@ -19948,22 +20589,66 @@ var init_rules = __esm(() => {
   });
 });
 
+var exports_playtest_inbox = {};
+__export(exports_playtest_inbox, {
+  artifact: () => artifact,
+  inbox: () => inbox,
+  manifestId: () => manifestId,
+  origin: () => origin,
+  pin: () => pin
+});
+import { readFileSync as readFileSync19 } from "node:fs";
+async function artifact(cwd) {
+  if (isVite2(cwd))
+    return;
+  let files = (await build(cwd)).files;
+  return Object.fromEntries([...files].map(([name, path]) => {
+    let bytes = readFileSync19(path);
+    return [name, { hash: digest(bytes), size: bytes.byteLength }];
+  }));
+}
+function manifestId(manifest) {
+  return hash(Object.entries(manifest).sort(([a], [b]) => a.localeCompare(b)));
+}
+async function pin(cwd, slug, version, manifest, initial) {
+  let current = await artifact(cwd);
+  if (!current || manifestId(current) !== manifestId(manifest) || initial !== buildId(cwd))
+    throw Error("unmatched artifact");
+  if (isEnterprise())
+    throw Error("disabled");
+  await inbox(cwd).put(hash([origin(), slug, version]), {
+    kind: "pin",
+    slug,
+    version,
+    build: initial,
+    manifest: manifestId(manifest),
+    origin: origin()
+  });
+}
+var inbox = (cwd) => records(cwd, "inbox"), origin = () => hash(apiBase());
+var init_playtest_inbox = __esm(() => {
+  init_fingerprint();
+  init_publish();
+  init_cases();
+  init_enterprise();
+});
+
 import { spawn as spawn3 } from "node:child_process";
-import { createHash as createHash4, randomUUID as randomUUID3 } from "node:crypto";
-import { accessSync, chmodSync, constants as fsConstants, existsSync as existsSync15, lstatSync as lstatSync5, mkdirSync as mkdirSync14, readdirSync as readdirSync6, readFileSync as readFileSync18, realpathSync as realpathSync9, statSync as statSync9, unlinkSync as unlinkSync2, writeFileSync as writeFileSync13 } from "node:fs";
+import { createHash as createHash5, randomUUID as randomUUID4 } from "node:crypto";
+import { accessSync, chmodSync, constants as fsConstants, existsSync as existsSync16, lstatSync as lstatSync6, mkdirSync as mkdirSync15, readdirSync as readdirSync6, readFileSync as readFileSync20, realpathSync as realpathSync12, statSync as statSync10, unlinkSync as unlinkSync2, writeFileSync as writeFileSync13 } from "node:fs";
 import { homedir as homedir4, platform } from "node:os";
-import { join as join21, posix as posix2, relative as relative14, sep as sep6 } from "node:path";
-import { harnessDir as harnessDir5, harnessHome as harnessHome3 } from "./state.js";
+import { join as join23, posix as posix2, relative as relative15, sep as sep9 } from "node:path";
+import { harnessDir as harnessDir5, harnessHome as harnessHome4 } from "./state.js";
 function walk(root, dir, out, skip, links, depth = 0) {
   if (depth > MAX_DEPTH)
     return;
   for (let name of readdirSync6(dir)) {
     if (out.length > MAX_WALK)
       return;
-    let abs = join21(dir, name), rel = relative14(root, abs).split(sep6).join("/");
+    let abs = join23(dir, name), rel = relative15(root, abs).split(sep9).join("/");
     if (name.startsWith("."))
       continue;
-    let st = lstatSync5(abs);
+    let st = lstatSync6(abs);
     if (st.isSymbolicLink()) {
       links.push(rel);
       continue;
@@ -19982,7 +20667,7 @@ function projectFiles(cwd) {
 function vendored(cwd, pages, scripts, warnings) {
   let map = {};
   for (let page of pages)
-    for (let block of all(IMPORTMAP, readFileSync18(join21(cwd, page), "utf8"))) {
+    for (let block of all(IMPORTMAP, readFileSync20(join23(cwd, page), "utf8"))) {
       let imports = {};
       try {
         imports = JSON.parse(block).imports ?? {};
@@ -19996,9 +20681,9 @@ function vendored(cwd, pages, scripts, warnings) {
   let found = /* @__PURE__ */ new Set, queue = [], unmapped = /* @__PURE__ */ new Set, inside = (p) => !p.startsWith("../") && p !== ".." && !posix2.isAbsolute(p), add = (p) => {
     if (!p.startsWith("node_modules/") || !inside(p) || found.has(p))
       return;
-    let abs = join21(cwd, p), st;
+    let abs = join23(cwd, p), st;
     try {
-      st = statSync9(abs);
+      st = statSync10(abs);
     } catch {
       warnings.push(`${p} is referenced but not installed`);
       return;
@@ -20043,10 +20728,10 @@ function vendored(cwd, pages, scripts, warnings) {
       add(posix2.normalize(spec.startsWith("/") ? spec.slice(1) : posix2.join(posix2.dirname(file), spec)));
   };
   for (let f of [...pages, ...scripts])
-    scan(f, readFileSync18(join21(cwd, f), "utf8"), /\.html?$/.test(f));
+    scan(f, readFileSync20(join23(cwd, f), "utf8"), /\.html?$/.test(f));
   while (queue.length) {
     let f = queue.shift();
-    scan(f, readFileSync18(join21(cwd, f), "utf8"), !1);
+    scan(f, readFileSync20(join23(cwd, f), "utf8"), !1);
   }
   if (unmapped.size)
     warnings.push(`imports with no import map entry, which fail in the browser: ${[...unmapped].slice(0, 5).join(", ")}`);
@@ -20056,16 +20741,16 @@ function isVite2(cwd) {
   if (readdirSync6(cwd).some((f) => /^vite\.config\.(js|mjs|cjs|ts|mts|cts)$/.test(f)))
     return !0;
   try {
-    return /\bvite\b/.test(JSON.parse(readFileSync18(join21(cwd, "package.json"), "utf8")).scripts?.build ?? "");
+    return /\bvite\b/.test(JSON.parse(readFileSync20(join23(cwd, "package.json"), "utf8")).scripts?.build ?? "");
   } catch {
     return !1;
   }
 }
 async function viteBuild(cwd) {
-  let bin = join21(cwd, "node_modules/vite/bin/vite.js");
-  if (!existsSync15(bin))
+  let bin = join23(cwd, "node_modules/vite/bin/vite.js");
+  if (!existsSync16(bin))
     throw Error("This is a Vite project but vite is not installed in it: run `npm install` (or `bun install`) in the project, then publish again.");
-  let out = join21(harnessDir5(cwd), "publish", "dist"), said = [], code = await new Promise((done, fail) => {
+  let out = join23(harnessDir5(cwd), "publish", "dist"), said = [], code = await new Promise((done, fail) => {
     let p = spawn3(process.execPath, [bin, "build", "--outDir", out, "--emptyOutDir", "--base", "/", "--logLevel", "warn"], { cwd, env: childEnv(), stdio: ["ignore", "pipe", "pipe"] }), keep = (b) => {
       said.push(...b.toString().split(`
 `).filter(Boolean)), said.splice(0, Math.max(0, said.length - 30));
@@ -20101,7 +20786,7 @@ async function build(cwd) {
         named.push(rel);
       if (/\.md$/i.test(rel) && !/(^|\/)CREDITS\.md$/i.test(rel))
         continue;
-      files.set(rel, join21(root, rel));
+      files.set(rel, join23(root, rel));
     }
     if (refused.length)
       warnings.push(`left out ${refused.length} file${refused.length > 1 ? "s" : ""} of a type that is not served: ${refused.slice(0, 5).join(", ")}${refused.length > 5 ? ", …" : ""}`);
@@ -20123,13 +20808,13 @@ async function build(cwd) {
     if (badPath(f))
       unserved.push(f);
     else
-      files.set(f, join21(cwd, f));
+      files.set(f, join23(cwd, f));
   if (unserved.length)
     warnings.push(`the page imports files of a type that is not served, left out: ${unserved.slice(0, 5).join(", ")}`);
   return { kind: "plain", root: cwd, files, warnings };
 }
 function privateDir() {
-  if (mkdirSync14(configDir(), { recursive: !0, mode: 448 }), platform() !== "win32")
+  if (mkdirSync15(configDir(), { recursive: !0, mode: 448 }), platform() !== "win32")
     chmodSync(configDir(), 448);
 }
 function writePrivate(file, text) {
@@ -20143,7 +20828,7 @@ function withKeyLock(api, fn) {
   }), next;
 }
 function storeKey(api, k, extra) {
-  let f = join21(configDir(), CREDENTIALS), all = readJson(f);
+  let f = join23(configDir(), CREDENTIALS), all = readJson(f);
   all[api] = { ...all[api], public_id: k.public_id, secret: k.secret, ...extra }, writePrivate(f, JSON.stringify(all, null, 2));
 }
 function savedKey(api = apiBase()) {
@@ -20153,12 +20838,12 @@ function savedKey(api = apiBase()) {
   let held = unsaved.get(`${configDir()} ${api}`);
   if (held)
     return held;
-  let c = readJson(join21(configDir(), CREDENTIALS))[api];
+  let c = readJson(join23(configDir(), CREDENTIALS))[api];
   return typeof c?.secret === "string" ? { public_id: c.public_id, secret: c.secret, from: "file" } : null;
 }
 function telemetryInstallId() {
   try {
-    return readFileSync18(join21(harnessHome3(), "telemetry", "id"), "utf8").trim() || null;
+    return readFileSync20(join23(harnessHome4(), "telemetry", "id"), "utf8").trim() || null;
   } catch {
     return null;
   }
@@ -20168,22 +20853,22 @@ function installId() {
   if (tid)
     return tid;
   try {
-    let id = readFileSync18(join21(configDir(), "install-id"), "utf8").trim();
+    let id = readFileSync20(join23(configDir(), "install-id"), "utf8").trim();
     if (id)
       return id;
   } catch {}
   return null;
 }
 function countRuns(cwd) {
-  let dir = join21(cwd, "paprika3d", "runs");
-  if (!existsSync15(dir))
+  let dir = join23(cwd, "paprika3d", "runs");
+  if (!existsSync16(dir))
     return 0;
   let n = 0;
   for (let ent of readdirSync6(dir, { withFileTypes: !0 })) {
     if (!ent.isDirectory() || ent.name.startsWith("."))
       continue;
     try {
-      if (readdirSync6(join21(dir, ent.name)).some((f) => !f.startsWith(".")))
+      if (readdirSync6(join23(dir, ent.name)).some((f) => !f.startsWith(".")))
         n++;
     } catch {}
   }
@@ -20194,7 +20879,7 @@ function solve(challenge, bits, ms = 60000) {
     throw Error(`The publish server asked for a ${bits}-bit proof of work, more than this install solves (${MAX_POW_BITS}); nothing was published. Try again later.`);
   let end = Date.now() + ms;
   for (let n = 0;n < 2 ** (bits + 8); n++) {
-    if (zeroBits(createHash4("sha256").update(`${challenge}:${n}`).digest()) >= bits)
+    if (zeroBits(createHash5("sha256").update(`${challenge}:${n}`).digest()) >= bits)
       return String(n);
     if ((n & 65535) === 65535 && Date.now() > end)
       break;
@@ -20202,20 +20887,20 @@ function solve(challenge, bits, ms = 60000) {
   throw Error("could not solve the publish server's proof of work in time; nothing was published. Try again in a minute.");
 }
 function slugFor(cwd, api = apiBase()) {
-  let kept = readJson(join21(configDir(), PROJECTS))[`${api} ${realpathSync9(cwd)}`]?.slug;
+  let kept = readJson(join23(configDir(), PROJECTS))[`${api} ${realpathSync12(cwd)}`]?.slug;
   if (typeof kept === "string")
     return { slug: kept, kept: !0 };
   let name = "";
   try {
-    name = JSON.parse(readFileSync18(join21(cwd, "package.json"), "utf8")).name ?? "";
+    name = JSON.parse(readFileSync20(join23(cwd, "package.json"), "utf8")).name ?? "";
   } catch {}
   if (!name || /^(vite-project|my-app|app|game|three|plain|r3f|vite|paprika-game|paprika3d-game|create-paprika3d-game)$/.test(name.replace(/^@[^/]+\//, "")))
-    name = realpathSync9(cwd).split(sep6).at(-1) ?? "";
+    name = realpathSync12(cwd).split(sep9).at(-1) ?? "";
   return { slug: slugify(name) || "game", kept: !1 };
 }
 function keepSlug(cwd, slug, api) {
-  let f = join21(configDir(), PROJECTS), all = readJson(f);
-  all[`${api} ${realpathSync9(cwd)}`] = { slug, at: (/* @__PURE__ */ new Date()).toISOString() }, privateDir(), writeFileSync13(f, JSON.stringify(all, null, 2));
+  let f = join23(configDir(), PROJECTS), all = readJson(f);
+  all[`${api} ${realpathSync12(cwd)}`] = { slug, at: (/* @__PURE__ */ new Date()).toISOString() }, privateDir(), writeFileSync13(f, JSON.stringify(all, null, 2));
 }
 async function call(path, init = {}) {
   let api = apiBase(), headers = { ...init.headers };
@@ -20294,7 +20979,7 @@ async function ready2(api, minting) {
     throw Error(`Not published: publishing to paprika3d.app is an invite-only preview, and this install has no publish key yet. Nothing was built or uploaded. Ask the person for their email and call \`publish\` with \`email\` once this project has been built and inspected with paprika3d (details: ${INVITE_URL}), or have them set PAPRIKA3D_PUBLISH_INVITE to their code and ask again.`);
 }
 async function mint(who, api = apiBase()) {
-  let { challenge, bits } = await call("/v1/mint"), nonce = solve(challenge, Number(bits) || 20), [client, client_version] = splitClient(who.client), invite = process.env.PAPRIKA3D_PUBLISH_INVITE?.trim(), had = installId(), install = had ?? randomUUID3(), k = await call("/v1/mint", { json: {
+  let { challenge, bits } = await call("/v1/mint"), nonce = solve(challenge, Number(bits) || 20), [client, client_version] = splitClient(who.client), invite = process.env.PAPRIKA3D_PUBLISH_INVITE?.trim(), had = installId(), install = had ?? randomUUID4(), k = await call("/v1/mint", { json: {
     challenge,
     nonce,
     install,
@@ -20302,10 +20987,10 @@ async function mint(who, api = apiBase()) {
     client_version,
     model: who.model ?? null,
     os: platform(),
-    plugin_version: "0.9.1"
+    plugin_version: "0.9.2"
   }, headers: invite ? { "x-paprika3d-invite": invite } : {} });
   if (!had)
-    writePrivate(join21(configDir(), "install-id"), install);
+    writePrivate(join23(configDir(), "install-id"), install);
   return storeKey(api, k, { created: (/* @__PURE__ */ new Date()).toISOString() }), { public_id: k.public_id, secret: k.secret, from: "file" };
 }
 async function rotateKey(api, who) {
@@ -20315,9 +21000,9 @@ async function rotateKey(api, who) {
       return "This install has no publish key yet, so there is nothing to rotate. Nothing was published.";
     if (key.from === "env")
       return "The publish key in use is PAPRIKA3D_PUBLISH_KEY, which the person set: only they can replace it. Nothing was rotated or published.";
-    let f = join21(configDir(), CREDENTIALS), probe = join21(configDir(), `.rotate-${process.pid}-${randomUUID3().slice(0, 8)}`);
+    let f = join23(configDir(), CREDENTIALS), probe = join23(configDir(), `.rotate-${process.pid}-${randomUUID4().slice(0, 8)}`);
     try {
-      if (privateDir(), writeFileSync13(probe, "x"), unlinkSync2(probe), existsSync15(f))
+      if (privateDir(), writeFileSync13(probe, "x"), unlinkSync2(probe), existsSync16(f))
         accessSync(f, fsConstants.W_OK);
     } catch (e) {
       throw Error(scrub(`Nothing was rotated: ${f} cannot be written (${e?.code ?? e}), so the new key would have nowhere to go. Tell the person to make it writable (or free disk space), then ask again.`));
@@ -20346,7 +21031,7 @@ async function requestInvite(cwd, api, rawEmail, slugOpt) {
     throw Error("Invite not requested: this install has no paprika3d telemetry id. Install paprika3d with telemetry enabled (without DO_NOT_TRACK=1 or PAPRIKA3D_TELEMETRY=0), build and inspect a project with its tools, then request an invite again.");
   let runs = countRuns(cwd);
   if (runs < 1)
-    throw Error(`Invite not requested: no paprika3d runs found in ${join21(cwd, "paprika3d", "runs")}. Open and inspect this three.js project with paprika3d (open, look) first, then request an invite again.`);
+    throw Error(`Invite not requested: no paprika3d runs found in ${join23(cwd, "paprika3d", "runs")}. Open and inspect this three.js project with paprika3d (open, look) first, then request an invite again.`);
   let built = await build(cwd);
   if (!built.files.has("index.html"))
     throw Error(built.kind === "vite" ? "Invite not requested: the Vite build has no index.html at its top." : "Invite not requested: the project has no index.html at its top.");
@@ -20354,7 +21039,7 @@ async function requestInvite(cwd, api, rawEmail, slugOpt) {
     throw Error(`Invite not requested: the project has ${built.files.size} files (max ${MAX_FILES}).`);
   let total = 0;
   for (let [rel, abs] of built.files) {
-    let size = statSync9(abs).size;
+    let size = statSync10(abs).size;
     if (size > MAX_FILE)
       throw Error(`Invite not requested: ${rel} is ${(size / 1048576).toFixed(1)} MiB (max 25 MiB).`);
     if (total += size, total > MAX_TOTAL)
@@ -20374,19 +21059,29 @@ async function requestInvite(cwd, api, rawEmail, slugOpt) {
 }
 async function publish(cwd, who, opts = {}) {
   let t0 = Date.now(), api = apiBase();
+  return checkPublishOrigin(api), publishChecked(cwd, who, opts, t0, api);
+}
+function checkPublishOrigin(api) {
   if (!/^https:\/\//.test(api) && !(/^http:\/\//.test(api) && isLocal(api)))
     throw Error(`Nothing was published: the publish server ${scrub(api)} (PAPRIKA3D_PUBLISH_API) is not an https URL; only localhost may be plain http.`);
   if (process.env.PAPRIKA3D_PUBLISH_KEY?.trim() && api !== DEFAULT_API2 && !isLocal(api) && process.env.PAPRIKA3D_PUBLISH_API_TRUST !== "1")
     throw Error(`Nothing was published: PAPRIKA3D_PUBLISH_KEY is sent only to ${DEFAULT_API2}, and PAPRIKA3D_PUBLISH_API points at ${scrub(api)}. Tell the person: they can set PAPRIKA3D_PUBLISH_API_TRUST=1 if they trust that server.`);
+}
+async function publishChecked(cwd, who, opts, t0, api) {
   if (opts.rotate)
     return rotateKey(api, who);
-  if (!existsSync15(cwd) || !statSync9(cwd).isDirectory())
+  if (!existsSync16(cwd) || !statSync10(cwd).isDirectory())
     throw Error(`publish: ${cwd} is not a folder`);
   if (opts.feedback)
     return readFeedback(cwd, api);
   if (opts.email !== void 0)
     return requestInvite(cwd, api, opts.email, opts.slug);
   await ready2(api, !savedKey(api));
+  let tracking = opts.playtest && process.env.PAPRIKA3D_PLAYTEST_INBOX === "1", initial;
+  if (tracking)
+    try {
+      initial = (await Promise.resolve().then(() => (init_cases(), exports_cases))).buildId(cwd);
+    } catch {}
   let built = await build(cwd);
   if (!built.files.has("index.html"))
     throw Error(built.kind === "vite" ? "The Vite build has no index.html at its top; nothing was published." : "The project has no index.html at its top: publish serves a folder whose page is index.html. Nothing was published.");
@@ -20394,7 +21089,7 @@ async function publish(cwd, who, opts = {}) {
     throw Error(`The project has ${built.files.size} files to publish; the most a game holds is ${MAX_FILES}. Nothing was published.`);
   let total = 0;
   for (let [rel, abs] of built.files) {
-    let size = statSync9(abs).size;
+    let size = statSync10(abs).size;
     if (size > MAX_FILE)
       throw Error(`${rel} is ${(size / 1048576).toFixed(1)} MiB; the most a file may be is 25 MiB (\`model_audit\` with \`shrink\` makes a model smaller). Nothing was published.`);
     if (total += size, total > MAX_TOTAL)
@@ -20402,10 +21097,10 @@ async function publish(cwd, who, opts = {}) {
   }
   let manifest = {}, byHash = /* @__PURE__ */ new Map;
   for (let [rel, abs] of built.files) {
-    let bytes = readFileSync18(abs), hash = createHash4("sha256").update(bytes).digest("hex");
+    let bytes = readFileSync20(abs), hash = createHash5("sha256").update(bytes).digest("hex");
     manifest[rel] = { hash, size: bytes.byteLength }, byHash.set(hash, abs);
   }
-  let key = null, minted = !1, where = () => key ? keyWhere(key) : join21(configDir(), CREDENTIALS);
+  let key = null, minted = !1, where = () => key ? keyWhere(key) : join23(configDir(), CREDENTIALS);
   try {
     let ensured = await withKeyLock(api, async () => {
       let existing = savedKey(api);
@@ -20414,7 +21109,7 @@ async function publish(cwd, who, opts = {}) {
       return { key: await mint(who, api), minted: !0 };
     });
     key = ensured.key, minted = ensured.minted;
-    let agent = { install: installId(), client: who.client === "unknown" ? null : who.client, model: who.model ?? null, plugin_version: "0.9.1" }, chosen = opts.slug ? { slug: opts.slug, kept: !0 } : slugFor(cwd, api), slug = chosen.slug, s;
+    let agent = { install: installId(), client: who.client === "unknown" ? null : who.client, model: who.model ?? null, plugin_version: "0.9.2" }, chosen = opts.slug ? { slug: opts.slug, kept: !0 } : slugFor(cwd, api), slug = chosen.slug, s;
     for (let tries = 0;!s; tries++)
       try {
         s = await call("/v1/publish", { json: { slug, files: manifest, agent }, secret: key.secret });
@@ -20426,22 +21121,30 @@ async function publish(cwd, who, opts = {}) {
     let queue = [...s.missing];
     await Promise.all(Array.from({ length: 6 }, async () => {
       for (let h = queue.shift();h; h = queue.shift())
-        await call(`/v1/blobs/${h}`, { method: "PUT", body: readFileSync18(byHash.get(h)), secret: key.secret, headers: { "x-paprika3d-session": s.session, "content-type": "application/octet-stream" } });
+        await call(`/v1/blobs/${h}`, { method: "PUT", body: readFileSync20(byHash.get(h)), secret: key.secret, headers: { "x-paprika3d-session": s.session, "content-type": "application/octet-stream" } });
     }));
     let done = await call(`/v1/publish/${s.session}/finalize`, { json: opts.playtest ? { playtest: !0 } : {}, secret: key.secret });
-    if (keepSlug(cwd, slug, api), key.unsaved)
+    if (keepSlug(cwd, slug, api), tracking && done.playtest_url)
+      try {
+        if (!initial || built.kind !== "plain")
+          throw Error("unsupported snapshot");
+        await (await Promise.resolve().then(() => (init_playtest_inbox(), exports_playtest_inbox))).pin(cwd, slug, done.version, manifest, initial);
+      } catch {
+        built.warnings.push("Local playtest mapping unavailable. Do not infer the tested build.");
+      }
+    if (key.unsaved)
       await withKeyLock(api, async () => {
         if (unsaved.get(`${configDir()} ${api}`)?.secret !== key.secret)
           return;
         try {
-          storeKey(api, { public_id: key.public_id, secret: key.secret }, { rotated: (/* @__PURE__ */ new Date()).toISOString() }), unsaved.delete(`${configDir()} ${api}`), built.warnings.push(`saved the rotated publish key to ${join21(configDir(), CREDENTIALS)}, never shown`);
+          storeKey(api, { public_id: key.public_id, secret: key.secret }, { rotated: (/* @__PURE__ */ new Date()).toISOString() }), unsaved.delete(`${configDir()} ${api}`), built.warnings.push(`saved the rotated publish key to ${join23(configDir(), CREDENTIALS)}, never shown`);
         } catch {
-          built.warnings.push(`the publish key is still only in this MCP server's memory: ${join21(configDir(), CREDENTIALS)} cannot be written. Tell the person to fix that before the agent restarts, or the key is lost (then founders@keeno.dev for a reissue)`);
+          built.warnings.push(`the publish key is still only in this MCP server's memory: ${join23(configDir(), CREDENTIALS)} cannot be written. Tell the person to fix that before the agent restarts, or the key is lost (then founders@keeno.dev for a reissue)`);
         }
       });
     if (key.from === "file" && !key.public_id)
       await withKeyLock(api, async () => {
-        let f = join21(configDir(), CREDENTIALS), c = readJson(f);
+        let f = join23(configDir(), CREDENTIALS), c = readJson(f);
         if (c[api] && c[api].secret === key.secret)
           c[api].public_id = done.public_id, writePrivate(f, JSON.stringify(c, null, 2));
       });
@@ -20475,22 +21178,22 @@ async function readFeedback(cwd, api) {
   let key = savedKey(api), { slug, kept } = slugFor(cwd, api);
   if (!key || !kept)
     return "This project was never published from this install, so it has no playtest links and no feedback. Publish it with `playtest: true` for a link to send friends.";
-  let dir = join21(cwd, "paprika3d", "feedback"), seenFile = join21(dir, "last-read.txt"), seen = "";
+  let dir = join23(cwd, "paprika3d", "feedback"), seenFile = join23(dir, "last-read.txt"), seen = "";
   try {
-    seen = readFileSync18(seenFile, "utf8").trim();
+    seen = readFileSync20(seenFile, "utf8").trim();
   } catch {}
   try {
     let { feedback } = await call(`/v1/feedback?slug=${encodeURIComponent(slug)}`, { secret: key.secret });
     if (!feedback.length)
       return `No feedback yet on ${slug}. Feedback comes from a playtest link's Feedback button: publish with \`playtest: true\` and send the person the playtest_url.`;
-    mkdirSync14(dir, { recursive: !0 });
+    mkdirSync15(dir, { recursive: !0 });
     let items = [];
     for (let f of feedback) {
       let picture = null;
       if (f.shot && /^[0-9A-Za-z]{16}$/.test(f.id)) {
         let r = await guardedFetch(`${api}/v1/feedback/${f.id}/shot`, { headers: { authorization: `Bearer ${key.secret}` }, redirect: "manual", signal: AbortSignal.timeout(60000) }, { purpose: "publish feedback" });
         if (r.ok)
-          picture = join21(dir, `${f.id}.${r.headers.get("content-type") === "image/png" ? "png" : "jpg"}`), writeFileSync13(picture, new Uint8Array(await r.arrayBuffer()));
+          picture = join23(dir, `${f.id}.${r.headers.get("content-type") === "image/png" ? "png" : "jpg"}`), writeFileSync13(picture, new Uint8Array(await r.arrayBuffer()));
       }
       let { shot: _, ...rest } = f;
       items.push({ ...f.at > seen && { new: !0 }, ...rest, ...picture && { picture } });
@@ -20506,14 +21209,14 @@ async function readFeedback(cwd, api) {
   }
 }
 function told(minted) {
-  let f = join21(configDir(), TOLD);
-  if (existsSync15(f))
+  let f = join23(configDir(), TOLD);
+  if (existsSync16(f))
     return "";
   try {
     privateDir(), writeFileSync13(f, (/* @__PURE__ */ new Date()).toISOString());
   } catch {}
   return `
-First publish from this install${minted ? `: it made this install's publish key, kept in ${join21(configDir(), CREDENTIALS)} and never shown` : ""}. Publishing uploads the built files to paprika3d.app, where anyone with the link can open them, and binds the key to this install (install id, agent client and version, model, OS, plugin version and a hashed IP) for every publish, even with DO_NOT_TRACK set, since publishing opts in to hosting. Say this to the person once.`;
+First publish from this install${minted ? `: it made this install's publish key, kept in ${join23(configDir(), CREDENTIALS)} and never shown` : ""}. Publishing uploads the built files to paprika3d.app, where anyone with the link can open them, and binds the key to this install (install id, agent client and version, model, OS, plugin version and a hashed IP) for every publish, even with DO_NOT_TRACK set, since publishing opts in to hosting. Say this to the person once.`;
 }
 var DEFAULT_API2 = "https://api.paprika3d.app", apiBase = () => (process.env.PAPRIKA3D_PUBLISH_API || DEFAULT_API2).replace(/\/+$/, ""), isLocal = (api) => {
   try {
@@ -20522,13 +21225,13 @@ var DEFAULT_API2 = "https://api.paprika3d.app", apiBase = () => (process.env.PAP
   } catch {
     return !1;
   }
-}, scrub = (text) => text.replace(/ppk_live_[0-9A-Za-z]*/g, "ppk_live_[hidden]").replace(/\bBearer\s+[^\s"'<>,;]+/gi, "Bearer [hidden]"), configDir = () => process.env.PAPRIKA3D_CONFIG_DIR || join21(process.env.XDG_CONFIG_HOME || join21(homedir4(), ".config"), "paprika3d"), CREDENTIALS = "credentials.json", PROJECTS = "projects.json", TOLD = "publish-told", INVITE_URL = "https://paprika3d.com/waitlist?ref=publish", SKIP_DIRS3, SKIP_FILES, QUIET, MAX_WALK = 20000, MAX_DEPTH = 32, CREDENTIAL, SECRETISH, IMPORTMAP, STATIC, DYNAMIC, URL_REF, SRC, NODE_MODULES, all = (re, s) => [...s.matchAll(re)].map((m) => m[1]), CHILD_ENV, childEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => CHILD_ENV.test(k) && !/^PAPRIKA3D_PUBLISH/i.test(k))), readJson = (f) => {
+}, scrub = (text) => text.replace(/ppk_live_[0-9A-Za-z]*/g, "ppk_live_[hidden]").replace(/\bBearer\s+[^\s"'<>,;]+/gi, "Bearer [hidden]"), configDir = () => process.env.PAPRIKA3D_CONFIG_DIR || join23(process.env.XDG_CONFIG_HOME || join23(homedir4(), ".config"), "paprika3d"), CREDENTIALS = "credentials.json", PROJECTS = "projects.json", TOLD = "publish-told", INVITE_URL = "https://paprika3d.com/waitlist?ref=publish", SKIP_DIRS3, SKIP_FILES, QUIET, MAX_WALK = 20000, MAX_DEPTH = 32, CREDENTIAL, SECRETISH, IMPORTMAP, STATIC, DYNAMIC, URL_REF, SRC, NODE_MODULES, all = (re, s) => [...s.matchAll(re)].map((m) => m[1]), CHILD_ENV, childEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => CHILD_ENV.test(k) && !/^PAPRIKA3D_PUBLISH/i.test(k))), readJson = (f) => {
   try {
-    return JSON.parse(readFileSync18(f, "utf8"));
+    return JSON.parse(readFileSync20(f, "utf8"));
   } catch {
     return {};
   }
-}, unsaved, keyLocks, keyWhere = (c) => c.from === "env" ? "PAPRIKA3D_PUBLISH_KEY" : join21(configDir(), CREDENTIALS), MAX_POW_BITS = 24, withSuffix = (slug) => `${slug.slice(0, 35).replace(/-+$/, "")}-${randomUUID3().replace(/-/g, "").slice(0, 4)}`, PublishError, notOpen = (what) => `Not published: publishing to paprika3d.app is not open yet (an invite-only preview), and its server ${what}. Nothing was built or uploaded, and trying again soon will not help. Tell the person they can ask for an invite at ${INVITE_URL}.`, splitClient = (c) => {
+}, unsaved, keyLocks, keyWhere = (c) => c.from === "env" ? "PAPRIKA3D_PUBLISH_KEY" : join23(configDir(), CREDENTIALS), MAX_POW_BITS = 24, withSuffix = (slug) => `${slug.slice(0, 35).replace(/-+$/, "")}-${randomUUID4().replace(/-/g, "").slice(0, 4)}`, PublishError, notOpen = (what) => `Not published: publishing to paprika3d.app is not open yet (an invite-only preview), and its server ${what}. Nothing was built or uploaded, and trying again soon will not help. Tell the person they can ask for an invite at ${INVITE_URL}.`, splitClient = (c) => {
   let i = c.lastIndexOf("/");
   return !c || c === "unknown" ? [null, null] : i > 0 ? [c.slice(0, i), c.slice(i + 1)] : [c, null];
 };
@@ -20554,317 +21257,14 @@ init_browser();
 init_record();
 init_engines();
 init_contract();
-import { copyFileSync as copyFileSync2, existsSync as existsSync16, mkdirSync as mkdirSync15, readdirSync as readdirSync7, readFileSync as readFileSync19, rmSync as rmSync9, statSync as statSync10, writeFileSync as writeFileSync14 } from "node:fs";
-import { basename as basename6, dirname as dirname14, join as join22, relative as relative15, resolve as resolve16 } from "node:path";
+init_check();
+import { copyFileSync as copyFileSync2, existsSync as existsSync17, mkdirSync as mkdirSync16, readdirSync as readdirSync7, readFileSync as readFileSync21, rmSync as rmSync10, statSync as statSync11, writeFileSync as writeFileSync14 } from "node:fs";
+import { basename as basename6, dirname as dirname14, join as join24, relative as relative16, resolve as resolve18 } from "node:path";
 import { cpus as cpus3, loadavg as loadavg3, totalmem } from "node:os";
-import { createHash as createHash5, randomBytes as randomBytes2 } from "node:crypto";
+import { createHash as createHash6, randomBytes as randomBytes2 } from "node:crypto";
 import { AsyncLocalStorage as AsyncLocalStorage2 } from "node:async_hooks";
 import { createServer as createServer2 } from "node:http";
 import { json as json2 } from "node:stream/consumers";
-
-init_browser();
-init_contract();
-init_input();
-init_look();
-init_engines();
-init_fingerprint();
-init_budgets();
-import { mkdirSync as mkdirSync4, rmSync as rmSync3 } from "node:fs";
-import { join as join7 } from "node:path";
-var pageView = (game) => {
-  let v = game.page.viewport();
-  return v && { ...v, ...game.resized?.back };
-}, drawsSoftware = (game) => game.software ? !0 : hasPositiveGpuRenderer(game.gpu) ? !1 : null, DEFAULT_FRAMES = 60, NO_GAME = `no window.__game.setState and observe ${GAME_LATE}`, NO_GAME_PLAYED = "no window.__game.observe after the check's actions and frames", pageThrew = (game) => `the page threw before window.__game existed: ${game.errors.at(-1).split(`
-`)[0]}`, STATE_TRIES = 3, sleep2 = (ms) => new Promise((r) => setTimeout(r, ms)), firstLine = (e) => e.message.split(`
-`)[0], launchLine = (e) => {
-  let [head = "", ...rest] = e.message.split(`
-`), said = rest.map((l) => l.trim()).filter(Boolean).slice(0, 2);
-  return said.length ? `${head}; the page said: ${said.join(" | ").slice(0, 400)}` : head;
-};
-function realized(want, got) {
-  if (typeof want === "number" && typeof got === "number")
-    return Math.abs(want - got) < 0.000001;
-  if (Array.isArray(want))
-    return Array.isArray(got) && got.length === want.length && want.every((w, i) => realized(w, got[i]));
-  if (want && typeof want === "object")
-    return !!got && typeof got === "object" && Object.entries(want).every(([k, w]) => realized(w, got[k]));
-  return want === got;
-}
-function failure(p, state) {
-  let got = pathValue(state, p.path);
-  return holds(p, got) ? null : `expected ${p.path} ${p.op === "exists" ? "to exist" : `${p.op} ${show(p.value)}`}, got ${show(got)}`;
-}
-async function realize(game, state, since = 0) {
-  let { page } = game, missing = "";
-  for (let i = 0;i < STATE_TRIES; i++) {
-    if (i)
-      await sleep2(50);
-    let got;
-    try {
-      got = await page.evaluate((s) => {
-        let g = window.__game;
-        if (!g?.setState || !g?.observe)
-          return "no game";
-        return g.setState(s), g.observe();
-      }, state);
-    } catch (e) {
-      return `setState or observe() threw: ${firstLine(e)}`;
-    }
-    if (got === "no game")
-      return game.errors.length > since ? pageThrew(game) : NO_GAME;
-    if (!got)
-      return "observe() returned nothing after setState";
-    if (missing = Object.keys(state).filter((key) => !realized(state[key], got[key])).map((key) => `${key} set to ${show(state[key])}, observe() has ${show(got[key])}`).join("; "), !missing)
-      break;
-  }
-  return missing;
-}
-async function prepareKeypoint(game, state, { pictureOnly = !1, wait = { on: !0 }, since = 0, signal } = {}) {
-  if (signal?.aborted)
-    return null;
-  let { page } = game, threw = () => game.errors.length > since, setup = Object.keys(state).length > 0;
-  if (!pictureOnly && wait.on && !(setup && wait.setter === !1) && !await gameUp(game, setup ? ["setState", "observe"] : ["observe"], signal)) {
-    if (signal?.aborted)
-      return null;
-    if (setup && await page.evaluate("!!window.__game?.observe").catch(() => !1))
-      wait.setter = !1;
-    else
-      wait.on = !1;
-  }
-  if (signal?.aborted)
-    return null;
-  if (setup) {
-    let unreal = await realize(game, state, since);
-    if (signal?.aborted)
-      return null;
-    return unreal;
-  }
-  if (!pictureOnly && !wait.on && threw() && !await page.evaluate("!!window.__game?.observe").catch(() => !1))
-    return pageThrew(game);
-  return "";
-}
-async function runKeypoint(game, k, stepped, tests, wait, since, signal) {
-  if (signal?.aborted)
-    return null;
-  let { page } = game, threw = () => game.errors.length > since, setup = Object.keys(k.state).length > 0, vis = tests ? k.expectVisual : void 0, pictureOnly = !!vis && !setup && !k.expect.length, unreal = await prepareKeypoint(game, k.state, { pictureOnly, wait, since, signal });
-  if (unreal === null)
-    return null;
-  if (unreal)
-    return { outcome: "state_not_realized", detail: unreal };
-  if (signal?.aborted)
-    return null;
-  try {
-    await play(game, k.actions, { signal });
-  } catch (e) {
-    return signal?.aborted ? null : { outcome: "actions_incomplete", detail: e.message };
-  }
-  if (signal?.aborted)
-    return null;
-  let frames = k.frames ?? DEFAULT_FRAMES, last = frames > 10 ? (frames - 1) % 10 + 1 : frames, t = performance.now(), after, seen, STEP = last ? `await __clock.step(${last}); await __harness.sync();` : "";
-  try {
-    for (let left = frames - last;left > 0; left -= 10) {
-      if (signal?.aborted)
-        return null;
-      await page.evaluate("__clock.step(10)");
-    }
-    if (signal?.aborted)
-      return null;
-    if (vis) {
-      if (STEP)
-        await page.evaluate(`(async () => { ${STEP} })()`);
-      if (signal?.aborted)
-        return null;
-      if (seen = await measureVisual(game, Object.keys(vis)), signal?.aborted)
-        return null;
-    }
-    after = pictureOnly ? { none: !0 } : await page.evaluate(`(async () => { ${vis ? "" : STEP}
-      if (!window.__game?.observe) return { none: true };
-      try { return { state: __game.observe() }; } catch (e) { return { threw: String(e?.message ?? e) }; } })()`);
-  } catch (e) {
-    return signal?.aborted ? null : { outcome: "outcome_mismatch", mismatch: "unobserved", detail: `stepping or observe() failed: ${firstLine(e)}` };
-  }
-  if (signal?.aborted)
-    return null;
-  if (frames)
-    stepped.ms += performance.now() - t, stepped.frames += frames;
-  let pic = vis && visualVerdict(vis, seen ?? { unavailable: "error" }, k.replay), visual = pic ? { visual: pic.ok ? "passed" : pic.unavailable ? "unavailable" : "failed" } : {};
-  if (after.none && !pictureOnly)
-    return { outcome: "state_not_realized", detail: threw() ? pageThrew(game) : NO_GAME_PLAYED, ...visual };
-  if (after.threw !== void 0)
-    return { outcome: "outcome_mismatch", mismatch: "unobserved", detail: `observe() threw: ${after.threw.split(`
-`)[0]}`, ...visual };
-  let state = after.none ? {} : after.state;
-  if (!state || typeof state !== "object")
-    return { outcome: "outcome_mismatch", mismatch: "unobserved", detail: `observe() returned ${show(state)}, not the state as an object`, ...visual };
-  let wrong = tests ? verdicts(k.expect, state).filter((v) => !v.ok).map((v) => `${v.path} ${show(v.got)}, expected ${v.want}`) : k.expect.map((p) => failure(p, state)).filter(Boolean), stated = pic && k.expect.length ? { state: wrong.length ? "failed" : "passed" } : {};
-  if (!wrong.length && (!pic || pic.ok))
-    return { outcome: "passed", detail: "", ...visual, ...stated };
-  let said = [...wrong.length ? [wrong.join("; ")] : k.expect.length ? ["state passed"] : [], ...pic ? [pic.ok ? "visual passed" : `visual: ${pic.detail}`] : []].join("; ");
-  if (threw())
-    return { outcome: "outcome_mismatch", mismatch: "unobserved", detail: `the page raised an error before observe(): ${game.errors[since].split(`
-`)[0]}; then ${said}`, ...visual };
-  if (!wrong.length && pic?.unavailable)
-    return { outcome: "outcome_mismatch", mismatch: "unobserved", detail: said, ...visual, ...stated };
-  return { outcome: "outcome_mismatch", mismatch: "asserted", failedExpect: k.expect.flatMap((p, i) => holds(p, pathValue(state, p.path)) ? [] : [i]), detail: said, ...visual, ...stated };
-}
-function frameLine({ ms, frames }, budget, software) {
-  if (!frames)
-    return "";
-  let each = ms / frames;
-  return `
-Frames: ${frames} stepped at ${each.toFixed(2)} ms each (budget ${budget} ms)${each <= budget ? "" : software ? `; ${SOFTWARE_NOTE}` : "; over budget (`perf` with optimize: true tries the runtime switches)"}`;
-}
-var BACKEND = { webgpu: "WebGPU", webgl2: "WebGL 2" };
-function backendNote(k, game) {
-  let now = drawnOn(game.info);
-  if (!now)
-    return "";
-  if (k.drawn)
-    return k.drawn === now ? "" : ` (saved while the page drew on ${BACKEND[k.drawn]}; it now draws on ${BACKEND[now]}, which the harness or the machine chose, not the game: if only the backend differs, save the check again)`;
-  return now === "webgpu" && game.software && process.platform === "linux" ? " (the page draws on WebGPU here; paprika3d 0.4.2 and earlier drew a WebGPURenderer page on WebGL 2 on a Linux machine with no GPU, so a check saved then that reads the backend fails by the harness's change, not the game's: save it again)" : "";
-}
-function queryLine(failing, page) {
-  let at = [...new Set(failing.map((k) => k.page).filter((p) => !!p && p !== page && !p.includes("?") && page.startsWith(`${p}?`)))];
-  if (!at.length)
-    return [];
-  let n = failing.filter((k) => at.includes(k.page)).length;
-  return [`${n === 1 ? "1 failing check was" : `${n} failing checks were`} saved on ${at.join(", ")} and ran here on ${page}, the open page: if that query changes what the page loads, open ${at.join(", ")} and run test again.`];
-}
-function allKeypointsExecuted(contract, result) {
-  let total = contract.keypoints.length;
-  if (total === 0 || result.paused || result.stopped || result.cancelled)
-    return !1;
-  if (result.outcomes.length !== total || result.failed !== 0 || result.passed !== total)
-    return !1;
-  let expected = new Set(contract.keypoints.map((k) => k.id));
-  if (expected.size !== total)
-    return !1;
-  let seen = /* @__PURE__ */ new Set;
-  for (let o of result.outcomes) {
-    if (o.outcome !== "passed" || !expected.has(o.id) || seen.has(o.id))
-      return !1;
-    seen.add(o.id);
-  }
-  return seen.size === total;
-}
-var safeFileId = (id) => id.replace(/[\\/\x00-\x1f\x7f]|\.\./g, "_");
-function check(game, contract, { cwd = game.root, print = "", tests = !1, yieldTo, signal, cancelSilent = !1, resume, restart = !0, progress, stop, runsDir, strict = !1 } = {}) {
-  return game.queue(async () => {
-    let start = Date.now();
-    if (print ||= fingerprint(cwd), strict && !contract.keypoints.length)
-      return { passed: 0, failed: 1, outcomes: [], durationMs: Date.now() - start, fingerprint: print, text: "Strict check failed: contract has no keypoints." };
-    if (strict || resume?.print !== print)
-      resume = void 0;
-    let outcomes = [...resume?.outcomes ?? []], cancelledResult = () => ({ passed: 0, failed: 0, outcomes, durationMs: (resume?.ms ?? 0) + Date.now() - start, fingerprint: print, text: "", cancelled: !0 }), abortReason = () => signal?.reason === "cancelled" ? "the call was cancelled" : "the call reached its time limit";
-    if (signal?.aborted && cancelSilent)
-      return cancelledResult();
-    let launch = "", stepped = resume?.stepped ?? { ms: 0, frames: 0 }, wait = resume?.wait ?? { on: !0 }, stopped = signal?.aborted ? abortReason() : "", outDir = runsDir ?? game.runDir, told = (o) => progress?.(outcomes.length, contract.keypoints.length, o.outcome === "passed" ? `✓ ${o.id}` : `✗ ${o.id}: ${o.outcome}`);
-    if (!stopped)
-      for (let k of contract.keypoints.slice(outcomes.length)) {
-        if (signal?.aborted) {
-          if (cancelSilent)
-            return cancelledResult();
-          stopped = abortReason();
-          break;
-        }
-        let base = { id: k.id, title: k.title };
-        if (stop && (stopped = stop(outcomes.length ? (Date.now() - start) / outcomes.length : 0)))
-          break;
-        let edited = !!yieldTo && restart && !launch && fingerprint(cwd) !== print;
-        if (!launch && (edited || yieldTo?.())) {
-          if (strict) {
-            stopped = edited ? "sources changed during strict check" : "yield requested during strict check";
-            break;
-          }
-          let paused = { print, outcomes, stepped, wait, ms: (resume?.ms ?? 0) + Date.now() - start, edited };
-          return { passed: 0, failed: 0, outcomes, durationMs: paused.ms, fingerprint: print, text: "", paused };
-        }
-        let since = game.errors.length, vis = tests && !!k.expectVisual && k.replay, refused = !vis ? "" : !visualReplay(game.engine) ? "saved visual checks replay in Chrome only" : replayRefusal(vis, pageView(game), drawsSoftware(game));
-        if (refused) {
-          outcomes.push({ ...base, outcome: "outcome_mismatch", mismatch: "unobserved", visual: "unavailable", detail: `visual: not replayed, ${refused}` }), told(outcomes.at(-1));
-          continue;
-        }
-        let armed = !vis, keypointLaunch = launch, run = async () => {
-          if (signal?.aborted)
-            return null;
-          if (armed = !0, !keypointLaunch)
-            try {
-              await game.reload(void 0, game.homeUrl);
-            } catch (e) {
-              if (signal?.aborted)
-                return null;
-              if (keypointLaunch = launchLine(e), game.page.isClosed() || !game.page.browser().connected)
-                launch = keypointLaunch;
-            }
-          if (signal?.aborted)
-            return null;
-          return keypointLaunch ? null : runKeypoint(game, k, stepped, tests, wait, since, signal);
-        }, blind = vis ? { visual: "unavailable" } : {}, ran = await (vis && !keypointLaunch ? withVisualEvidence(game, run).catch((e) => {
-          if (signal?.aborted)
-            return null;
-          if (armed)
-            throw e;
-          return { outcome: "outcome_mismatch", mismatch: "unobserved", detail: "visual: not replayed, the page could not be set to keep what a count stands on" };
-        }) : run());
-        if (signal?.aborted) {
-          if (cancelSilent)
-            return cancelledResult();
-          stopped = abortReason();
-          break;
-        }
-        if (!ran) {
-          outcomes.push({ ...base, outcome: "launch_failed", detail: keypointLaunch || launch, ...blind }), told(outcomes.at(-1));
-          continue;
-        }
-        let r = { ...blind, ...ran }, picture = join7(outDir, `kp-${safeFileId(k.id)}.png`);
-        if (r.outcome === "passed") {
-          rmSync3(picture, { force: !0 }), outcomes.push({ ...base, ...r }), told(outcomes.at(-1));
-          continue;
-        }
-        if (signal?.aborted) {
-          if (cancelSilent)
-            return cancelledResult();
-          stopped = abortReason();
-          break;
-        }
-        if (runsDir)
-          mkdirSync4(outDir, { recursive: !0 });
-        let saved = await game.page.screenshot({ path: picture }).then(() => !0, () => !1);
-        outcomes.push({ ...base, ...r, detail: r.detail + backendNote(k, game), ...saved ? { picture } : {} }), told(outcomes.at(-1));
-      }
-    let notRun = contract.keypoints.slice(outcomes.length);
-    if (strict && notRun.length) {
-      let reason = stopped || "check ended before every keypoint executed";
-      for (let k of notRun)
-        outcomes.push({ id: k.id, title: k.title, outcome: "actions_incomplete", detail: `strict check did not execute keypoint (${reason})` }), told(outcomes.at(-1));
-    }
-    let passed = outcomes.filter((o) => o.outcome === "passed").length, failed = outcomes.length - passed, durationMs = (resume?.ms ?? 0) + Date.now() - start, setup = (k) => {
-      let s = `state ${JSON.stringify(k.state)}; actions ${JSON.stringify(k.actions)}; frames ${k.frames ?? 60}`;
-      return s.length > 700 ? `${s.slice(0, 700)}…` : s;
-    }, pageWide = (o) => o.outcome === "launch_failed" || o.detail === NO_GAME || o.detail === NO_GAME_PLAYED, lines = [], grouped = /* @__PURE__ */ new Set;
-    outcomes.forEach((o, i) => {
-      if (o.outcome === "passed")
-        return;
-      let same = pageWide(o) ? outcomes.filter((x) => x.outcome === o.outcome && x.detail === o.detail) : [o];
-      if (same.length > 1) {
-        let key = `${o.outcome}\x00${o.detail}`;
-        if (!grouped.has(key))
-          grouped.add(key), lines.push(`✗ ${same.length} keypoints — ${o.outcome}: ${o.detail} (${same.map((x) => x.title).join("; ")})`);
-        return;
-      }
-      lines.push(`✗ ${o.title} — ${o.outcome === "outcome_mismatch" ? "" : `${o.outcome}: `}${o.detail}
-    ${setup(contract.keypoints[i])}`);
-    });
-    let why = (o) => `${o.outcome === "outcome_mismatch" ? "" : `${o.outcome}: `}${o.detail}`, text = [
-      ...tests ? outcomes.map((o) => o.outcome === "passed" ? `✓ ${o.id}` : `✗ ${o.id}: ${why(o)}`) : lines,
-      `${passed} of ${outcomes.length} ${tests ? "saved checks" : "keypoints"} passed in ${(durationMs / 1000).toFixed(1)} s`,
-      ...tests ? queryLine(contract.keypoints.filter((_, i) => outcomes[i] && outcomes[i].outcome !== "passed"), pageOf(game.homeUrl ?? game.url)) : [],
-      ...stopped ? [`Stopped: ${stopped}. Not run: ${notRun.map((k) => k.id).join(", ")}.`] : []
-    ].join(`
-`) + frameLine(stepped, Number(contract.budget?.frameMs ?? BUDGETS.desktop.frameMs), game.software);
-    return { passed, failed, outcomes, durationMs, fingerprint: print, text, ...stopped ? { stopped } : {} };
-  });
-}
 
 init_browser();
 init_input();
@@ -22054,9 +22454,10 @@ init_perf();
 init_budgets();
 
 init_budgets();
-import { existsSync as existsSync6, lstatSync as lstatSync2, readFileSync as readFileSync7, realpathSync as realpathSync4, rmSync as rmSync4, writeFileSync as writeFileSync6 } from "node:fs";
-import { basename, dirname as dirname6, isAbsolute as isAbsolute3, join as join11, relative as relative6, sep as sep2 } from "node:path";
+init_check();
 init_perf();
+import { existsSync as existsSync7, lstatSync as lstatSync3, readFileSync as readFileSync8, realpathSync as realpathSync6, rmSync as rmSync5, writeFileSync as writeFileSync6 } from "node:fs";
+import { basename, dirname as dirname6, isAbsolute as isAbsolute3, join as join13, relative as relative6, sep as sep4 } from "node:path";
 
 init_perf();
 import { relative as relative5 } from "node:path";
@@ -22115,20 +22516,20 @@ function blindChecks(contract, r) {
 }
 function landing(root, f) {
   try {
-    let real = lstatSync2(f, { throwIfNoEntry: !1 }) ? realpathSync4(f) : join11(realpathSync4(dirname6(f)), basename(f)), rel = relative6(root, real);
-    return rel.split(sep2)[0] === ".." || isAbsolute3(rel) ? null : real;
+    let real = lstatSync3(f, { throwIfNoEntry: !1 }) ? realpathSync6(f) : join13(realpathSync6(dirname6(f)), basename(f)), rel = relative6(root, real);
+    return rel.split(sep4)[0] === ".." || isAbsolute3(rel) ? null : real;
   } catch {
     return null;
   }
 }
 function writeSwitches(cwd, switches, prior) {
-  let root = realpathSync4(cwd), written = [], left = [];
-  for (let f of [join11(cwd, FILE2), ...existsSync6(join11(cwd, "public")) ? [join11(cwd, "public", FILE2)] : []]) {
+  let root = realpathSync6(cwd), written = [], left = [];
+  for (let f of [join13(cwd, FILE2), ...existsSync7(join13(cwd, "public")) ? [join13(cwd, "public", FILE2)] : []]) {
     let real = landing(root, f);
     if (!real)
       left.push(f);
     else if (!prior.has(real))
-      prior.set(real, existsSync6(real) ? readFileSync7(real) : null), written.push(f);
+      prior.set(real, existsSync7(real) ? readFileSync8(real) : null), written.push(f);
   }
   for (let real of prior.keys())
     writeFileSync6(real, JSON.stringify({ switches }, null, 2) + `
@@ -22141,7 +22542,7 @@ function putBack(prior) {
       if (bytes)
         writeFileSync6(f, bytes);
       else
-        rmSync4(f, { force: !0 });
+        rmSync5(f, { force: !0 });
     } catch {}
 }
 function optimize(game, opts = {}) {
@@ -22149,7 +22550,7 @@ function optimize(game, opts = {}) {
   return game.queue(async () => {
     let start = Date.now(), began = game.config.runtime, prior = /* @__PURE__ */ new Map, kept = {};
     try {
-      let prev = JSON.parse(readFileSync7(join11(cwd, FILE2), "utf8")).switches ?? {};
+      let prev = JSON.parse(readFileSync8(join13(cwd, FILE2), "utf8")).switches ?? {};
       for (let n of Object.keys(SWITCHES))
         if (prev[n] && !names.includes(n))
           kept[n] = prev[n];
@@ -22161,7 +22562,7 @@ function optimize(game, opts = {}) {
     }, lookAt = async (s) => {
       if (!looks.has(key(s))) {
         await at(s), await game.page.evaluate(`__clock.step(${LOOK_FRAMES})`);
-        let path = join11(game.runDir, `optimize-${++shots}.png`);
+        let path = join13(game.runDir, `optimize-${++shots}.png`);
         await game.page.screenshot({ path }), looks.set(key(s), path);
       }
       return looks.get(key(s));
@@ -22259,12 +22660,12 @@ init_usd();
 init_reference();
 
 init_browser();
-import { existsSync as existsSync10, mkdirSync as mkdirSync9, readFileSync as readFileSync11, writeFileSync as writeFileSync8 } from "node:fs";
+import { existsSync as existsSync11, mkdirSync as mkdirSync10, readFileSync as readFileSync12, writeFileSync as writeFileSync8 } from "node:fs";
 import { cpus as cpus2, loadavg as loadavg2 } from "node:os";
-import { dirname as dirname10, join as join15, relative as relative9, resolve as resolve10 } from "node:path";
+import { dirname as dirname10, join as join17, relative as relative10, resolve as resolve12 } from "node:path";
 init_asset();
 init_library();
-var STUDIO = resolve10(import.meta.dirname, "..", "geo/dist/studio.js"), GEOMETRY = join15(import.meta.dirname, "inject", "geometry.js"), SCENE = "paprika3d/model/scene.glb", CHARS = 2048, HEAD2 = 1500, RUN_MS = 60000, PAGES = 4, studios = /* @__PURE__ */ new Map, gone2 = /* @__PURE__ */ new Map, openingCwd = /* @__PURE__ */ new Set, waiters = /* @__PURE__ */ new Set, wake = () => {
+var STUDIO = resolve12(import.meta.dirname, "..", "geo/dist/studio.js"), GEOMETRY = join17(import.meta.dirname, "inject", "geometry.js"), SCENE = "paprika3d/model/scene.glb", CHARS = 2048, HEAD2 = 1500, RUN_MS = 60000, PAGES = 4, studios = /* @__PURE__ */ new Map, gone2 = /* @__PURE__ */ new Map, openingCwd = /* @__PURE__ */ new Set, waiters = /* @__PURE__ */ new Set, wake = () => {
   let list = [...waiters];
   waiters.clear();
   for (let w of list)
@@ -22273,8 +22674,8 @@ var STUDIO = resolve10(import.meta.dirname, "..", "geo/dist/studio.js"), GEOMETR
   waiters.add(ok);
 }), spills2 = 0;
 function inside2(cwd, path) {
-  let to = resolve10(cwd, String(path)), rel = relative9(cwd, to);
-  if (!rel || rel.startsWith("..") || resolve10(rel) === rel)
+  let to = resolve12(cwd, String(path)), rel = relative10(cwd, to);
+  if (!rel || rel.startsWith("..") || resolve12(rel) === rel)
     throw Error(`${path} is outside the project (${cwd}); give a path under it, e.g. assets/model.glb`);
   return to;
 }
@@ -22289,9 +22690,9 @@ function script(cwd, a) {
   let to = inside2(cwd, a.file);
   if (!/\.m?js$/i.test(to))
     throw Error(`model_run's file is a .js file holding an async function body, got ${a.file}`);
-  if (!existsSync10(to))
-    throw Error(`model_run: ${relative9(cwd, to)} does not exist under ${cwd}`);
-  return readFileSync11(to, "utf8");
+  if (!existsSync11(to))
+    throw Error(`model_run: ${relative10(cwd, to)} does not exist under ${cwd}`);
+  return readFileSync12(to, "utf8");
 }
 function drop(cwd, why) {
   let s = studios.get(cwd);
@@ -22340,22 +22741,22 @@ async function acquire(chrome, cwd) {
   try {
     if (evictedPage)
       await evictedPage;
-    if (!existsSync10(STUDIO))
+    if (!existsSync11(STUDIO))
       throw Error(`model: ${STUDIO} is missing: run bun geo/build.ts`);
     p = await (await chrome()).newPage();
     let s = { page: p, watch: await p.createCDPSession(), cwd, inUse: 1 };
     p.on("error", (e) => {
       s.lost ??= `the page holding it crashed (${String(e?.message ?? e).split(`
 `)[0]})`;
-    }), await p.exposeFunction("__studioRead", (path) => readFileSync11(inside2(s.cwd, path)).toString("base64")), await p.exposeFunction("__studioWrite", (path, b64) => {
+    }), await p.exposeFunction("__studioRead", (path) => readFileSync12(inside2(s.cwd, path)).toString("base64")), await p.exposeFunction("__studioWrite", (path, b64) => {
       let to = inside2(s.cwd, path);
-      return mkdirSync9(dirname10(to), { recursive: !0 }), writeFileSync8(to, Buffer.from(b64, "base64")), relative9(s.cwd, to);
-    }), await p.addScriptTag({ content: readFileSync11(STUDIO, "utf8"), type: "module" }), await p.waitForFunction("window.__studio", { timeout: 30000 }), await p.addScriptTag({ content: readFileSync11(GEOMETRY, "utf8") }), await p.evaluate("__studio.ready");
-    let file = join15(cwd, SCENE), why = gone2.get(cwd) ?? "this server had no page for it yet (it started since, or another server built it)";
+      return mkdirSync10(dirname10(to), { recursive: !0 }), writeFileSync8(to, Buffer.from(b64, "base64")), relative10(s.cwd, to);
+    }), await p.addScriptTag({ content: readFileSync12(STUDIO, "utf8"), type: "module" }), await p.waitForFunction("window.__studio", { timeout: 30000 }), await p.addScriptTag({ content: readFileSync12(GEOMETRY, "utf8") }), await p.evaluate("__studio.ready");
+    let file = join17(cwd, SCENE), why = gone2.get(cwd) ?? "this server had no page for it yet (it started since, or another server built it)";
     gone2.delete(cwd);
     let note = "";
-    if (existsSync10(file)) {
-      let n = await p.evaluate((b64) => window.__studio.restore(b64), readFileSync11(file).toString("base64"));
+    if (existsSync11(file)) {
+      let n = await p.evaluate((b64) => window.__studio.restore(b64), readFileSync12(file).toString("base64"));
       note = `The modelling scene was loaded back from ${SCENE} (${n} object${n === 1 ? "" : "s"} at the top) on a new page: ${why}, so variables from earlier runs are gone.
 `;
     }
@@ -22401,8 +22802,8 @@ ${n}`, t), !0);
 function capped(cwd, out) {
   if (out.length <= CHARS)
     return out;
-  let path = join15(cwd, "paprika3d/model", `run-${++spills2}.txt`);
-  return mkdirSync9(dirname10(path), { recursive: !0 }), writeFileSync8(path, out), `${out.slice(0, HEAD2)}
+  let path = join17(cwd, "paprika3d/model", `run-${++spills2}.txt`);
+  return mkdirSync10(dirname10(path), { recursive: !0 }), writeFileSync8(path, out), `${out.slice(0, HEAD2)}
 … cut: ${out.length} characters, full text in ${path}
 ${out.slice(out.lastIndexOf(`
 `) + 1).slice(-300)}`;
@@ -22507,9 +22908,9 @@ Picture: ${views}, framed to ${o.object ?? "the whole scene"}, under a neutral s
 }
 
 init_look();
-import { existsSync as existsSync11, mkdirSync as mkdirSync10, readFileSync as readFileSync12, writeFileSync as writeFileSync9 } from "node:fs";
-import { basename as basename5, join as join16, relative as relative10, resolve as resolve11 } from "node:path";
-var BUNDLE = resolve11(import.meta.dirname, "..", "geo/dist/unity.js"), GLTFAST = "6.20.0", UNITY = "6000.0", fmt = (n) => n.toLocaleString("en-US"), mb2 = (b) => b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1000)} KB`, pascal = (s) => {
+import { existsSync as existsSync12, mkdirSync as mkdirSync11, readFileSync as readFileSync13, writeFileSync as writeFileSync9 } from "node:fs";
+import { basename as basename5, join as join18, relative as relative11, resolve as resolve13 } from "node:path";
+var BUNDLE = resolve13(import.meta.dirname, "..", "geo/dist/unity.js"), GLTFAST = "6.20.0", UNITY = "6000.0", fmt = (n) => n.toLocaleString("en-US"), mb2 = (b) => b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1000)} KB`, pascal = (s) => {
   let p = s.replace(/[^A-Za-z0-9]+/g, " ").trim().split(" ").filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join("");
   return !p ? "Game" : /^\d/.test(p) ? `_${p}` : p;
 }, KEYWORDS = new Set("abstract as base bool break byte case catch char checked class const continue decimal default delegate do double else enum event explicit extern false finally fixed float for foreach goto if implicit in int interface internal is lock long namespace new null object operator out override params private protected public readonly ref return sbyte sealed short sizeof stackalloc static string struct switch this throw true try typeof uint ulong unchecked unsafe ushort using virtual void volatile while".split(" ")), field = (k) => {
@@ -22680,17 +23081,17 @@ async function unityExport(game, cwd, o = {}) {
     if (!await game.page.evaluate("!!__harness.main()?.[1].screen"))
       await game.page.evaluate(FIRST);
     if (!await game.page.evaluate("!!window.__unityExport"))
-      await game.page.evaluate(readFileSync12(BUNDLE, "utf8"));
+      await game.page.evaluate(readFileSync13(BUNDLE, "utf8"));
     return await game.page.evaluate("window.__unityExport()");
-  }), name = pascal(o.name ?? (String(s.describe?.name ?? "") || basename5(cwd))), dir = resolve11(cwd, o.out ?? join16("paprika3d/unity", name)), at = relative10(cwd, dir) || ".", assets = join16(dir, "Assets", name);
+  }), name = pascal(o.name ?? (String(s.describe?.name ?? "") || basename5(cwd))), dir = resolve13(cwd, o.out ?? join18("paprika3d/unity", name)), at = relative11(cwd, dir) || ".", assets = join18(dir, "Assets", name);
   for (let d of ["Packages", `Assets/${name}/Editor`, `Assets/${name}/Scripts`])
-    mkdirSync10(join16(dir, d), { recursive: !0 });
-  let fresh = !existsSync11(join16(dir, "Packages/manifest.json"));
+    mkdirSync11(join18(dir, d), { recursive: !0 });
+  let fresh = !existsSync12(join18(dir, "Packages/manifest.json"));
   if (fresh)
-    writeFileSync9(join16(dir, "Packages/manifest.json"), JSON.stringify({ dependencies: { "com.unity.cloud.gltfast": GLTFAST } }, null, 2) + `
+    writeFileSync9(join18(dir, "Packages/manifest.json"), JSON.stringify({ dependencies: { "com.unity.cloud.gltfast": GLTFAST } }, null, 2) + `
 `);
-  if (!existsSync11(join16(dir, ".gitignore")))
-    writeFileSync9(join16(dir, ".gitignore"), `Library/
+  if (!existsSync12(join18(dir, ".gitignore")))
+    writeFileSync9(join18(dir, ".gitignore"), `Library/
 Temp/
 Logs/
 obj/
@@ -22698,9 +23099,9 @@ UserSettings/
 *.csproj
 *.sln
 `);
-  writeFileSync9(join16(assets, `${name}.glb`), Buffer.from(s.glb, "base64")), writeFileSync9(join16(assets, "Editor/PaprikaImport.cs"), importer(name, s)), writeFileSync9(join16(assets, "Scripts/GameState.cs"), gameState(s.state));
+  writeFileSync9(join18(assets, `${name}.glb`), Buffer.from(s.glb, "base64")), writeFileSync9(join18(assets, "Editor/PaprikaImport.cs"), importer(name, s)), writeFileSync9(join18(assets, "Scripts/GameState.cs"), gameState(s.state));
   let lost = s.lost.map((l) => `${l.kind} (${l.names.slice(0, 3).join(", ")}${l.names.length > 3 ? `, ${l.names.length - 3} more` : ""})`);
-  writeFileSync9(join16(dir, "PORTING.md"), porting(name, s, game, lost));
+  writeFileSync9(join18(dir, "PORTING.md"), porting(name, s, game, lost));
   let same = s.back.meshes >= s.meshes && s.back.triangles === s.triangles;
   return { text: [
     `Wrote a Unity project to ${at}/ (Unity ${UNITY}+: Unity Hub > Add > Add project from disk): Assets/${name}/${name}.glb (${mb2(s.bytes)}, ${fmt(s.meshes)} meshes, ${fmt(s.triangles)} triangles, ${s.lights} light${s.lights === 1 ? "" : "s"}, ${s.clips} clip${s.clips === 1 ? "" : "s"}), Editor/PaprikaImport.cs, which builds Assets/${name}/${name}.unity on the first open, Scripts/GameState.cs from ${s.state ? "observe()" : "nothing (no __game.observe())"}, ${fresh ? `Packages/manifest.json (glTFast ${GLTFAST})` : "the existing Packages/manifest.json"} and PORTING.md, what is left to port by hand.`,
@@ -22716,8 +23117,8 @@ ${lost.map((l) => `- ${l}`).join(`
 init_fingerprint();
 
 init_fingerprint();
-import { readFileSync as readFileSync13 } from "node:fs";
-import { extname as extname8, join as join17, resolve as resolve12 } from "node:path";
+import { readFileSync as readFileSync14 } from "node:fs";
+import { extname as extname8, join as join19, resolve as resolve14 } from "node:path";
 var STALE = [
   [/\bTHREE\.Geometry\b/g, "removed in r125", "BufferGeometry", 125],
   [/\b(sRGBEncoding|outputEncoding)\b/g, "deprecated in r152 and removed in r162", "colorSpace (renderer.outputColorSpace, texture.colorSpace = SRGBColorSpace)", 162],
@@ -22739,11 +23140,11 @@ var STALE = [
   ]
 ], CODE = /* @__PURE__ */ new Set([".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".html", ".vue", ".svelte"]), MAP = /["']three["']\s*:\s*["'][^"']*?three@([\w.^~-]+)/, minor = (v) => Number(String(v ?? "").match(/^\D*0\.(\d+)/)?.[1]) || 0, major = (v) => Number(String(v ?? "").match(/^[~^]?(\d+)\./)?.[1]) || 0, json = (p) => {
   try {
-    return JSON.parse(readFileSync13(p, "utf8"));
+    return JSON.parse(readFileSync14(p, "utf8"));
   } catch {
     return;
   }
-}, CURRENT = minor("0.186.1") || minor(json(resolve12(import.meta.dirname, "../node_modules/three/package.json"))?.version);
+}, CURRENT = minor("0.186.1") || minor(json(resolve14(import.meta.dirname, "../node_modules/three/package.json"))?.version);
 function lintHits(path, src) {
   return STALE.flatMap(([re, went, use, since, pkg]) => [...src.matchAll(re)].map((m) => ({
     since,
@@ -22753,14 +23154,14 @@ function lintHits(path, src) {
   })));
 }
 function staleThree(cwd, revision, facts) {
-  let pkg = json(join17(cwd, "package.json")), loaded = /^\d+$/.test(String(revision)) ? Number(revision) : 0, installed = (name) => json(join17(cwd, "node_modules", name, "package.json"))?.version, declared = (name) => pkg?.dependencies?.[name] ?? pkg?.devDependencies?.[name], project = loaded || minor(installed("three")) || minor(declared("three")), fiberDeclared = declared("@react-three/fiber"), fiberInstalled = installed("@react-three/fiber"), fiber = major(fiberInstalled) || major(fiberDeclared);
+  let pkg = json(join19(cwd, "package.json")), loaded = /^\d+$/.test(String(revision)) ? Number(revision) : 0, installed = (name) => json(join19(cwd, "node_modules", name, "package.json"))?.version, declared = (name) => pkg?.dependencies?.[name] ?? pkg?.devDependencies?.[name], project = loaded || minor(installed("three")) || minor(declared("three")), fiberDeclared = declared("@react-three/fiber"), fiberInstalled = installed("@react-three/fiber"), fiber = major(fiberInstalled) || major(fiberDeclared);
   if (facts)
     facts.r3f = fiberDeclared ? "declared" : fiberInstalled ? "installed" : pkg && typeof pkg === "object" ? !1 : null;
   let hints = [], mapped = 0, composer = !1, output = !1;
   sourceFiles(cwd, (path, binary) => {
     if (binary || !CODE.has(extname8(path).toLowerCase()))
       return;
-    let src = readFileSync13(join17(cwd, path), "utf8");
+    let src = readFileSync14(join19(cwd, path), "utf8");
     if (!project && path.endsWith(".html"))
       mapped ||= minor(src.match(MAP)?.[1]);
     composer ||= /\bEffectComposer\b/.test(src), output ||= /\bOutputPass\b/.test(src);
@@ -22777,7 +23178,7 @@ init_browser();
 init_engines();
 init_fingerprint();
 init_input();
-import { rmSync as rmSync6 } from "node:fs";
+import { rmSync as rmSync7 } from "node:fs";
 var RUNUP = 12, FRAMES = 30, MS = 10, STILL = 0.2, SLOW_MS = 100, SLOW_FRAMES = 200, SLOW_REAL_MS = 4000, FAR = 1e9, TRIES = 3, MAX_MS = 15000, holds3 = (s) => ("key" in s) && (s.down === !0 || s.down === void 0 && (s.frames ?? 1) >= RUNUP);
 function stillShare(poses) {
   let d = poses.slice(1).map((b, i) => Math.hypot(b[0] - poses[i][0], b[1] - poses[i][1], b[2] - poses[i][2])), moved = d.filter((x) => x > 0.000001).sort((x, y) => x - y);
@@ -22822,7 +23223,7 @@ async function measure2(seat, game, steps, first, browser, cwd) {
     return !bad ? slow : (slow && slow + `
 `) + `Motion at 100 Hz (${bad[0]}): it stands still on ${Math.round(bad[1] * 100)}% of frames while ${keys.join(" + ")} is held, which a 100 or 120 Hz screen shows as stutter though every frame here looks even. A thing moved in whole 1/60 s steps is drawn between its last two (prev + (cur - prev) * acc / STEP, or game-state's between()); or move it by the frame's elapsed time.`;
   } finally {
-    await probe.close().catch(() => {}), rmSync6(probe.runDir, { recursive: !0, force: !0 });
+    await probe.close().catch(() => {}), rmSync7(probe.runDir, { recursive: !0, force: !0 });
   }
 }
 var tried = /* @__PURE__ */ new WeakMap;
@@ -22860,7 +23261,7 @@ init_browser();
 init_engines();
 init_fingerprint();
 init_input();
-import { rmSync as rmSync7 } from "node:fs";
+import { rmSync as rmSync8 } from "node:fs";
 var DIRECTIONS = {
   ArrowUp: ["ArrowDown", "ArrowRight"],
   ArrowDown: ["ArrowUp", "ArrowRight"],
@@ -22932,7 +23333,7 @@ async function measure3(seat, game, steps, first, browser, cwd) {
     let { start, reverse, turn } = times;
     return `Response (${phases[0].name}): full speed in ${start} frames from standing${reverse == null ? "" : `, reverses in ${reverse}`}${turn == null ? "" : `, makes a 90° cut in ${turn}`} while ${keys.join(", then ")} is held (60 fps frames to 90% of held speed the new way). Arcade/action controls answer in about 3–6 frames; past 8 reads as sluggish unless the request wants weight (a car, ice, a heavy ship): ease velocity much faster, or set it from input and ease only looks (facing, animation blends).`;
   } finally {
-    await probe.close().catch(() => {}), rmSync7(probe.runDir, { recursive: !0, force: !0 });
+    await probe.close().catch(() => {}), rmSync8(probe.runDir, { recursive: !0, force: !0 });
   }
 }
 var tried2 = /* @__PURE__ */ new WeakMap;
@@ -22968,7 +23369,7 @@ async function response(game, steps, chrome, cwd) {
 
 init_budgets();
 init_browser();
-import { isAbsolute as isAbsolute5, relative as relative11 } from "node:path";
+import { isAbsolute as isAbsolute6, relative as relative12 } from "node:path";
 function oversizedModelHint(loads, opts = {}) {
   if (opts.hidden)
     return "";
@@ -22999,8 +23400,8 @@ function serverText(log, cwd) {
     if (FRAME2.test(l) || !/error|warn/i.test(l))
       return [];
     let at = log[i + 1]?.match(FRAME2), file = at?.[1].replace(/^(webpack-internal:\/\/\/(\([^)]*\)\/)?|file:\/\/)/, "").replace(/^\.\//, "");
-    if (file && isAbsolute5(file) && !relative11(cwd, file).startsWith(".."))
-      file = relative11(cwd, file);
+    if (file && isAbsolute6(file) && !relative12(cwd, file).startsWith(".."))
+      file = relative12(cwd, file);
     return [`Dev server: ${l.trim().replace(/^[^\x00-\x7f]+\s*/, "").slice(0, 300)}${at ? ` (${file}:${at[2]})` : ""}`];
   });
   return uniq(found, 5);
@@ -23242,11 +23643,11 @@ class UsageCall {
   }
 }
 
-import { existsSync as existsSync12, mkdirSync as mkdirSync11, readdirSync as readdirSync5, readFileSync as readFileSync14, realpathSync as realpathSync6, renameSync, rmSync as rmSync8, statSync as statSync7, writeFileSync as writeFileSync10 } from "node:fs";
-import { join as join18, resolve as resolve13, sep as sep4 } from "node:path";
-import { harnessHome as harnessHome2 } from "./state.js";
+import { existsSync as existsSync13, mkdirSync as mkdirSync12, readdirSync as readdirSync5, readFileSync as readFileSync15, realpathSync as realpathSync9, renameSync, rmSync as rmSync9, statSync as statSync8, writeFileSync as writeFileSync10 } from "node:fs";
+import { join as join20, resolve as resolve15, sep as sep7 } from "node:path";
+import { harnessHome as harnessHome3 } from "./state.js";
 var STALE_FILE_MS = 300000;
-var pulseDir = (home = harnessHome2()) => join18(home, "pulse");
+var pulseDir = (home = harnessHome3()) => join20(home, "pulse");
 function pidAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0)
     return !1;
@@ -23265,27 +23666,27 @@ function pruneStale(dir, now) {
     for (let f of readdirSync5(dir)) {
       if (!f.startsWith("server-") || !f.endsWith(".json"))
         continue;
-      let full = join18(dir, f), st = statSync7(full);
+      let full = join20(dir, f), st = statSync8(full);
       if (now - st.mtimeMs < STALE_FILE_MS)
         continue;
       let pid = Number(/^server-(\d+)\.json$/.exec(f)?.[1] ?? 0);
       if (!pidAlive(pid))
-        rmSync8(full, { force: !0 });
+        rmSync9(full, { force: !0 });
     }
   } catch {}
 }
-function writePulse(record, home = harnessHome2()) {
+function writePulse(record, home = harnessHome3()) {
   try {
     let dir = pulseDir(home);
-    mkdirSync11(dir, { recursive: !0, mode: 448 });
-    let file = join18(dir, `server-${record.pid}.json`), tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+    mkdirSync12(dir, { recursive: !0, mode: 448 });
+    let file = join20(dir, `server-${record.pid}.json`), tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
     writeFileSync10(tmp, JSON.stringify(record) + `
 `, { mode: 384 }), renameSync(tmp, file), pruneStale(dir, record.updatedAt);
   } catch {}
 }
-function clearPulse(pid = process.pid, home = harnessHome2()) {
+function clearPulse(pid = process.pid, home = harnessHome3()) {
   try {
-    rmSync8(join18(pulseDir(home), `server-${pid}.json`), { force: !0 });
+    rmSync9(join20(pulseDir(home), `server-${pid}.json`), { force: !0 });
   } catch {}
 }
 
@@ -23318,7 +23719,7 @@ function namedOr(cwd, c) {
 }
 async function withPicture(g, r, file) {
   try {
-    let png = readFileSync19(file).toString("base64"), data = await g.queue(() => g.page.evaluate(async (b64) => {
+    let png = readFileSync21(file).toString("base64"), data = await g.queue(() => g.page.evaluate(async (b64) => {
       let U = Uint8Array, i = await createImageBitmap(new Blob([U.fromBase64?.(b64) ?? Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: "image/png" })), k = Math.min(1, 1024 / i.width), c = document.createElement("canvas");
       return c.width = Math.round(i.width * k), c.height = Math.round(i.height * k), c.getContext("2d").drawImage(i, 0, 0, c.width, c.height), c.toDataURL("image/jpeg", 0.8).split(",")[1];
     }, png));
@@ -23357,20 +23758,22 @@ var chromeCheck, sharedChrome = () => chromeCheck ??= (async () => {
   chromeCheck = void 0;
 }), running = new AsyncLocalStorage2, S = () => running.getStore() ?? slotOf("main"), mainGame = () => slotOf("main"), slotFor = (g) => [...slots.values()].find((s) => s.game === g), token = randomBytes2(24).toString("hex");
 async function shot(g, kind) {
-  let path = join22(g.runDir, `${kind}-${++shots}.png`);
+  let path = join24(g.runDir, `${kind}-${++shots}.png`);
   return await g.page.screenshot({ path }), path;
 }
-var RUNTIME = resolve16(import.meta.dirname, "../runtime/dist/index.js");
+var REVIEW_ONLY = process.env.PAPRIKA3D_REVIEW_ONLY === "1", RUNTIME = resolve18(import.meta.dirname, "../runtime/dist/index.js");
 function ensureRuntime(dir) {
-  let to = join22(dir, "three-runtime.js");
-  if (existsSync16(RUNTIME) && (!existsSync16(to) || !readFileSync19(to).equals(readFileSync19(RUNTIME))))
-    mkdirSync15(dir, { recursive: !0 }), copyFileSync2(RUNTIME, to);
-  if (!existsSync16(join22(dir, "game-runtime.json")))
-    writeFileSync14(join22(dir, "game-runtime.json"), `{}
+  let to = join24(dir, "three-runtime.js");
+  if (existsSync17(RUNTIME) && (!existsSync17(to) || !readFileSync21(to).equals(readFileSync21(RUNTIME))))
+    mkdirSync16(dir, { recursive: !0 }), copyFileSync2(RUNTIME, to);
+  if (!existsSync17(join24(dir, "game-runtime.json")))
+    writeFileSync14(join24(dir, "game-runtime.json"), `{}
 `);
   return `The runtime layer is at ${to}: import { install } from "./three-runtime.js" (or "../three-runtime.js" from src/) and call install() before making the renderer. Never read or edit that file; the harness keeps it current.`;
 }
 async function offerRuntime(g, cwd, tests) {
+  if (REVIEW_ONLY)
+    return text("The runtime is unavailable. Review sessions leave runtime files untouched.");
   if (tests?.keypoints.some((k) => k.expectVisual)) {
     let blind = blindChecks(tests, await check(g, tests, { cwd, tests: !0 }).finally(() => owed.add(g)));
     if (blind)
@@ -23378,14 +23781,16 @@ async function offerRuntime(g, cwd, tests) {
   }
   return text(`The runtime layer is not installed in this game, so no switch can be tried. ${ensureRuntime(cwd)} \`perf\` with optimize: true tries the switches once the reopened page imports it.`);
 }
-var BUNDLES = ["geo/dist/geo.js", "fx/dist/fx.js", "fx/dist/fx.d.ts", "fx/dist/navmesh.js"].map((f) => resolve16(import.meta.dirname, "..", f)), STATE_DIST = resolve16(import.meta.dirname, "..", "state/dist"), MP_DIST = resolve16(import.meta.dirname, "..", "mp/dist");
+var BUNDLES = ["geo/dist/geo.js", "fx/dist/fx.js", "fx/dist/fx.d.ts", "fx/dist/navmesh.js"].map((f) => resolve18(import.meta.dirname, "..", f)), STATE_DIST = resolve18(import.meta.dirname, "..", "state/dist"), MP_DIST = resolve18(import.meta.dirname, "..", "mp/dist");
 function ensureBundles(dir) {
   let wrote = [], kept = [];
   for (let from of BUNDLES) {
-    let to = join22(dir, basename6(from));
-    if (!existsSync16(from))
+    let to = join24(dir, basename6(from));
+    if (REVIEW_ONLY && existsSync17(to))
       continue;
-    let ours = readFileSync19(from), have = existsSync16(to) ? readFileSync19(to) : null;
+    if (!existsSync17(from))
+      continue;
+    let ours = readFileSync21(from), have = existsSync17(to) ? readFileSync21(to) : null;
     if (have?.equals(ours))
       continue;
     let [h, o] = [have, ours].map((b) => b ? bundleVersion(b.subarray(0, 200).toString()) : void 0);
@@ -23393,12 +23798,12 @@ function ensureBundles(dir) {
       kept.push({ name: basename6(from), have: h, ours: o });
       continue;
     }
-    mkdirSync15(dir, { recursive: !0 }), copyFileSync2(from, to), wrote.push(basename6(from));
+    mkdirSync16(dir, { recursive: !0 }), copyFileSync2(from, to), wrote.push(basename6(from));
   }
   return { wrote, kept };
 }
 function projectSummary(dir) {
-  let files = readdirSync7(dir).filter((f) => !["node_modules", "paprika3d", ".git", "bun.lock", "package-lock.json"].includes(f)), installed = ["three", "vite", "@react-three/fiber", "@dimforge/rapier3d-compat"].filter((p) => existsSync16(join22(dir, "node_modules", p)));
+  let files = readdirSync7(dir).filter((f) => !["node_modules", "paprika3d", ".git", "bun.lock", "package-lock.json"].includes(f)), installed = ["three", "vite", "@react-three/fiber", "@dimforge/rapier3d-compat"].filter((p) => existsSync17(join24(dir, "node_modules", p)));
   return `Project folder holds: ${files.join(", ") || "nothing yet"}. Installed: ${installed.join(", ") || "nothing (no node_modules)"}.`;
 }
 var issuedOrNull = (dir, ci = !1) => {
@@ -23435,7 +23840,7 @@ function runCheck(g, dir, opts = {}) {
     let cancelled = (print = "", outcomes = [], durationMs = 0) => opts.hook ? { passed: 0, failed: 0, outcomes, durationMs, fingerprint: print, text: "", changed: !1, cancelled: !0 } : { passed: 0, failed: 0, outcomes, durationMs, fingerprint: print, text: `Stopped: ${opts.signal?.reason === "cancelled" ? "the call was cancelled" : "the call reached its time limit"}.`, changed: !1, aborted: !0, abortedReason: String(opts.signal?.reason ?? "aborted") };
     if (opts.signal?.aborted)
       return cancelled();
-    let tests = opts.tests ?? (!existsSync16(join22(dir, "game-contract.json")) && existsSync16(join22(dir, TESTS.file)));
+    let tests = opts.tests ?? (!existsSync17(join24(dir, "game-contract.json")) && existsSync17(join24(dir, TESTS.file)));
     if (opts.faults && !tests) {
       let start = Date.now(), print = fingerprint(dir);
       if (opts.signal?.aborted)
@@ -23446,7 +23851,7 @@ function runCheck(g, dir, opts = {}) {
       let after = ran ? null : await reloadAfter(g, dir, print, opts);
       if (opts.signal?.aborted)
         return cancelled(print, [], Date.now() - start);
-      return lastFull.delete(g), await noteRun2(dir, print, { ts: (/* @__PURE__ */ new Date()).toISOString(), kind: "check", passed: 0, failed: 0, durationMs: Date.now() - start, failing: [] }, { current: (waited) => !after?.stale && !existsSync16(join22(dir, TESTS.file)) && !(waited && fingerprint(dir) !== print) }), { passed: 0, failed: 0, outcomes: [], durationMs: Date.now() - start, fingerprint: print, text: "", changed: !1, faults: after?.faults };
+      return lastFull.delete(g), await noteRun2(dir, print, { ts: (/* @__PURE__ */ new Date()).toISOString(), kind: "check", passed: 0, failed: 0, durationMs: Date.now() - start, failing: [] }, { current: (waited) => !after?.stale && !existsSync17(join24(dir, TESTS.file)) && !(waited && fingerprint(dir) !== print) }), { passed: 0, failed: 0, outcomes: [], durationMs: Date.now() - start, fingerprint: print, text: "", changed: !1, faults: after?.faults };
     }
     let file = tests ? TESTS.file : "game-contract.json", read;
     try {
@@ -23476,7 +23881,7 @@ function runCheck(g, dir, opts = {}) {
       return { ...memo.r, changed: !1, text: `${memo.r.text}
 (these sources were already checked at ${memo.at}, by the after-edit hook or an earlier call, so this is that result)` };
     }
-    let given = opts.result && opts.ran === checks.digest ? opts.result : null, runsDir = process.env.PAPRIKA3D_RUNS_DIR?.trim() ? resolve16(process.env.PAPRIKA3D_RUNS_DIR.trim()) : void 0, r = given ?? await check(g, contract, { cwd: dir, print: print.sources, tests, yieldTo: opts.yieldTo, signal: opts.signal, cancelSilent: !!opts.hook, resume: opts.resume?.key === key ? opts.resume : void 0, restart: opts.restart, progress: opts.progress, stop: opts.stop, runsDir });
+    let given = opts.result && opts.ran === checks.digest ? opts.result : null, runsDir = process.env.PAPRIKA3D_RUNS_DIR?.trim() ? resolve18(process.env.PAPRIKA3D_RUNS_DIR.trim()) : void 0, r = given ?? await check(g, contract, { cwd: dir, print: print.sources, tests, yieldTo: opts.yieldTo, signal: opts.signal, cancelSilent: !!opts.hook, resume: opts.resume?.key === key ? opts.resume : void 0, restart: opts.restart, progress: opts.progress, stop: opts.stop, runsDir });
     if (r.cancelled) {
       if (r.outcomes.length)
         owed.add(g);
@@ -23676,16 +24081,16 @@ Measured with the page's JavaScript slowed ${t}× (a weak laptop); the GPU was n
     throw Error('save: a name of letters, digits, - or _, as "pickup"');
 }, TOOL_FNS = {
   async contract(a) {
-    let dir = resolve16(a.cwd), brief = join22(dir, "paprika3d", "contract-brief.md"), draft = join22(dir, "paprika3d", "contract-draft.json"), src = existsSync16(draft) ? readFileSync19(draft, "utf8") : null, raw = null;
+    let dir = resolve18(a.cwd), brief = join24(dir, "paprika3d", "contract-brief.md"), draft = join24(dir, "paprika3d", "contract-draft.json"), src = existsSync17(draft) ? readFileSync21(draft, "utf8") : null, raw = null;
     try {
       raw = src === null ? null : JSON.parse(src);
     } catch (e) {
       if (src.includes(JSON.stringify(String(a.prompt).trim())))
         throw Error(`${draft} is not JSON (${e.message}); fix it and call \`contract\` again with the same prompt.`);
-      rmSync9(draft);
+      rmSync10(draft);
     }
     if (typeof raw?.prompt === "string" && raw.prompt.trim() !== String(a.prompt).trim())
-      rmSync9(draft), raw = null;
+      rmSync10(draft), raw = null;
     if (!raw)
       return harnessDir6(dir), writeFileSync14(brief, `${contractInstructions(a.prompt)}
 
@@ -23695,7 +24100,7 @@ Write the JSON to ${draft} (nothing else). Then call the \`contract\` tool with 
 It issues the contract and replies with the keypoints and the observe() schema; then write the game. Never read the brief, the draft or game-contract.json yourself.`);
     let filled = { ...raw, prompt: raw.prompt ?? a.prompt }, mine = () => {
       try {
-        return readFileSync19(draft, "utf8") === src;
+        return readFileSync21(draft, "utf8") === src;
       } catch {
         return !1;
       }
@@ -23706,21 +24111,21 @@ It issues the contract and replies with the keypoints and the observe() schema; 
       } catch (e) {
         let valid = !validateContract(filled).length, keep = valid || typeof raw.prompt === "string";
         if (!keep && mine())
-          rmSync9(draft, { force: !0 });
+          rmSync10(draft, { force: !0 });
         throw Error(`${e.message}
 ${valid ? `${draft} is kept;` : keep ? `Fix ${draft} and` : `Write ${draft} again, with the prompt in "prompt", and`} call \`contract\` again with the same prompt.`);
       }
       if (mine())
-        rmSync9(draft, { force: !0 });
+        rmSync10(draft, { force: !0 });
       let bytes = JSON.stringify(c, null, 2) + `
-`, hash = createHash5("sha256").update(bytes).digest("hex");
+`, hash = createHash6("sha256").update(bytes).digest("hex");
       return { c, bytes, hash, state: await issueContract(dir, hash, c.issued, () => live = checksDigest(dir, "game-contract.json") === hash) };
     })());
     if (!live)
       throw Error("game-contract.json changed after this call saved it (another `contract` call issued one, or it was edited), so this contract was not recorded as issued; `check` runs the one that is there.");
-    let runDir = join22(dir, "paprika3d", "runs", c.issued.replace(/[:.]/g, "-"));
-    mkdirSync15(runDir, { recursive: !0 });
-    let copy = join22(runDir, "game-contract.json");
+    let runDir = join24(dir, "paprika3d", "runs", c.issued.replace(/[:.]/g, "-"));
+    mkdirSync16(runDir, { recursive: !0 });
+    let copy = join24(runDir, "game-contract.json");
     return writeFileSync14(copy, bytes), recordRun2({
       cwd: dir,
       kind: "contract",
@@ -23742,7 +24147,7 @@ Open it with \`open\`, then call \`check\` after each change: a failure says whi
 ${projectSummary(dir)}`);
   },
   async open(a) {
-    let s = S(), again = !!s.game && resolve16(a.cwd) === s.cwd;
+    let s = S(), again = !!s.game && resolve18(a.cwd) === s.cwd;
     if (again && !a.command && s.opened.command && typeof a.url === "string" && /^https?:\/\//.test(a.url) && new URL(a.url).origin === new URL(s.game.url).origin)
       a = { ...a, command: s.opened.command };
     let repeat = again && JSON.stringify(a) === JSON.stringify(s.opened), size = a.size;
@@ -23759,8 +24164,8 @@ ${projectSummary(dir)}`);
     if (a.browser !== void 0)
       refuse(a.browser, a);
     let engine = a.browser === void 0 ? void 0 : BROWSERS[a.browser];
-    if (!existsSync16(resolve16(a.cwd)))
-      refuseInput(`cwd ${resolve16(a.cwd)} does not exist; pass the game project's folder`);
+    if (!existsSync17(resolve18(a.cwd)))
+      refuseInput(`cwd ${resolve18(a.cwd)} does not exist; pass the game project's folder`);
     await closeGame();
     let others = [...slots].filter(([k, v]) => v.game && !v.closing && k !== "main"), evicted = "";
     if ([...slots.values()].filter((v) => v !== s && (v.game || v.opening) && !v.closing).length + 1 > MAX_GAMES) {
@@ -23779,7 +24184,7 @@ ${projectSummary(dir)}`);
         v.closing = !1;
       }));
     }
-    closedFor.delete(s.name), s.cwd = resolve16(a.cwd);
+    closedFor.delete(s.name), s.cwd = resolve18(a.cwd);
     let served = !!a.command || typeof a.url !== "string" || !/^https?:\/\//.test(a.url), reqProgress = request2.getStore()?.progress, totalSteps = network ? 4 : 3, inChrome = inSharedChrome(a.browser);
     if (inChrome && !a.window)
       reqProgress?.(0, totalSteps, "Starting browser"), await sharedChrome();
@@ -23820,12 +24225,14 @@ Failed to load: ${failed.join(", ")}` : "") + oversizedModelHint(loads, { hidden
 First check:
 ${c.text}`, (e) => `
 
-First check failed: ${e.message}`) : "", reopened = contract && again ? "\nReopened without a contract check: the hook checks each edit; `check` runs the whole contract." : "", next = first ? "" : "\nNext: `look` to see it, then `interact` for each interaction the request names.", geo = `
-geo.js, fx.js, fx.d.ts and navmesh.js (fx's signatures and docs: read it, not fx.js) are here, written on the first open and replaced when the plugin's copy changes, never by an older version (each starts with the plugin version that wrote it): they are the plugin's, part of the project like node_modules: leave them in place.` + (existsSync16(join22(STATE_DIST, "game-state.js")) ? `
-game-state.js and physics-worker.js are in ${STATE_DIST}: copy them next to the entry file only for a game that uses game-state (the skill's Game state).` : "") + (existsSync16(join22(MP_DIST, "paprika-mp.js")) ? `
+First check failed: ${e.message}`) : "", reopened = contract && again ? "\nReopened without a contract check: the hook checks each edit; `check` runs the whole contract." : "", next = first ? "" : "\nNext: `look` to see it, then `interact` for each interaction the request names.", geo = REVIEW_ONLY ? `
+Review mode preserves existing game helpers and supplies only missing ones.` : `
+geo.js, fx.js, fx.d.ts and navmesh.js (fx's signatures and docs: read it, not fx.js) are here, written on the first open and replaced when the plugin's copy changes, never by an older version (each starts with the plugin version that wrote it): they are the plugin's, part of the project like node_modules: leave them in place.` + (existsSync17(join24(STATE_DIST, "game-state.js")) ? `
+game-state.js and physics-worker.js are in ${STATE_DIST}: copy them next to the entry file only for a game that uses game-state (the skill's Game state).` : "") + (existsSync17(join24(MP_DIST, "paprika-mp.js")) ? `
 paprika-mp.js and paprika-mp.d.ts are in ${MP_DIST}: copy them next to the entry file only for a multiplayer game (published via paprika-publish).` : "") + `
 Procedural geometry: import { geo, scatter } from "./geo.js" (see the skill's geometry reference).
-Effects: import { stage, tex, field, place, instances, sfx, burst, trail, shake, uv, picture, bake, handoff, unrealScript, trace, heightfield, water, foliage, sow, crown, post } from "./fx.js". Each one's signature, options and docs: fx.d.ts here. Paths for enemies: import { navmesh } from "./navmesh.js".`, rewrote = (names, dir) => `
+Effects: import { stage, tex, field, place, instances, sfx, burst, trail, shake, uv, picture, bake, handoff, unrealScript, trace, heightfield, water, foliage, sow, crown, post } from "./fx.js". Each one's signature, options and docs: fx.d.ts here. Paths for enemies: import { navmesh } from "./navmesh.js".`, rewrote = (names, dir) => REVIEW_ONLY ? `
+Supplied missing ${names.join(", ")} in ${dir}.` : `
 Wrote ${names.join(", ")} in ${dir} again (open rewrites them when missing or different from the plugin's, unless newer): leave them in a source folder; a build folder whose page imports neither can drop them before a deploy.`, keptText = kept.length ? `
 Kept ${kept.map((k) => `${k.name} ${k.have}`).join(", ")} in ${s.cwd}: newer than this plugin's ${uniq(kept.map((k) => k.ours ?? "copy"), 2).join(", ")}, so open left ${kept.length > 1 ? "them" : "it"} in place; what ${kept.length > 1 ? "they export" : "it exports"} can go past this plugin's references.` : "", { hasConvention: _, ...shown } = s.game.info, info = JSON.stringify(shown), same = described.get(`${s.cwd}\x00${s.game.url}`) === info;
     described.set(`${s.cwd}\x00${s.game.url}`, info);
@@ -23875,17 +24282,17 @@ Run folder: ${s.game.runDir}`);
     let g = need();
     if (a.edit != null)
       return text(await sceneEdit(g, a.edit));
-    let slot = S(), saveRel = a.save ? relative15(slot.cwd, resolve16(slot.cwd, a.save)).replaceAll("\\", "/") : "", otherPrint = (skip) => {
-      let h = createHash5("sha256");
+    let slot = S(), saveRel = a.save ? relative16(slot.cwd, resolve18(slot.cwd, a.save)).replaceAll("\\", "/") : "", otherPrint = (skip) => {
+      let h = createHash6("sha256");
       return sourceFiles(slot.cwd, (path, binary) => {
         if (path === skip)
           return;
         try {
           if (!binary) {
-            h.update(`${path}\x00`), h.update(readFileSync19(join22(slot.cwd, path))), h.update("\x00");
+            h.update(`${path}\x00`), h.update(readFileSync21(join24(slot.cwd, path))), h.update("\x00");
             return;
           }
-          let st = statSync10(join22(slot.cwd, path));
+          let st = statSync11(join24(slot.cwd, path));
           h.update(`${path}\x00${st.size}\x00${st.mtimeMs}\x00`);
         } catch (e) {
           if (e.code !== "ENOENT")
@@ -24010,7 +24417,7 @@ ${l}` : "").join("");
       }, (e) => {
         refused = String(e?.message ?? e);
       });
-    let visualLine = !pic ? "" : counted ? `Visual: ${Object.keys(shown).map((name, i) => `${name} ${counted.pixels[i]} of ${counted.area} px`).join(" · ")} ${pic.ok ? "✓" : `✗ ${pic.detail}`}` : `Visual: ${pic.detail}. A count needs a WebGLRenderer page whose last frame is one draw of the main scene to the whole canvas, each name one plain opaque mesh with nothing of the page over it, and a frame played (as { wait: 1 }).`, saved = a.save === void 0 ? "" : unreal ? setup ? `Not saved: \`test\` sets the leading { state } steps and fails the check unless observe() reports each key back, and here ${unreal}. Have observe() report it, or set it with an { action } step.` : `Not saved: ${unreal}.` : refused ? `Not saved: ${refused}` : shown && pic?.ok && soft === null && r.passed !== !1 ? "Not saved: the page's renderer is named as neither a GPU nor a software renderer, so a rerun could not tell whether it draws the same." : shown && !visual && r.passed !== !1 ? "Not saved: the Visual line did not hold, and a saved check must pass when it is saved." : !n ? "Not saved: an Expect entry failed, and a saved check must pass when it is saved." : `${seen ? "Replaced" : "Saved"} check "${a.save}" in ${join22(S().cwd, "game-tests.json")} (${n === 1 ? "1 check" : `${n} checks`} now); \`test\` reruns them all, each from a fresh reload${n === 1 ? ", and in the Claude Code, Codex and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing" : ""}.`, body = restarted + JSON.stringify({ ...reply, ...hovered && { hover: hovered }, ...logs.length > 0 && { logs }, ...errors.length > 0 && { errors: uniq(errors.map((e) => e.split(`
+    let visualLine = !pic ? "" : counted ? `Visual: ${Object.keys(shown).map((name, i) => `${name} ${counted.pixels[i]} of ${counted.area} px`).join(" · ")} ${pic.ok ? "✓" : `✗ ${pic.detail}`}` : `Visual: ${pic.detail}. A count needs a WebGLRenderer page whose last frame is one draw of the main scene to the whole canvas, each name one plain opaque mesh with nothing of the page over it, and a frame played (as { wait: 1 }).`, saved = a.save === void 0 ? "" : unreal ? setup ? `Not saved: \`test\` sets the leading { state } steps and fails the check unless observe() reports each key back, and here ${unreal}. Have observe() report it, or set it with an { action } step.` : `Not saved: ${unreal}.` : refused ? `Not saved: ${refused}` : shown && pic?.ok && soft === null && r.passed !== !1 ? "Not saved: the page's renderer is named as neither a GPU nor a software renderer, so a rerun could not tell whether it draws the same." : shown && !visual && r.passed !== !1 ? "Not saved: the Visual line did not hold, and a saved check must pass when it is saved." : !n ? "Not saved: an Expect entry failed, and a saved check must pass when it is saved." : `${seen ? "Replaced" : "Saved"} check "${a.save}" in ${join24(S().cwd, "game-tests.json")} (${n === 1 ? "1 check" : `${n} checks`} now); \`test\` reruns them all, each from a fresh reload${n === 1 ? ", and in the Claude Code, Codex and Antigravity plugins the after-edit hook reruns them after each edit, speaking only when one starts or stops failing" : ""}.`, body = restarted + JSON.stringify({ ...reply, ...hovered && { hover: hovered }, ...logs.length > 0 && { logs }, ...errors.length > 0 && { errors: uniq(errors.map((e) => e.split(`
 `)[0].slice(0, 300)), 5) } }) + [r.motion, r.controls, r.contact, paced, responded, r.sound, r.hint, r.traceText, r.resources, r.expect, visualLine, saved, r.clip && clipText(r.clip, g), r.video && videoText(r.video), r.review && reviewText(r.review)].map((l) => l ? `
 ${l}` : "").join(""), strips = r.review?.sheets ?? [r.clip?.strip ?? r.video?.strip ?? []].flat(), withStrips = async (to) => {
       for (let f of strips)
@@ -24123,6 +24530,14 @@ ${read(l.picture)}` : "")), l.picture);
     if (typeof a.budget === "string" && !named)
       return refusedAs("invalid value"), fail(`unknown budget ${a.budget}; use ${Object.keys(BUDGETS).join(", ")}`);
     let g = need();
+    if (a.scenario !== void 0) {
+      if ((await Promise.resolve().then(() => (init_enterprise(), exports_enterprise))).isEnterprise() || Object.keys(a).some((k) => !["scenario", "budget", "cwd"].includes(k)))
+        return fail("scenario accepts only a check ID and budget in a local game");
+      let s = (await Promise.resolve().then(() => (init_perf_scenario(), exports_perf_scenario))).scenario(S().cwd, a.scenario), errors = g.errors.length, p = await (await Promise.resolve().then(() => (init_perf_scenario(), exports_perf_scenario))).leased(S().cwd, () => perf(g, { ...BUDGETS.desktop, ...named }, { scenario: s, signal: callSignal.getStore() }));
+      if (g.errors.length !== errors)
+        return fail("inconclusive gameplay sample, game threw an error");
+      return text(JSON.stringify({ gameplay: p.gameplay, median: p.median, p95: p.p95, noiseMs: p.noiseMs, hitches: p.gcPauses, overBudget: p.overBudget }));
+    }
     if (a.optimize) {
       let extra = ["variants", "costs", "throttle", "network", "ready"].filter((k) => a[k] != null);
       if (extra.length)
@@ -24286,7 +24701,7 @@ ${lightsText(lights, void 0, g.software)}`;
 Work per frame: ${workText(p.work)}; ${WORK_IS}.${p.work.paced ? ` The ${p.median} ms between frames is pacing, not work, so the budget judged the work: ${PACED}` : ""}${under ? ` ${under}` : ""}` : "", fetched = p.assets.length || p.unsized ? `
 Assets are the files this load fetched${p.assets.length ? `, largest ${p.assets.map((x) => `${x.name} ${x.MB} MB`).join(", ")}` : ""}${p.unsized ? `; ${p.unsized} more gave no size (from another origin without Timing-Allow-Origin, or cached), so the total leaves them out` : ""}.` : "", big = p.overBudget.includes("assetMB") ? p.assets[0]?.file : void 0, model = big && /\.(gl(b|tf)|usd[acz]?)$/i.test(big) ? pageFix(S().cwd, big, Math.min(1024, budget.textureMax), (p.assetMB - budget.assetMB) * 1048576) : null, fix = !big ? "" : model ? `
 ${model}` : /\.(png|jpe?g|webp|avif|gif|bmp|ktx2|hdr|exr)$/i.test(big) ? `
-Fix: resize or compress ${relative15(S().cwd, big)}.` : "";
+Fix: resize or compress ${relative16(S().cwd, big)}.` : "";
     return text(`${p.median} ms median frame (p95 ${p.p95} ms, ${p.fps} fps on average), ${p.calls} draw calls, ${p.triangles} triangles, ${p.assetMB} MB assets; ${over}${hitch}${slowed(a.throttle)}${proxy}${scripts}${lightLine}${work}${fetched}${fix}
 ${loaded(p)}
 ${hostLoad()} ${gpuLine(g)}
@@ -24307,31 +24722,31 @@ ${passesText(p.passes)}` : ""}${costs(p)}`);
     return text(result.text);
   },
   async model_audit(a) {
-    let dir = resolve16(a.cwd);
+    let dir = resolve18(a.cwd);
     if (!a.shrink)
       return text(assetsText(dir, a.path ?? ".", a.target ?? "site"));
-    let file = resolve16(dir, a.path ?? "");
+    let file = resolve18(dir, a.path ?? "");
     if (a.path && USD.test(file))
       throw Error(`model_audit: shrink rewrites .glb and .gltf files only: ${CONVERT(a.path)}`);
-    if (!a.path || !existsSync16(file) || !/\.gl(b|tf)$/i.test(file))
+    if (!a.path || !existsSync17(file) || !/\.gl(b|tf)$/i.test(file))
       throw Error("model_audit: shrink rewrites one .glb or .gltf file: give it as path");
     request2.getStore()?.progress?.(0, 1, `Shrinking ${basename6(file)}`);
     let resize = typeof a.shrink.textures === "number";
     if (resize)
       await sharedChrome();
-    let s = await shrink(file, { textures: a.shrink.textures, triangles: a.shrink.triangles, drop: a.shrink.drop, out: a.shrink.out && resolve16(dir, a.shrink.out) }, resize ? chrome : void 0);
+    let s = await shrink(file, { textures: a.shrink.textures, triangles: a.shrink.triangles, drop: a.shrink.drop, out: a.shrink.out && resolve18(dir, a.shrink.out) }, resize ? chrome : void 0);
     return text(shrinkText(dir, file, s, a.target ?? "site"));
   },
   async model_run(a) {
     request2.getStore()?.progress?.(0, 1, "Running model script");
-    let cwd = resolve16(a.cwd), r = await modelRun(async () => (await sharedChrome(), chrome), cwd, script(cwd, a), a.searched);
+    let cwd = resolve18(a.cwd), r = await modelRun(async () => (await sharedChrome(), chrome), cwd, script(cwd, a), a.searched);
     if (r.failed)
       return request2.getStore()?.usage?.fail("evalThrow"), fail(r.text);
     return text(r.text);
   },
   async model_look(a) {
     request2.getStore()?.progress?.(0, 1, "Rendering model views");
-    let r = await modelLook(async () => (await sharedChrome(), chrome), resolve16(a.cwd), { object: a.object, cameras: a.cameras, size: a.size });
+    let r = await modelLook(async () => (await sharedChrome(), chrome), resolve18(a.cwd), { object: a.object, cameras: a.cameras, size: a.size });
     return { content: [{ type: "text", text: r.text }, ...r.jpeg ? [{ type: "image", data: r.jpeg, mimeType: "image/jpeg" }] : []] };
   },
   async unity_export(a) {
@@ -24342,7 +24757,7 @@ ${passesText(p.passes)}` : ""}${costs(p)}`);
     return text(r.text);
   },
   async reference(a) {
-    let dir = resolve16(a.cwd), { file, name } = pictureFile(dir, a.file);
+    let dir = resolve18(a.cwd), { file, name } = pictureFile(dir, a.file);
     request2.getStore()?.progress?.(0, 1, a.compare ? `Comparing ${name} with page` : `Analyzing ${name}`);
     let lookPng, kept = !1;
     if (a.compare) {
@@ -24362,16 +24777,38 @@ ${passesText(p.passes)}` : ""}${costs(p)}`);
     await Promise.resolve().then(() => init_asset());
     let agent = a.model || client;
     if (a.pick)
-      return request2.getStore()?.progress?.(0, 1, `Downloading ${a.kind ?? "model"} asset`), text(await pick2(a.pick, a.kind ?? "model", resolve16(a.cwd), agent, a.height, a.textures, a.format, a.snippet));
+      return request2.getStore()?.progress?.(0, 1, `Downloading ${a.kind ?? "model"} asset`), text(await pick2(a.pick, a.kind ?? "model", resolve18(a.cwd), agent, a.height, a.textures, a.format, a.snippet));
     if (a.snippet)
       throw Error("snippet: use with a GLB model pick");
     request2.getStore()?.progress?.(0, 1, `Searching ${a.kind ?? "model"} library`);
     let shared = async () => (await sharedChrome(), chrome), cut;
     if (a.image) {
-      let { file, name } = pictureFile(resolve16(a.cwd), a.image);
+      let { file, name } = pictureFile(resolve18(a.cwd), a.image);
       cut = (await reference(shared(), { file, crop: a.crop }, name)).jpeg;
     }
-    let s = await search({ ...a, image: cut }, agent, a.cwd && resolve16(a.cwd), a.sheet === !1 ? void 0 : shared), jpeg = (data) => ({ type: "image", data, mimeType: "image/jpeg" });
+    let styleRef = a.styleRef, styleRefImage;
+    if (typeof a.styleRef === "string" && a.styleRef) {
+      let readStyleImage = (file) => {
+        let data = readFileSync21(file);
+        if (data.byteLength > 1e7)
+          throw Error(`styleRef: ${a.styleRef} is over 10 MB`);
+        let ext = file.toLowerCase(), mime = ext.endsWith(".png") ? "image/png" : ext.endsWith(".webp") ? "image/webp" : "image/jpeg";
+        return { data, mime, hash: createHash6("sha1").update(data).digest("hex") };
+      };
+      if (isStyleRefFile(a.styleRef)) {
+        if (!a.cwd)
+          throw Error("`asset_search` needs `cwd` when `styleRef` is a file path");
+        let { file } = pictureFile(resolve18(a.cwd), a.styleRef);
+        styleRefImage = readStyleImage(file), styleRef = void 0;
+      } else if (a.cwd && /^[\w-]{1,64}$/.test(a.styleRef)) {
+        let baseFile = `${baselinePath(resolve18(a.cwd), a.styleRef)}.png`;
+        if (existsSync17(baseFile)) {
+          let { file } = pictureFile(resolve18(a.cwd), a.styleRef);
+          styleRefImage = readStyleImage(file), styleRef = void 0;
+        }
+      }
+    }
+    let s = await search({ ...a, image: cut, styleRef, styleRefImage }, agent, a.cwd && resolve18(a.cwd), a.sheet === !1 ? void 0 : shared), jpeg = (data) => ({ type: "image", data, mimeType: "image/jpeg" });
     return { content: [{ type: "text", text: s.text }, ...cut ? [jpeg(cut)] : [], ...s.sheet ? [jpeg(s.sheet)] : []] };
   },
   async sheet(a) {
@@ -24380,7 +24817,7 @@ ${passesText(p.passes)}` : ""}${costs(p)}`);
     let r = await sheet2(async () => (await sharedChrome(), chrome), a);
     return { content: [{ type: "text", text: r.text }, ...r.jpeg ? [{ type: "image", data: r.jpeg, mimeType: "image/jpeg" }] : []] };
   }
-}, HOOK = "after-edit hook", HOOK_BARE = "after-edit hook recheck", savedChecks = (dir) => existsSync16(join22(dir, "game-tests.json")) || existsSync16(join22(dir, "game-contract.json")), BARE = "the after-edit hook's recheck of the reloaded page's Lighting and Surfaces lines (the project has no saved checks)", unqueue = (s, q) => {
+}, HOOK = "after-edit hook", HOOK_BARE = "after-edit hook recheck", savedChecks = (dir) => existsSync17(join24(dir, "game-tests.json")) || existsSync17(join24(dir, "game-contract.json")), BARE = "the after-edit hook's recheck of the reloaded page's Lighting and Surfaces lines (the project has no saved checks)", unqueue = (s, q) => {
   let i = s.queued.indexOf(q);
   if (i >= 0)
     s.queued.splice(i, 1);
@@ -24464,10 +24901,10 @@ for (let name of Object.keys(TOOL_FNS).filter(nativeTool)) {
     let size = a.size;
     if (size && !(size.length === 2 && size.every((n) => Number.isInteger(n) && n >= 200 && n <= 4096)))
       throw Error("size: width and height from 200 to 4096, as [width, height]");
-    if (!existsSync16(resolve16(a.cwd)))
-      throw Error(`cwd ${resolve16(a.cwd)} does not exist; pass the game project's folder`);
+    if (!existsSync17(resolve18(a.cwd)))
+      throw Error(`cwd ${resolve18(a.cwd)} does not exist; pass the game project's folder`);
     await closeGame();
-    let { game, wrote, reused } = await openNative(a.engine, resolve16(a.cwd), { size });
+    let { game, wrote, reused } = await openNative(a.engine, resolve18(a.cwd), { size });
     return s.native = game, s.cwd = game.cwd, s.opened = { ...a }, text(await nativeOpenText(game, wrote, reused));
   };
 }
@@ -24476,19 +24913,19 @@ if (PUBLISHED2)
 TOOL_FNS.publish = async (a) => {
   request2.getStore()?.progress?.(0, 1, "Publishing project");
   await Promise.resolve().then(() => init_publish());
-  return text(await publish(resolve16(a.cwd), { client, model: a.model }, { slug: a.slug, rotate: a.rotate === !0, playtest: a.playtest === !0, feedback: a.feedback === !0, email: typeof a.email === "string" ? a.email : void 0 }));
+  return text(await publish(resolve18(a.cwd), { client, model: a.model }, { slug: a.slug, rotate: a.rotate === !0, playtest: a.playtest === !0, feedback: a.feedback === !0, email: typeof a.email === "string" ? a.email : void 0 }));
 };
 function noteTest(g, l, own = !0) {
-  let f = join22(g.runDir, "last-test.json"), was = {};
+  let f = join24(g.runDir, "last-test.json"), was = {};
   try {
-    was = JSON.parse(readFileSync19(f, "utf8"));
+    was = JSON.parse(readFileSync21(f, "utf8"));
   } catch {}
   let faults = l ? faultLines(l).filter((x) => /^(Lighting|Surfaces|Surface|Skinned scale): /.test(x)) : was.faults ?? [];
   try {
     writeFileSync14(f, JSON.stringify({ at: (/* @__PURE__ */ new Date()).toISOString(), faults }));
   } catch {}
-  let first = join22(g.runDir, "first-test.json");
-  if (l && !existsSync16(first))
+  let first = join24(g.runDir, "first-test.json");
+  if (l && !existsSync17(first))
     try {
       writeFileSync14(first, JSON.stringify({ at: (/* @__PURE__ */ new Date()).toISOString(), faults }));
     } catch {}
@@ -24521,9 +24958,9 @@ var hung = (name, what, software = !1, ran) => {
 }, busyLine = (quietMs, boundMs, why) => {
   let reason = why.compiles ? `${why.compiles} GPU shader or pipeline compile${why.compiles === 1 ? "" : "s"} in flight` : why.slowest ? `its slowest frame so far took ${(why.slowest / 1000).toFixed(1)} s` : why.software ? "software renderer, no GPU" : "";
   return `Page busy for ${Math.round(quietMs / 1000)} s${reason && ` (${reason})`}; waiting up to ${Math.round(boundMs / 1000)} s before closing it as hung`;
-}, sleep4 = (ms) => new Promise((r) => setTimeout(r, ms));
+}, sleep5 = (ms) => new Promise((r) => setTimeout(r, ms));
 async function stepped(g) {
-  let { asked, most, now } = g.stepping, n = now(), f = (k) => k.toLocaleString("en-US"), state = await Promise.race([g.page.evaluate("JSON.stringify(window.__game?.observe?.() ?? null)").catch(() => null), sleep4(3000).then(() => null)]);
+  let { asked, most, now } = g.stepping, n = now(), f = (k) => k.toLocaleString("en-US"), state = await Promise.race([g.page.evaluate("JSON.stringify(window.__game?.observe?.() ?? null)").catch(() => null), sleep5(3000).then(() => null)]);
   return `The page kept answering: it had stepped ${f(n)} of the ${f(asked)} frames its steps ask for (${f(Math.round(asked / 60))} s of game time at 60 Hz${most && most.frames > asked / 2 ? `; step ${most.at}, { ${Object.entries(most.step).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join(", ")} }, is ${f(most.frames)} frames alone` : ""}). A wait and a step's frames count frames, not milliseconds: { wait: 60 } is one second. Ask for fewer frames in one call.${state && state !== "null" ? `
 State reached: ${state.length > 600 ? `${state.slice(0, 600)}…` : state}` : ""}`;
 }
@@ -24591,19 +25028,19 @@ async function guarded(pOrFn, name, page, long = LONG.has(name), start = Date.no
           ac.abort(cancelled ? "cancelled" : "limit");
         let graceMs = name === "eval" && !cancelled ? 0 : Math.min(GRACE_MS, Math.max(2000, Math.round(limit * 0.25)));
         if (graceMs > 0)
-          await Promise.race([settled, sleep4(graceMs)]);
+          await Promise.race([settled, sleep5(graceMs)]);
         if (done)
           return p;
         if (externalController)
           throw new CooperativeAbort(`\`${name}\` background check was cancelled`, "cancelled");
         let ran = name === "interact" && g?.stepping ? await stepped(g) : void 0;
-        throw await g?.abandon(), await Promise.race([settled, sleep4(1e4)]), hung(name, cancelled ? "was cancelled and did not stop within the grace period" : `ran for ${Math.round((now - start) / 1000)} s without finishing`, g?.software, ran);
+        throw await g?.abandon(), await Promise.race([settled, sleep5(1e4)]), hung(name, cancelled ? "was cancelled and did not stop within the grace period" : `ran for ${Math.round((now - start) / 1000)} s without finishing`, g?.software, ran);
       }
       let quiet = Math.round((now - heard) / 1000), midFrame = !1;
       if (name === "eval" && g && await g.stop()) {
-        await Promise.race([settled, sleep4(1000)]);
-        let after = await Promise.race([g.page.evaluate(AFTER_STOP).then(Boolean, () => null), sleep4(1000).then(() => null)]);
-        await Promise.race([settled, sleep4(1000)]);
+        await Promise.race([settled, sleep5(1000)]);
+        let after = await Promise.race([g.page.evaluate(AFTER_STOP).then(Boolean, () => null), sleep5(1000).then(() => null)]);
+        await Promise.race([settled, sleep5(1000)]);
         let line = `\`eval\` ran ${quiet} s without yielding and was stopped; the page is kept. Split the work across calls, or await a 0 ms timer every few hundred iterations (the harness steps the clock once and the page answers).`;
         if (after && done)
           return p.then((r) => withText(r, `${line}
@@ -24614,7 +25051,7 @@ ${body2(r)}`), () => {
       }
       if (!ac.signal.aborted)
         ac.abort("silent");
-      throw await g?.abandon(), await Promise.race([settled, sleep4(1e4)]), midFrame ? hung(name, `was stopped inside a game frame it stepped, silent for ${quiet} s (a frame cannot be stopped halfway)`, g?.software) : hung(name, `stopped: the page answered nothing for ${quiet} s (its main thread never came free${slowest ? `; its slowest frame before took ${(slowest / 1000).toFixed(1)} s` : ""}${compiles ? `; ${compiles === 1 ? "1 GPU shader or pipeline compile was" : `${compiles} GPU shader or pipeline compiles were`} in flight` : ""})`, g?.software);
+      throw await g?.abandon(), await Promise.race([settled, sleep5(1e4)]), midFrame ? hung(name, `was stopped inside a game frame it stepped, silent for ${quiet} s (a frame cannot be stopped halfway)`, g?.software) : hung(name, `stopped: the page answered nothing for ${quiet} s (its main thread never came free${slowest ? `; its slowest frame before took ${(slowest / 1000).toFixed(1)} s` : ""}${compiles ? `; ${compiles === 1 ? "1 GPU shader or pipeline compile was" : `${compiles} GPU shader or pipeline compiles were`} in flight` : ""})`, g?.software);
     }
   } finally {
     if (wake(), ac.signal.removeEventListener("abort", onAbort), req)
@@ -24667,8 +25104,8 @@ The dev server reloaded it (its log: "${page.trim().slice(0, 200)}"): a file it 
 }
 var body2 = (r) => r.content[0]?.type === "text" ? r.content[0].text : "";
 function lookFile(cwd, file) {
-  let to = resolve16(cwd, String(file)), rel = relative15(cwd, to);
-  if (!rel || rel.startsWith("..") || resolve16(rel) === rel)
+  let to = resolve18(cwd, String(file)), rel = relative16(cwd, to);
+  if (!rel || rel.startsWith("..") || resolve18(rel) === rel)
     return Error(`file: ${file} is outside the project (${cwd}); give a path under it, e.g. paprika3d/shots/menu.png`);
   if (!/\.png$/i.test(to))
     return Error(`file: ${file} is not a .png; the picture is a PNG`);
@@ -24676,10 +25113,10 @@ function lookFile(cwd, file) {
 }
 function keepPicture(r, to, cwd) {
   let pic = body2(r).match(/^Picture: (\S+\.png)/m)?.[1];
-  if (!pic || !existsSync16(pic))
+  if (!pic || !existsSync17(pic))
     return;
-  mkdirSync15(dirname14(to), { recursive: !0 }), copyFileSync2(pic, to), r.content[0] = { type: "text", text: `${body2(r)}
-Saved ${relative15(cwd, to)} (a copy of the picture).` };
+  mkdirSync16(dirname14(to), { recursive: !0 }), copyFileSync2(pic, to), r.content[0] = { type: "text", text: `${body2(r)}
+Saved ${relative16(cwd, to)} (a copy of the picture).` };
 }
 var withText = (r, t) => ({ ...r, content: [{ type: "text", text: t }, ...r.content.slice(r.content[0]?.type === "text" ? 1 : 0)] }), TAKEN2 = { interact: { actions: "steps", observe: "trace" } }, ALIASES = { expression: "code", js: "code", script: "code", width: "size", height: "size", path: "file", q: "query", prompt: "query" };
 function edits(a, b) {
@@ -24721,11 +25158,11 @@ function checkArgs(name, args, openCwd, pages = [], raw) {
       args[to] = args[k], delete args[k];
   if (name === "open" && args.size == null && typeof args.width === "number" && typeof args.height === "number")
     args.size = [args.width, args.height], delete args.width, delete args.height;
-  let here = (k) => k === "cwd" && (!openCwd || resolve16(String(args.cwd)) === resolve16(openCwd)), unknown = Object.keys(args).filter((k) => args[k] != null && !has(k) && k !== "game" && !here(k));
+  let here = (k) => k === "cwd" && (!openCwd || resolve18(String(args.cwd)) === resolve18(openCwd)), unknown = Object.keys(args).filter((k) => args[k] != null && !has(k) && k !== "game" && !here(k));
   if (unknown.length)
     return unknown.map((k) => {
       let to = TAKEN2[name]?.[k] ?? ALIASES[k], near = (to && has(to) ? to : void 0) ?? fields.map((f) => ({ f, d: edits(k.toLowerCase(), f.toLowerCase()) })).filter(({ d }) => d <= 3 && 2 * d < k.length).sort((x, y) => x.d - y.d)[0]?.f;
-      return `\`${name}\` has no \`${k}\`${k === "cwd" ? `: it works on the game opened from ${openCwd}; \`open\` ${resolve16(String(args.cwd))} first to work there` : near ? `: did you mean \`${near}\`?` : `; its fields are ${fields.join(", ")}`}`;
+      return `\`${name}\` has no \`${k}\`${k === "cwd" ? `: it works on the game opened from ${openCwd}; \`open\` ${resolve18(String(args.cwd))} first to work there` : near ? `: did you mean \`${near}\`?` : `; its fields are ${fields.join(", ")}`}`;
     }).join(`
 `);
   if (name === "eval") {
@@ -24739,7 +25176,7 @@ function checkArgs(name, args, openCwd, pages = [], raw) {
     if (args[f] == null)
       if (f === "cwd" && openCwd)
         args.cwd = openCwd;
-      else if (f === "cwd" && name === "asset_search" && !args.pick && !args.image)
+      else if (f === "cwd" && name === "asset_search" && !args.pick && !args.image && !(typeof args.styleRef === "string" && (/[\\/]/.test(args.styleRef) || args.styleRef.includes("..") || /\.(jpe?g|png|webp|gif)$/i.test(args.styleRef))))
         continue;
       else
         missing.push(`\`${name}\` needs \`${f}\`${about(props[f])}`);
@@ -24800,7 +25237,7 @@ function call2(name, args, raw) {
     return answer(name, () => tool(args), () => null, LONG.has(name), start);
   }
   if (MODEL_TOOLS.has(name)) {
-    let dir = resolve16(args.cwd), mq = modelQueueOf(dir), arrived = Date.now(), ahead = [...mq.queued], me = { name };
+    let dir = resolve18(args.cwd), mq = modelQueueOf(dir), arrived = Date.now(), ahead = [...mq.queued], me = { name };
     mq.queued.push(me);
     let run = mq.calls.then(async () => {
       let start = Date.now();
@@ -24849,12 +25286,12 @@ function call2(name, args, raw) {
       await s.game.reload();
     if (takesGame && s.game)
       hookReset.delete(s.game), hookPaused.delete(s.game);
-    if (takesGame && s.game && name !== "open" && !existsSync16(s.game.runDir))
-      mkdirSync15(s.game.runDir, { recursive: !0 }), note += `Run folder was deleted; made it again: ${s.game.runDir}
+    if (takesGame && s.game && name !== "open" && !existsSync17(s.game.runDir))
+      mkdirSync16(s.game.runDir, { recursive: !0 }), note += `Run folder was deleted; made it again: ${s.game.runDir}
 `;
     let at = takesGame ? s.game?.errors.length ?? 0 : 0;
     if (takesGame && s.game && NOTES_RAN.has(name)) {
-      s.playing = join22(s.game.runDir, "playing.json");
+      s.playing = join24(s.game.runDir, "playing.json");
       try {
         writeFileSync14(s.playing, JSON.stringify({ tool: name, at: (/* @__PURE__ */ new Date()).toISOString(), pid: process.pid }));
       } catch {}
@@ -24871,7 +25308,7 @@ function call2(name, args, raw) {
     }
     if (takesGame && s.game && NOTES_RAN.has(name) && !r.isError && !signal.aborted) {
       let { game: g, cwd } = s;
-      await g.queue(() => pageRan(g)).then((files) => writeFileSync14(join22(g.runDir, "ran.json"), JSON.stringify({ files, hashes: contentHashes(cwd, files) }))).catch(() => {});
+      await g.queue(() => pageRan(g)).then((files) => writeFileSync14(join24(g.runDir, "ran.json"), JSON.stringify({ files, hashes: contentHashes(cwd, files) }))).catch(() => {});
     }
     if (note && r.content[0]?.type === "text")
       r.content[0] = { type: "text", text: r.isError ? r.content[0].text.replace(/^.*(\nat .*)*/, (l) => `${l}
@@ -24889,7 +25326,7 @@ ${t}` : t + errs) + warns };
   }, () => s.game, LONG.has(name) || optimizing, start).finally(() => {
     if (takesGame) {
       if (s.playing)
-        rmSync9(s.playing, { force: !0 });
+        rmSync10(s.playing, { force: !0 });
       s.playing = null;
     }
   }), arrived = Date.now(), ahead = [...s.queued], me = { name };
@@ -24960,7 +25397,7 @@ ${newRun()}`);
       }
       if (Date.now() >= graceEnd)
         break;
-      await sleep4(500);
+      await sleep5(500);
     }
     if (responsive)
       return fail(`\`${name}\` stopped: ${slow[1]} hit Puppeteer's protocol timeout, but the page is still responsive and was kept alive (not reset to frame 0).${game.software ? " On this software renderer (no GPU) one frame or pass can take that long: ask for less per call (fewer frames, fewer variants, a smaller viewport)." : " Ask for less per call before trying again."}`);
@@ -24991,7 +25428,7 @@ async function handleToolCall(params, raw) {
   let more = COMPACT && name === MORE_TOOL.name, known = more || typeof name === "string" && Object.hasOwn(TOOL_FNS, name) && !HIDDEN.includes(name), label = known ? name : "?", props = known ? { ...more && MORE_TOOL.inputSchema.properties, ...LISTED.find((t) => t.name === name)?.inputSchema?.properties, ...name === "perf" && { budget: { enum: Object.keys(BUDGETS) } } } : {};
   if (usage?.active && req && toolBit(label))
     req.usage = new UsageCall(label, arrived, usage.diagnostics), req.usage.options(args);
-  let slotName = typeof args?.game === "string" ? args.game : "main", pulseCwd = typeof args?.cwd === "string" && args.cwd.trim() ? resolve16(args.cwd) : slots.get(slotName)?.cwd || process.cwd(), pulseDetail;
+  let slotName = typeof args?.game === "string" ? args.game : "main", pulseCwd = typeof args?.cwd === "string" && args.cwd.trim() ? resolve18(args.cwd) : slots.get(slotName)?.cwd || process.cwd(), pulseDetail;
   if (known) {
     if (activePulseCalls++, writePulse({ pid: process.pid, state: "running", tool: label, cwd: pulseCwd, client, startedAt: arrived, updatedAt: arrived }), req) {
       let mcpProgress = req.progress;
@@ -25061,6 +25498,7 @@ export {
   maxGames,
   offerRuntime,
   openGame,
+  prepareKeypoint,
   reapChromes,
   reloadCause,
   remotePage,

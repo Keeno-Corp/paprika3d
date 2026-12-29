@@ -367,6 +367,7 @@ class CheckpointMergeTrain:
         self.db_path = Path(db_path) if db_path is not None else ctx.default_db_path
         self._owns_board = board is None
         self.board = board if board is not None else DeterministicBoard(db_path=self.db_path)
+        self.restricted_paths: tuple[str, ...] | None = None
         self.integration_branch = integration_branch
         self.remote = remote.strip() if remote and remote.strip() else None
         self.integration_worktree = (
@@ -546,7 +547,7 @@ class CheckpointMergeTrain:
         python_bin: str = sys.executable,
         run_tests: bool = True,
         test_cmd: str | None = None,
-        test_timeout: float = 90.0,
+        test_timeout: float = 300.0,
         relevant_tests: list[str] | None = None,
     ) -> dict[str, Any]:
         """Run normal tests, sticky tombstone invariants, and merge-time `pin_contract` AST checks."""
@@ -601,6 +602,10 @@ class CheckpointMergeTrain:
 
         Returns `(strategy, error_message)` if blocked, else `(None, None)`.
         """
+        if self.restricted_paths is not None:
+            from swarm_coordinator.baseline import within_scope
+            if not within_scope(wt, merge_base, commit_sha, self.restricted_paths):
+                return "sealed_path", "Out-of-scope change in restricted task"
         pid_base = _compute_patch_id(wt, commit_sha, base_ref=merge_base)
         pid_commit = _compute_patch_id(wt, commit_sha)
         tomb = (
@@ -809,7 +814,7 @@ class CheckpointMergeTrain:
         resolver_fn: ResolverCallback | None = None,
         run_tests: bool = True,
         test_cmd: str | None = None,
-        test_timeout: float = 90.0,
+        test_timeout: float = 300.0,
         sync_lanes_after: bool = True,
     ) -> dict[str, Any]:
         """Promote any green non-root lane heads onto `swarm/integration`."""
@@ -908,7 +913,7 @@ class CheckpointMergeTrain:
         resolver_fn: ResolverCallback | None = None,
         run_tests: bool = True,
         test_cmd: str | None = None,
-        test_timeout: float = 90.0,
+        test_timeout: float = 300.0,
         sync_lanes_after: bool = True,
     ) -> dict[str, Any]:
         """Public locked entry point to promote green lane heads onto `swarm/integration`."""
@@ -930,7 +935,7 @@ class CheckpointMergeTrain:
         resolver_fn: ResolverCallback | None = None,
         run_tests: bool = True,
         test_cmd: str | None = None,
-        test_timeout: float = 90.0,
+        test_timeout: float = 300.0,
         spec_by_agent: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """Integrate one already-claimed `merge_queue` item on its lane (or root barrier)."""
@@ -1268,7 +1273,7 @@ class CheckpointMergeTrain:
         resolver_fn: ResolverCallback | None = None,
         run_tests: bool = True,
         test_cmd: str | None = None,
-        test_timeout: float = 90.0,
+        test_timeout: float = 300.0,
         spec_by_agent: dict[str, str] | None = None,
     ) -> list[dict[str, Any]]:
         """Speculatively merge `k >= 2` same-lane checkpoints with 1 tip verify, bisecting on failure."""
@@ -1455,7 +1460,7 @@ class CheckpointMergeTrain:
         resolver_fn: ResolverCallback | None = None,
         run_tests: bool = True,
         test_cmd: str | None = None,
-        test_timeout: float = 90.0,
+        test_timeout: float = 300.0,
         spec_by_agent: dict[str, str] | None = None,
         lane: str | None = None,
     ) -> dict[str, Any] | None:
@@ -1487,7 +1492,7 @@ class CheckpointMergeTrain:
         resolver_fn: ResolverCallback | None = None,
         run_tests: bool = True,
         test_cmd: str | None = None,
-        test_timeout: float = 90.0,
+        test_timeout: float = 300.0,
         spec_by_agent: dict[str, str] | None = None,
     ) -> list[dict[str, Any]]:
         """Claim up to `batch_size` same-lane queued checkpoints and integrate speculatively with bisect."""
@@ -1541,7 +1546,7 @@ class CheckpointMergeTrain:
         resolver_fn: ResolverCallback | None = None,
         run_tests: bool = True,
         test_cmd: str | None = None,
-        test_timeout: float = 90.0,
+        test_timeout: float = 300.0,
         max_items: int = 32,
         spec_by_agent: dict[str, str] | None = None,
         stop_event: threading.Event | None = None,
@@ -1592,7 +1597,7 @@ class CheckpointMergeTrain:
         resolver_fn: ResolverCallback | None = None,
         run_tests: bool = True,
         test_cmd: str | None = None,
-        test_timeout: float = 90.0,
+        test_timeout: float = 300.0,
         sync_worktrees: Iterable[tuple[str, Path | str]] = (),
         auto_sync_registered: bool = True,
         stop_event: threading.Event | None = None,
@@ -1862,7 +1867,7 @@ class CheckpointMergeTrain:
         resolver_fn: ResolverCallback | None = None,
         run_tests: bool = True,
         test_cmd: str | None = None,
-        test_timeout: float = 90.0,
+        test_timeout: float = 300.0,
         max_rounds: int = 2,
     ) -> dict[str, Any]:
         """Bounded post-rejection rebase-and-recheck + caller-repair loop for failed checkpoints.

@@ -209,7 +209,11 @@ def export_wave(
     requirements_path: Path | None = None,
     scratchpad_path: Path | None = None,
     spend_log_path: Path | None = None,
+    experiments_path: Path | None = None,
+    run_id: str | None = None,
     board_db_bytes: int | None = None,
+    receipts: Mapping[str, int] | None = None,
+    pending_build: Mapping[str, Any] | None = None,
     allow_overwrite: bool = True,
 ) -> Path | None:
     """Export an atomic, portable wave checkpoint; rotates prior wave artifacts on retry when `allow_overwrite=True`."""
@@ -221,7 +225,8 @@ def export_wave(
     req_name = f"requirements-wave-{wave}.json"
     scratch_name = f"scratchpad-wave-{wave}.md"
     spend_name = f"spend-events-wave-{wave}.jsonl"
-    all_names = (bundle, board, state, req_name, scratch_name, spend_name)
+    exp_name = f"experiments-wave-{wave}.json"
+    all_names = (bundle, board, state, req_name, scratch_name, spend_name, exp_name)
 
     if (directory / state).exists() and not allow_overwrite:
         raise ValueError(f"Wave {wave} already has a checkpoint in {directory}")
@@ -238,10 +243,19 @@ def export_wave(
             bundle_refs.append(BEST_TAG_REF)
         eff_best_sha = (best_sha or (legacy_best.get("sha") if isinstance(legacy_best, Mapping) else None) or best_tag_sha or "")
 
+    attempt_refs: list[str] = []
+    if run_id:
+        ref_prefix = f"refs/tags/paprika-swarm/attempts/{run_id}"
+        raw_refs = _git_ok("for-each-ref", "--format=%(refname)", ref_prefix, cwd=root) or ""
+        attempt_refs = sorted(r.strip() for r in raw_refs.splitlines() if r.strip())
+        for ref in attempt_refs:
+            if ref not in bundle_refs:
+                bundle_refs.append(ref)
+
     def _trim_critique(c: Mapping[str, Any] | None) -> dict[str, Any] | None:
         if not c:
             return None
-        return {k: c[k] for k in ("score", "summary", "glitches", "lane_tasks", "wave", "head_sha", "review_kind", "last_full_review") if k in c}
+        return {k: c[k] for k in ("score", "summary", "glitches", "lane_tasks", "wave", "head_sha", "review_kind", "last_full_review", "basis", "comparison_pending") if k in c}
 
     coaching = _trim_critique(critique)
     best_coaching = _trim_critique(best_critique)
@@ -256,6 +270,8 @@ def export_wave(
         payload: dict[str, Any] = {
             "v": 1,
             "wave": wave,
+            **({"receipts": receipts} if receipts else {}),
+            **({"pending_build": pending_build} if pending_build else {}),
             "head_sha": head_sha,
             "critique": coaching,
             "worker_spend_usd": float(worker_spend_usd),
@@ -276,12 +292,15 @@ def export_wave(
             "stale_waves": max(0, int(stale_waves)),
             "promotion_history": list(promotion_history) if promotion_history is not None else [],
             "passed_public_requirements": sorted(str(r) for r in (passed_public_requirements or ())),
+            "run_id": str(run_id) if run_id else None,
+            "attempt_refs": attempt_refs,
         }
 
         for src_path, sidecar_name, digest_key in (
             (requirements_path, req_name, "requirements_sha256"),
             (scratchpad_path, scratch_name, "scratchpad_sha256"),
             (spend_log_path, spend_name, "spend_log_sha256"),
+            (experiments_path, exp_name, "experiments_sha256"),
         ):
             if src_path is not None and Path(src_path).is_file():
                 shutil.copy2(Path(src_path), staging / sidecar_name)
@@ -317,6 +336,7 @@ def restore_wave(
     requirements_dest: Path | None = None,
     scratchpad_dest: Path | None = None,
     spend_log_dest: Path | None = None,
+    experiments_dest: Path | None = None,
 ) -> dict[str, Any]:
     state = json.loads(state_path.read_text(encoding="utf-8"))
     if not isinstance(state, dict) or state.get("v") not in (1, 2) or type(state.get("wave")) is not int or state["wave"] < 1:
@@ -358,6 +378,7 @@ def restore_wave(
         (ckpt_dir / f"requirements-wave-{wave_num}.json", state.get("requirements_sha256"), requirements_dest, False),
         (ckpt_dir / f"scratchpad-wave-{wave_num}.md", state.get("scratchpad_sha256"), scratchpad_dest, False),
         (ckpt_dir / f"spend-events-wave-{wave_num}.jsonl", state.get("spend_log_sha256"), spend_log_dest, True),
+        (ckpt_dir / f"experiments-wave-{wave_num}.json", state.get("experiments_sha256"), experiments_dest, False),
     )
     for src_sidecar, expected_sha, _dest, _is_spend in sidecars:
         if expected_sha is not None:
@@ -371,6 +392,9 @@ def restore_wave(
     _git("clone", "--branch", INTEGRATION_BRANCH, "--", str(bundle.resolve()), str(root), cwd=root.parent)
     if BEST_TAG_REF in heads:
         _git("fetch", str(bundle.resolve()), f"{BEST_TAG_REF}:{BEST_TAG_REF}", cwd=root)
+    for ref_name in sorted(heads):
+        if ref_name.startswith("refs/tags/paprika-swarm/attempts/"):
+            _git("fetch", str(bundle.resolve()), f"{ref_name}:{ref_name}", cwd=root)
     if best is not None:
         _git("merge-base", "--is-ancestor", best["sha"], head, cwd=root)
     target_best_sha = best_sha or (best["sha"] if isinstance(best, dict) else None)

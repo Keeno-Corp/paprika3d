@@ -8,6 +8,8 @@ a single ~150-250 ms prefill pass with zero output tokens.
 from __future__ import annotations
 
 import base64
+from contextlib import contextmanager
+from contextvars import ContextVar
 import json
 import logging
 import mimetypes
@@ -22,10 +24,24 @@ import urllib.request
 
 GEMINI_DECISIONS_URL = "https://generativelanguage.googleapis.com/v1beta/decisions"
 DEFAULT_DECISION_MODEL = "gemini-decision-1"
+DECISION_MODEL_V2 = "gemini-decision-2"
 DEFAULT_BEHAVIORAL_MODEL = "gemini-3.5-flash-lite"
+GEMINI_FREE_TIER_API_KEY_ENV = "GEMINI_FREE_TIER_API_KEY"
 BEHAVIORAL_INPUT_USD_PER_TOKEN = "0.0000003"
 BEHAVIORAL_OUTPUT_USD_PER_TOKEN = "0.0000025"
 _LOG = logging.getLogger(__name__)
+_request_sink: ContextVar[Callable[[str, str, bytes], None] | None] = ContextVar(
+    "gemini_request_sink", default=None,
+)
+
+
+@contextmanager
+def capture_gemini_requests(sink: Callable[[str, str, bytes], None]):
+    token = _request_sink.set(sink)
+    try:
+        yield
+    finally:
+        _request_sink.reset(token)
 
 _LANE_CHOICES: dict[str, str] = {
     "world-terrain": "Ground, court/arena surface, platforms, walls, arches, trees, props, or layout/z-fighting bugs.",
@@ -103,10 +119,10 @@ def _ssl_context() -> ssl.SSLContext:
     return ssl.create_default_context()
 
 
-def resolve_gemini_api_key(explicit: str | None = None) -> str:
+def _resolve_env_or_dotenv(env_names: Sequence[str], explicit: str | None = None) -> str:
     if explicit and explicit.strip():
         return explicit.strip()
-    for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
+    for name in env_names:
         val = os.environ.get(name, "").strip()
         if val:
             return val
@@ -117,11 +133,24 @@ def resolve_gemini_api_key(explicit: str | None = None) -> str:
             if not line or line.startswith("#") or "=" not in line:
                 continue
             k, v = line.split("=", 1)
-            if k.strip() in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
+            if k.strip() in env_names:
                 cleaned = v.strip().strip('"').strip("'")
                 if cleaned:
                     return cleaned
     return ""
+
+
+def resolve_gemini_api_key(explicit: str | None = None) -> str:
+    return _resolve_env_or_dotenv(("GEMINI_API_KEY", "GOOGLE_API_KEY"), explicit)
+
+
+def resolve_gemini_free_tier_api_key(explicit: str | None = None) -> str:
+    return _resolve_env_or_dotenv((GEMINI_FREE_TIER_API_KEY_ENV,), explicit)
+
+
+def is_gemini_credit_exhausted(exc: BaseException) -> bool:
+    """Return True when Gemini rejected a request for depleted prepaid credits (HTTP 402)."""
+    return isinstance(exc, DecisionHTTPError) and exc.status == 402
 
 
 def _encode_image_part(path: Path) -> dict[str, Any]:
@@ -330,6 +359,8 @@ def call_gemini_decisions(
             raise RuntimeError("Missing GEMINI_API_KEY (or GOOGLE_API_KEY) for Gemini Decisions API.")
         headers["x-goog-api-key"] = key
 
+    if (sink := _request_sink.get()) is not None:
+        sink("decisions", str(payload.get("model", "")), body)
     t0 = time.monotonic()
     if transport is not None:
         resp = transport(endpoint, headers, body, timeout_s)
@@ -353,6 +384,8 @@ def call_gemini_generate_content(
     endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     headers = {"Content-Type": "application/json", "x-goog-api-key": key}
     body = json.dumps(payload).encode("utf-8")
+    if (sink := _request_sink.get()) is not None:
+        sink("generateContent", model, body)
     t0 = time.monotonic()
     response = post_decisions(endpoint, headers, body, timeout_s)
     return response, (time.monotonic() - t0) * 1000.0

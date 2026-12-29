@@ -3,7 +3,7 @@
 // in a session can clear it and no hook sees how full it is,
 // so a turn cap ends each session (150 turns for a builder, compacting at 30% of its window past 40), and loop.json keeps
 // each session's tokens so the cap can be tuned. The judge exists because a builder grading its own work scores it high and repeats itself: the judge's Next
-// list is the next builder's task, and its score picks the best commit (tag paprika-loop/best). Everything the loop
+// list is the next builder's task, and its review informs the selection (tag paprika-loop/best). Everything the loop
 // writes goes under <cwd>/paprika-loop/, which the fingerprint skips: PROMPT.md, PROGRESS.md (the agents' notes, one
 // section per session), LATEST.md (its last builder and judge sections, the handoff each session reads), judge-<n>.md,
 // LESSONS.md (the judges' `Lesson:` lines, which LATEST.md ends with), stream-<n>.jsonl, judge-stream-<n>.jsonl and judge-stream-<n>-verdict.jsonl (the raw streams), loop.json, REPORT.md, and
@@ -39,12 +39,13 @@ const AGY_JUDGE_BLOCK = "write_file|edit_file|write_to_file|replace_file_content
 // the installed builds' names; --settings switches them off for a builder without the plugin
 const NO_PLUGIN = { enabledPlugins: { "paprika3d@paprika3d": false, "paprika3d@paprika3d-dev": false } };
 const AGY_NO_PLUGIN = JSON.stringify({ plugins: { paprika3d: { enabled: false } } });
-const GRACE_MS = 5 * 60_000; // a session still running this long past the deadline is stopped
 const EXIT_MS = 10_000; // a session still running this long after its result line is stopped: a background server it started kept one alive 75 minutes (#143)
 
 export interface LoopOptions {
   cwd: string; prompt: string; minutes: number; model?: string;
   twoD?: boolean;
+  plateauRecovery?: boolean; blindAb?: boolean;
+  repeatFindingThreshold?: number; failedFixThreshold?: number; reassessThreshold?: number; maxReassessments?: number;
   /** Which CLI runs each session; by default inferred from the command or model, falling back to Claude Code. */
   agent?: AgentKind;
   billing?: "api";
@@ -101,10 +102,10 @@ export function isLongThinking(o: Pick<LoopOptions, "model" | "reasoningEffort">
 
 export function codexBudgets(o: Pick<LoopOptions, "model" | "reasoningEffort">) {
   return isLongThinking(o)
-    ? { builderCapMs: 30 * 60_000, judgeCapMs: 10 * 60_000, initialJudgeReserveMs: 3 * 60_000, minJudgeReserveMs: 2 * 60_000, maxJudgeReserveMs: 10 * 60_000, verdictMs: 90_000, minBuildMs: 2 * 60_000 }
-    : { builderCapMs: 15 * 60_000, judgeCapMs: 5 * 60_000, initialJudgeReserveMs: 90_000, minJudgeReserveMs: 60_000, maxJudgeReserveMs: 5 * 60_000, verdictMs: 20_000, minBuildMs: 30_000 };
+    ? { initialJudgeReserveMs: 3 * 60_000, minJudgeReserveMs: 2 * 60_000, maxJudgeReserveMs: 10 * 60_000, verdictMs: 90_000, minBuildMs: 2 * 60_000 }
+    : { initialJudgeReserveMs: 90_000, minJudgeReserveMs: 60_000, maxJudgeReserveMs: 5 * 60_000, verdictMs: 20_000, minBuildMs: 30_000 };
 }
-export interface Iteration { n: number; turns: number; tokens: number; costUsd: number; minutes: number; commit: string | null; score: number | null; judgeTurns: number; judgeTokens: number }
+export interface Iteration { pendingReview?: boolean; recovery?: string; decision?: string; goal?: string; finding?: string; experiments?: { base:string; commit?:string; verdict:string; score?:number }[]; n: number; turns: number; tokens: number; costUsd: number; minutes: number; commit: string | null; score: number | null; judgeTurns: number; judgeTokens: number }
 /** `best.brief` keys the brief its judge scored against (`briefKey`): a score for another brief does not compare (#128, #147). */
 export interface LoopResult { iterations: Iteration[]; best: { n: number; commit: string; score: number; brief?: string } | null; text: string }
 
@@ -120,8 +121,8 @@ const BUILDER_PROMPT = (n: number, left: number, first: boolean, changed: boolea
   ? "Nothing is built yet: write the page whole and as impressive as you can make it from the request, risks welcome, then run and polish it with the tools."
   : "The latest \"Judge\" section's Next list is the judge's three next improvements; the tools show what each change did."}${changed
   ? " paprika-loop/PROMPT.md changed since the last session: LATEST.md shows the changed lines, and the Judge's Next list was written before them." : ""}${flat} Then append a section \`## Iteration ${n}\` to paprika-loop/PROGRESS.md with four short parts: Did, Saw (the look's numbers and fault lines), Next, Open. Write it while you still have room, then stop: no summary.`;
-const JUDGE_PROMPT = (n: number) => `You judge session ${n} of a loop that builds the request in paprika-loop/PROMPT.md. Read it and paprika-loop/LATEST.md (PROGRESS.md holds every session's section), open the page with the \`open\` tool and judge it as your instructions say. Reply with a section the next builder will read: the scores from 1 to 10, one line each with the evidence in the page's own object names; then "Next:" and the three improvements your instructions ask for, concrete enough to start on (each checked against the last Iteration's Did and Open: what was done there is not asked again, and what its Open records as found nothing or impossible needs a different way); then, on its own last line, \`SCORE: n\` with the mean to one decimal.`;
-const VERDICT_PROMPT = "Your turns are up. Write the verdict now from what you saw: the score lines, Next, and `SCORE: n` on the last line.";
+const JUDGE_PROMPT = (n: number) => `You judge session ${n}. Read paprika-loop/PROMPT.md and paprika-loop/LATEST.md. Open the build in Paprika. Follow your review instructions and give the next builder a verdict supported by what you verified. End with the required SCORE line.`;
+const VERDICT_PROMPT = "Write your verdict from the evidence already collected. End with the required SCORE line. Leave a wholly unverified result unscored.";
 
 function reviewHistory(cwd: string, iterations: Iteration[]): string {
   const last = iterations.findLast(it => it.score !== null && it.commit);
@@ -132,8 +133,8 @@ function reviewHistory(cwd: string, iterations: Iteration[]): string {
   const files = diff.stdout.trim();
   return ` Previous full review on ${last.commit} in paprika-loop/judge-${last.n}.md. Changed paths since that review: ${files.length > 2400 ? "Change list incomplete. Recheck all criteria." : files.replaceAll("\n", ", ") || "(none)"}`;
 }
-const SCORE_LINE = /^[\s*_`]*SCORE:\**\s*(\d+(?:\.\d+)?)/m; // judges bolded it (**SCORE: 7.3**) or put it in backticks; a quoted `> SCORE:` is not theirs
-const VERDICT_END = /^[\s*_`]*SCORE:\**\s*\d+(?:\.\d+)?(?:\s*\/\s*10)?[\s*_`.]*$/; // a verdict's last line is its score and nothing else
+const SCORE_LINE = /^[\s*_`]*SCORE:\**\s*(unverified|\d+(?:\.\d+)?)/m; // judges bolded it (**SCORE: 7.3**) or put it in backticks; a quoted `> SCORE:` is not theirs
+const VERDICT_END = /^[\s*_`]*SCORE:\**\s*(?:unverified|\d+(?:\.\d+)?)(?:\s*\/\s*10)?[\s*_`.]*$/; // a verdict's last line is its score and nothing else
 const EMPTY_TREE = (cwd: string) => spawnSync("git", ["hash-object", "-t", "tree", "--stdin"], { cwd, input: "", encoding: "utf8" }).stdout.trim();
 
 // The handoff a session reads: PROGRESS.md reached 333-401 KB in the 24-hour scene loops, past Read's 256 KB limit (78 failed
@@ -165,6 +166,10 @@ function diffLines(was: string, now: string) {
   const left = lines(was), added: string[] = [];
   for (const l of lines(now)) { const i = left.indexOf(l); if (i >= 0) left.splice(i, 1); else added.push(l); }
   return [...added.map(l => `+ ${l}`), ...left.map(l => `- ${l}`)].join("\n");
+}
+// The same rule as swarm-policy.py, with no Python dependency in a standard solo loop.
+export function compareScores(score: number | null, best: number, close = false) {
+  return score !== null && best >= 0 && (score < best || (close && score - best <= 0.5));
 }
 const briefKey = (s: string) => createHash("sha1").update(lines(s).join("\n")).digest("hex").slice(0, 12);
 
@@ -243,7 +248,14 @@ function stageAgySession(cwd: string, plugin: boolean, pluginDir: string | undef
 /** One `claude -p` or `agy -p` session, or with `resume` more of a saved one: its stream goes to `file`, its last reply text, totals and session id come back; `ok` is false when it ended with no result line,
     and `limit` is the result's text when the API refused it for a usage or rate limit (429), which every later session would hit too (#144).
     `scored` is the last reply that ended on a SCORE line: a hook's reminder made judges reply once more after their verdict ("My verdict above stands"), which as `text` lost the score. */
-function session(o: Required<Pick<LoopOptions, "cwd" | "claude" | "agent">> & Pick<LoopOptions, "codex" | "model" | "reasoningEffort" | "pluginDir" | "builderPlugin" | "builderClaude" | "commandTemplate" | "exitMs"> & { codexApiAlias?: boolean }, prompt: string, systemFile: string, turns: number, file: string, judge: boolean, killAt: number, resume?: string) {
+function session(o: Required<Pick<LoopOptions, "cwd" | "claude" | "agent">> & Pick<LoopOptions, "codex" | "model" | "reasoningEffort" | "pluginDir" | "builderPlugin" | "builderClaude" | "commandTemplate" | "exitMs"> & { codexApiAlias?: boolean; stopFile?: string; blindComparison?: boolean }, prompt: string, systemFile: string, turns: number, file: string, judge: boolean, killAt: number, resume?: string) {
+  // A retry or interrupted process may already have written evidence at this path.
+  // Keep the canonical name for the new attempt without truncating its predecessor.
+  if (existsSync(file)) {
+    let i = 1;
+    while (existsSync(`${file}.attempt-${i}.jsonl`)) i++;
+    renameSync(file, `${file}.attempt-${i}.jsonl`);
+  }
   const plugin = judge || o.builderPlugin !== false, cmd = !judge && o.builderClaude || o.claude;
   const codex = o.agent === "codex";
   const agy = o.agent === "agy";
@@ -262,6 +274,7 @@ function session(o: Required<Pick<LoopOptions, "cwd" | "claude" | "agent">> & Pi
       systemPromptText: filled,
       turns,
       readOnly: judge,
+      ...(judge && { env: { PAPRIKA3D_REVIEW_ONLY: "1" } }),
       allowWeb: web,
       plugin,
       pluginDir: o.pluginDir,
@@ -294,19 +307,21 @@ function session(o: Required<Pick<LoopOptions, "cwd" | "claude" | "agent">> & Pi
   const cliBin = commandBin(o.claude);
   const args = codex ? [
     "exec", ...resume ? ["resume"] : [], "--json", "--ignore-user-config",
+    ...o.blindComparison ? ["--skip-git-repo-check"] : [],
     "-c", 'approval_policy="never"', ...web ? [] : ["-c", 'web_search="disabled"'], "-c", `sandbox_mode="${judge ? "read-only" : "workspace-write"}"`,
     ...plugin ? [
       "-c", `mcp_servers.paprika={command="${bundled ? "node" : "bun"}",args=${JSON.stringify(serverArgs)},env_vars=${JSON.stringify([...CODEX_MCP_ENV_VARS])},tool_timeout_sec=180,default_tools_approval_mode="approve",disabled_tools=["publish"]}`,
     ] : ["-c", "mcp_servers.paprika.enabled=false"],
     ...effort ? ["-c", `model_reasoning_effort="${effort}"`] : [],
     ...o.model ? ["--model", o.model] : [], ...resume ? [resume] : [],
-    `${filled}\n\n${prompt}\n\nThis session ends at ${new Date(killAt).toISOString().slice(11, 19)} UTC. ${resume ? "Write the verdict immediately using the evidence you already collected." : judge ? "Prioritize checks needed to score the brief, and finish the verdict before the cutoff." : "Wrap up edits and write the handoff before the cutoff."} Pass the project's absolute path as cwd to paprika tools. Re-read paprika-loop/PROMPT.md before each new improvement or before scoring, since the user may edit it during this session. Do not publish.`,
+    `${filled}\n\n${prompt}\n\nThis session ends at ${new Date(killAt).toISOString().slice(11, 19)} UTC. ${resume ? "Write the verdict immediately using the evidence you already collected." : judge ? "Prioritize checks needed to score the brief, and finish the verdict before the cutoff." : "Wrap up edits and write the handoff before the cutoff."} ${o.blindComparison ? "Use each side's absolute path as cwd and the supplied request for both builds." : "Pass the project's absolute path as cwd to paprika tools. Re-read paprika-loop/PROMPT.md before each new improvement or before scoring, since the user may edit it during this session."} Do not publish.`,
   ] : agy
     ? ["-p", agyPrompt, "--output-format", "stream-json", "--dangerously-skip-permissions", "--print-timeout", `${timeoutS}s`,
       ...o.model ? ["--model", o.model] : [], ...!plugin ? ["--settings", AGY_NO_PLUGIN] : [], ...resume ? ["--resume", resume] : []]
     : ["-p", prompt, "--output-format", "stream-json", "--verbose", "--max-turns", String(turns), "--permission-mode", "acceptEdits", "--allowedTools", web ? `${ALLOWED},WebSearch,WebFetch` : ALLOWED,
       "--append-system-prompt-file", systemFile, "--disallowedTools", judge ? JUDGE_DISALLOWED : NO_PUBLISH, ...o.model ? ["--model", o.model] : [], "--settings", SETTINGS(plugin), ...plugin && o.pluginDir ? ["--plugin-dir", o.pluginDir] : [], ...resume ? ["--resume", resume] : []];
   const { CLAUDECODE, CLAUDE_CODE_ENTRYPOINT, ...env } = process.env; // the skill starts the loop from inside a session
+  if (judge) env.PAPRIKA3D_REVIEW_ONLY = "1";
   if (process.env.PAPRIKA3D_CLOUD_CONNECTORS !== "0" && o.agent === "claude" && isEnterprise())
     Object.assign(env, claudeInference()?.env);
   if (codex && o.codexApiAlias) env.CODEX_API_KEY = envKey(env, "OPENAI_API_KEY")?.value;
@@ -369,9 +384,10 @@ function session(o: Required<Pick<LoopOptions, "cwd" | "claude" | "agent">> & Pi
     };
     proc.stdout.setEncoding("utf8").on("data", (chunk: string) => { if (done) return; out.write(chunk); buf += chunk; const parts = buf.split("\n"); buf = parts.pop()!; parts.forEach(line); });
     proc.stderr.on("data", (d: Buffer) => { err += d.toString(); });
+    const stopPoll = o.stopFile && setInterval(() => { if (existsSync(o.stopFile!)) proc.kill("SIGTERM"); }, 500);
     const timer = setTimeout(() => proc.kill("SIGTERM"), Math.max(killAt - Date.now(), 1000));
     const finish = () => {
-      if (done) return; done = true; clearTimeout(timer); clearTimeout(exit); if (buf) line(buf); out.end(); cleanup();
+      if (done) return; done = true; if (stopPoll) clearInterval(stopPoll); clearTimeout(timer); clearTimeout(exit); if (buf) line(buf); out.end(); cleanup();
       if ((!result || codex && result.is_error) && err.trim()) console.error(`paprika-loop: ${err.trim().split("\n").at(-1)}`);
       if (agy) {
         const errMsg = String(result?.error ?? (result?.status === "ERROR" ? result?.response : "") ?? "");
@@ -392,6 +408,12 @@ function session(o: Required<Pick<LoopOptions, "cwd" | "claude" | "agent">> & Pi
   });
 }
 
+/** The tag of the selected iteration. A game in a folder of a shared repo gets one of its own (`paprika-loop/<folder>/best`), so two games
+    in one repo do not move each other's; at the repo's root it keeps the old name. */
+export const bestTag = (cwd: string) => {
+  const folder = spawnSync("git", ["rev-parse", "--show-prefix"], { cwd, encoding: "utf8" }).stdout.trim().replace(/\/$/, "").replace(/[^A-Za-z0-9._\/-]+/g, "-");
+  return folder ? `paprika-loop/${folder}/best` : "paprika-loop/best";
+};
 const git = (cwd: string, ...args: string[]) => { const r = spawnSync("git", args, { cwd, encoding: "utf8" }); if (r.status !== 0) throw new Error(`git ${args[0]}: ${r.stderr.trim()}`); return r.stdout.trim(); };
 const writeJson = (file: string, data: unknown) => { writeFileSync(`${file}.tmp`, JSON.stringify(data, null, 2) + "\n"); renameSync(`${file}.tmp`, file); };
 
@@ -430,6 +452,15 @@ export function loopBilling(agent: AgentKind, useApi: boolean, env: Env = proces
 
 /** Runs the loop until the time is up (or two sessions in a row crash, or one hits a usage limit, or with idleStop two in a row change nothing) and returns what it made. */
 export async function loop(opts: LoopOptions): Promise<LoopResult> {
+  const adaptive = opts.plateauRecovery || opts.blindAb ? await import("./loop-policy.ts") : null;
+  if (adaptive) {
+    if (isEnterprise() || opts.twoD) throw Error("adaptive review requires a public 3D loop");
+    for (const limit of [opts.repeatFindingThreshold,opts.failedFixThreshold,opts.reassessThreshold]) {
+      if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) throw Error("recovery thresholds must be positive integers");
+    }
+    if (opts.maxReassessments !== undefined && ![0,1].includes(opts.maxReassessments)) throw Error("solo supports at most one reassessment");
+    adaptive.policy({});
+  }
   const agent = resolveAgent(opts);
   if (process.env.PAPRIKA3D_CLOUD_CONNECTORS !== "0" && agent === "claude" && isEnterprise())
     opts = { ...opts, model: claudeCloudModel(claudeInference()?.provider, opts.model) };
@@ -443,11 +474,16 @@ export async function loop(opts: LoopOptions): Promise<LoopResult> {
     prompts = join(unpackedPrompts, loopSkill);
   }
   const o = { builderTurns: 150, judgeTurns: 20, claude: agent === "agy" ? "agy" : "claude", idleStop: false, builderPrompt: join(prompts, "builder.md"), judgePrompt: join(prompts, "judge.md"),
-    pluginDir: ROOT.includes(`${sep}plugins${sep}cache${sep}`) ? undefined : ROOT, ...opts, agent, codexApiAlias: billing.codexAlias };
+    pluginDir: ROOT.includes(`${sep}plugins${sep}cache${sep}`) ? undefined : ROOT, ...opts, agent, codexApiAlias: billing.codexAlias, stopFile: adaptive ? join(opts.cwd,"paprika-loop","STOP") : undefined };
   const minIteration = o.minIterationMinutes ?? (agent === "codex" ? 1 : o.builderTurns > 40 ? 15 : 5);
   const dir = join(o.cwd, "paprika-loop"), progress = join(dir, "PROGRESS.md"), status = join(dir, "loop.json"), promptFile = join(dir, "PROMPT.md");
   const lessons = join(dir, "LESSONS.md");
   const handoff = (n = 0, verdict = "") => writeFileSync(join(dir, "LATEST.md"), latestOf(readFileSync(progress, "utf8"), lessonsWith(lessons, n, verdict)));
+  const criteria = () => {
+    const judge = existsSync(o.judgePrompt) ? readFileSync(o.judgePrompt, "utf8") : "";
+    return judge.split("## Review criteria\n")[1]?.split("## Loop response")[0]?.trim() ?? judge;
+  };
+  const basis = (request: string) => briefKey(request + "\n\0\n" + criteria());
   const brief = () => existsSync(promptFile) ? readFileSync(promptFile, "utf8") : ""; // the person's file: deleted, every line is gone
   mkdirSync(dir, { recursive: true });
   const ignore = join(dir, ".gitignore"), ignored = existsSync(ignore) ? readFileSync(ignore, "utf8") : "*.jsonl\n";
@@ -480,18 +516,18 @@ export async function loop(opts: LoopOptions): Promise<LoopResult> {
   }).unref(); // a loop that throws must not be kept alive by its watcher
   if (spawnSync("git", ["rev-parse", "--is-inside-work-tree"], { cwd: o.cwd, stdio: "ignore" }).status !== 0) git(o.cwd, "init", "-q");
   const start = Date.now(), deadline = start + o.minutes * 60_000;
-  const { builderCapMs, judgeCapMs, initialJudgeReserveMs, minJudgeReserveMs, maxJudgeReserveMs, verdictMs, minBuildMs } = codexBudgets(o);
-  let codexJudgeReserve = initialJudgeReserveMs;
+  const { initialJudgeReserveMs, minJudgeReserveMs, maxJudgeReserveMs, verdictMs, minBuildMs } = codexBudgets(o);
+  // Give a long task the remaining run window. Only hold back time for a review.
+  let judgeReserve = initialJudgeReserveMs;
   const sessionDeadline = (judge: boolean) => {
-    if (o.agent !== "codex") return deadline + GRACE_MS;
-    const now = Date.now();
-    const remaining = deadline - now;
-    const judgeShare = remaining >= codexJudgeReserve + minBuildMs ? codexJudgeReserve : remaining * 0.4;
-    const budget = judge ? Math.min(judgeCapMs, remaining) : Math.min(builderCapMs, remaining - judgeShare);
-    return now + budget;
+    if (judge) return deadline;
+    const remaining = Math.max(0, deadline - Date.now());
+    return deadline - Math.min(judgeReserve, Math.floor(remaining * 0.4));
   };
   const iterations: Iteration[] = before.iterations ?? [], earlier = iterations.length;
   let best: LoopResult["best"] = before.best ?? null, stale = 0, crashes = 0, stopped = "", briefFrom = 0, midLimitRetries = 0;
+  // Older runs only stored the prompt hash. Retain the selection for an unchanged prompt.
+  if (best?.brief === briefKey(brief())) best.brief = basis(brief());
   const maxRateLimitRetries = Math.max(0, o.maxRateLimitRetries ?? 3);
   const rateLimitBaseMs = o.rateLimitBaseMs ?? 2_000;
   const rateLimitMaxMs = o.rateLimitMaxMs ?? 60_000;
@@ -505,40 +541,129 @@ export async function loop(opts: LoopOptions): Promise<LoopResult> {
     getDeadline: () => number,
     resume?: string,
   ) => {
-    let attempt = 0;
+    let attempt = 0, retryTokens = 0, retryCost = 0, retryTurns = 0;
     while (true) {
-      const res = await session(o, promptText, systemFile, turns, streamFile, judge, getDeadline(), resume);
+      const guidance = !judge && process.env.PAPRIKA3D_DESIGN_MEMORY === "1"
+        ? await (await import("./design-memory.ts")).builderDefaults(o.cwd, true) : undefined;
+      const res = await session(o, promptText + (guidance?.hint ?? ""), systemFile, turns, guidance?.stream ?? streamFile, judge, getDeadline(), resume)
+        .finally(() => guidance?.close());
+      if (guidance) res.text = guidance.redact(res.text);
+      if (adaptive) { res.tokens += retryTokens; res.costUsd += retryCost; res.turns += retryTurns; }
       if (!res.limit || !res.retryableLimit || (!judge && res.turns > 1) || attempt >= maxRateLimitRetries) return res;
       const waitMs = computeRateLimitBackoffMs(attempt, rateLimitBaseMs, rateLimitMaxMs);
       if (Date.now() + waitMs >= deadline) return res;
+      retryTokens = res.tokens; retryCost = res.costUsd; retryTurns = res.turns;
       attempt++;
       await sleep(waitMs);
+      if (o.stopFile && existsSync(o.stopFile)) return res;
     }
   };
-  if (best && spawnSync("git", ["cat-file", "-e", `${best.commit}^{commit}`], { cwd: o.cwd }).status !== 0) { best = null; spawnSync("git", ["tag", "-d", "paprika-loop/best"], { cwd: o.cwd, stdio: "ignore" }); } // the history was rewritten since
+  if (best && spawnSync("git", ["cat-file", "-e", `${best.commit}^{commit}`], { cwd: o.cwd }).status !== 0) { best = null; spawnSync("git", ["tag", "-d", bestTag(o.cwd)], { cwd: o.cwd, stdio: "ignore" }); } // the history was rewritten since
   const save = () => writeJson(status, { deadline: new Date(deadline).toISOString(), minutes: o.minutes, model: o.model ?? null, iterations, best, brief: lastPrompt });
   save();
+  const evidence = !existsSync(join(dir,"STOP")) && process.env.PAPRIKA3D_VERIFIED_ISSUES === "1"
+    ? await (await import("./loop-evidence.ts")).assignment(o.cwd, o.minutes).catch(error => { unwatchFile(promptFile); throw error; }) : undefined;
   const firstN = (iterations.at(-1)?.n ?? 0) + 1; // a run always gets one session, however short
+  try {
   for (let n = firstN; Date.now() < deadline && (n === firstN || (deadline - Date.now()) / 60_000 >= minIteration); n++) {
+    if (adaptive && existsSync(join(dir,"STOP"))) { stopped = "STOP"; break; }
     const t0 = Date.now(), left = Math.round((deadline - t0) / 60_000);
-    if (o.agent === "codex" && n !== firstN && deadline - t0 < codexJudgeReserve + minBuildMs) break;
+    if (o.agent === "codex" && n !== firstN && deadline - t0 < judgeReserve + minBuildMs) break;
     // what the builder's work is diffed against: builders that ran `git commit` themselves left an empty index and read as "changed nothing"
     const head0 = spawnSync("git", ["rev-parse", "-q", "--verify", "HEAD"], { cwd: o.cwd, encoding: "utf8" }).stdout.trim() || EMPTY_TREE(o.cwd);
     // the brief changed since the last session started: the note reaches this builder and, in LATEST.md until a judge follows it, this iteration's judge
     const now = brief(), changes = diffLines(lastPrompt, now);
     lastPrompt = now;
     if (changes) { writeFileSync(progress, readFileSync(progress, "utf8").trimEnd() + `\n\n## The request changed\n\npaprika-loop/PROMPT.md changed before session ${n}; the Next lists above were written before it. Changed lines:\n${changes}\n`); handoff(); }
-    if (changes) briefFrom = iterations.length;
+    const goal = basis(now);
+    if (changes || (iterations.at(-1)?.goal && iterations.at(-1)?.goal !== goal)) briefFrom = iterations.length;
     // the same score from three judges in a row, for this brief: said as a fact, and the loop runs on to its time;
     // the 2026-10-28 demo's iterations 27 to 30 all scored 8.6, about $4 that moved nothing
-    const last3 = iterations.slice(briefFrom).filter(i => i.score !== null).slice(-3);
+    const last3 = iterations.slice(briefFrom).filter(i => i.score !== null && i.decision !== "incomplete").slice(-3);
     const flat = last3.length === 3 && last3.every(i => i.score === last3[0]!.score)
       ? ` The last three judges (iterations ${last3[0]!.n} to ${last3[2]!.n}) each scored ${last3[0]!.score}: what those sessions changed did not move the score.` : "";
     fresh();
-    const b = await sessionWithBackoff(BUILDER_PROMPT(n, left, iterations.length === 0, !!changes, flat, new Date(deadline).toISOString().slice(11, 16)), o.builderPrompt, o.builderTurns, join(dir, `stream-${n}.jsonl`), false, () => sessionDeadline(false));
-    if (b.ok) crashes = 0; else if (++crashes > 1) { console.error("paprika-loop: two sessions in a row ended without a result; stopping"); break; }
-    // refused at its first request (or retries exhausted): nothing to commit, stop cleanly (#144)
-    if (b.limit && b.turns <= 1) { stopped = b.limit; break; }
+    // Only reuse a checkpoint on the same game, with the same review criteria.
+    const prior = iterations.at(-1);
+    const reviewOnly = n === firstN && prior?.pendingReview && prior.goal === goal &&
+      !!prior.commit && /^[0-9a-f]{4,64}$/.test(prior.commit) && head0.startsWith(prior.commit) &&
+      !git(o.cwd, "status", "--porcelain", "--", ".", ":!paprika-loop");
+    const recovery = !reviewOnly && adaptive && o.plateauRecovery ? adaptive.policy({ ...adaptive.history(iterations.filter(it => it.goal === goal)), repeatAt:o.repeatFindingThreshold,failAt:o.failedFixThreshold,reassess:o.reassessThreshold,limit:o.maxReassessments, remaining: deadline - Date.now() }) : undefined;
+    if (recovery === "stop") break;
+    // Two independent, serial attempts get the same clean starting revision. A failed or
+    // incomplete comparison cannot promote a revision. The user's checkout stays untouched.
+    if (adaptive && best && best.brief === goal && recovery === "diagnose" && deadline - Date.now() > 180000) {
+      const baseline = best.commit;
+      const it: Iteration = { n, recovery, goal, finding: iterations.at(-1)?.finding, turns:0,tokens:0,costUsd:0,
+        minutes:0,commit:null,score:null,judgeTurns:0,judgeTokens:0,experiments:[] };
+      iterations.push(it);
+      const stop = () => !!stopped || Date.now() >= deadline || existsSync(join(dir,"STOP")) || basis(brief()) !== goal;
+      const note = readFileSync(progress,"utf8").split("### Judge ").at(-1)?.slice(-1400) ?? "";
+      let previous = "";
+      for (const i of [1,2]) {
+        if (stop() || deadline-Date.now()<60000) break;
+        const attempt: NonNullable<Iteration["experiments"]>[number] = { base:baseline, verdict:"incomplete" };
+        it.experiments!.push(attempt);
+        save();
+        const file = (role:string)=>join(dir,"experiment-"+n+"-"+i+"-"+role+".jsonl");
+        try {
+          const candidate=await adaptive.alternative(o.cwd,baseline,"paprika-loop/attempt-"+n+"-"+i,async cwd=>{
+            const system=join(cwd,"paprika-loop","experiment.md");
+            writeFileSync(system,"Diagnose the issue from fresh gameplay. Test one change. Preserve the tests. Do not publish or commit.");
+            const builder=await session({...o,cwd},now+"\nIssue to investigate:\n"+note+
+              (previous ? "\nTest a different explanation from this prior attempt:\n"+previous : ""),system,o.builderTurns,file("builder"),false,
+              Date.now()+Math.floor((deadline-Date.now())/(i===1?5:3)));
+            it.tokens+=builder.tokens; it.turns+=builder.turns; it.costUsd+=builder.costUsd;
+            previous=builder.text.slice(-800);
+            if(builder.limit) stopped=builder.limit;
+            return builder.ok && !stop();
+          },stop);
+          if(!candidate || stop()) continue;
+          attempt.commit=candidate;
+          const score=await (await import("./diagnose.ts")).withBase(o.cwd,candidate,async cwd=>{
+            mkdirSync(join(cwd,"paprika-loop"),{recursive:true});
+            writeFileSync(join(cwd,"paprika-loop","PROMPT.md"),now);
+            const result=await session({...o,cwd},"Review this candidate against the request using your evidence rules.\n"+now,
+              o.judgePrompt,o.judgeTurns,file("judge"),true,Math.min(deadline,sessionDeadline(true)));
+            it.judgeTokens+=result.tokens;it.judgeTurns+=result.turns;it.costUsd+=result.costUsd;
+            if(result.limit) stopped=result.limit;
+            return result.ok ? Number([...(result.scored??result.text).matchAll(new RegExp(SCORE_LINE,"gm"))].at(-1)?.[1]) : NaN;
+          });
+          if(!(score>0 && score<=10) || stop()) continue;
+          attempt.score=score;
+          if(o.blindAb || compareScores(score, best.score)) {
+            await adaptive.blindPair(o.cwd,best.commit,candidate,async(cwd,system,side)=>{
+              if(stop())return;
+              const result=await session({...o,cwd,blindComparison:true},now + "\n" + criteria(),system,o.judgeTurns,file("blind"),true,Math.min(deadline,sessionDeadline(true)));
+              it.judgeTokens+=result.tokens;it.judgeTurns+=result.turns;it.costUsd+=result.costUsd;
+              if(result.limit)stopped=result.limit;
+              if(result.ok && !stop()) attempt.verdict=adaptive.blindVerdict(result.text,side);
+            });
+          } else attempt.verdict=score>best.score?"candidate":"baseline";
+          if((attempt.verdict==="candidate" || attempt.verdict==="tie") && !stop()) {
+            git(o.cwd,"tag","-f",bestTag(o.cwd),candidate);
+            best={n,commit:candidate,score,brief:goal};
+            it.score=score;it.commit=candidate;it.decision=attempt.verdict;
+          }
+        } catch { console.error("paprika-loop: incomplete isolated attempt, retaining the last verified revision"); }
+        finally {it.minutes=Math.round((Date.now()-t0)/6000)/10; save();}
+      }
+      if(stopped) break;
+      continue;
+    }
+    const advice = recovery ? adaptive!.recoveryHint(recovery) : "";
+    const buildEnd = sessionDeadline(false);
+    const b = reviewOnly ? { ok: true, turns: 0, tokens: 0, costUsd: 0, limit: null, retryableLimit: false,
+      text: `Reviewing the saved build from iteration ${prior.n} (${prior.commit}).` }
+      : await sessionWithBackoff(BUILDER_PROMPT(n, left, iterations.length === 0, !!changes, flat, new Date(buildEnd).toISOString().slice(11, 16)) + (advice ? "\n" + advice : "") + (evidence?.hint ?? ""), o.builderPrompt, o.builderTurns, join(dir, `stream-${n}.jsonl`), false, () => buildEnd);
+    const stopRequested = adaptive && existsSync(join(dir, "STOP"));
+    crashes = b.ok ? 0 : crashes + 1;
+    // A refusal normally has no edits (#144). Some CLIs report zero turns
+    // even after writing files, so check the game before skipping the save.
+    if (b.limit && b.turns <= 1 && !git(o.cwd, "status", "--porcelain", "--", ".", ":!paprika-loop") &&
+        spawnSync("git", ["diff", "--quiet", head0, "--", ".", ":!paprika-loop"], { cwd: o.cwd }).status === 0) {
+      stopped = b.limit; break;
+    }
     if (!b.limit) midLimitRetries = 0;
     // the handoff is the builder's to write; a builder that stopped without it leaves its last reply under the heading
     if (!new RegExp(`^## Iteration ${n}\\b`, "m").test(readFileSync(progress, "utf8"))) writeFileSync(progress, readFileSync(progress, "utf8").trimEnd() + `\n\n## Iteration ${n}\n\n${b.text.trim() || "(no reply)"}\n`);
@@ -547,13 +672,24 @@ export async function loop(opts: LoopOptions): Promise<LoopResult> {
     if (existsSync(join(o.cwd, "node_modules")) && spawnSync("git", ["check-ignore", "-q", "node_modules"], { cwd: o.cwd }).status !== 0) writeFileSync(join(o.cwd, ".gitignore"), (existsSync(join(o.cwd, ".gitignore")) ? readFileSync(join(o.cwd, ".gitignore"), "utf8").trimEnd() + "\n" : "") + "node_modules\n");
     // a builder that committed node_modules before the line above existed: untracked again, or it rides along in every commit
     if (spawnSync("git", ["ls-files", "--error-unmatch", "node_modules"], { cwd: o.cwd, stdio: "ignore" }).status === 0) git(o.cwd, "rm", "-r", "-q", "--cached", "node_modules");
-    git(o.cwd, "add", "-A");
+    git(o.cwd, "add", "-A", "--", "."); // only this folder: in a shared repo the other games' changes stay unstaged
     // the page changed, not only the notes (the driver itself writes under paprika-loop/): what the judge and the stale count go by
-    const changed = spawnSync("git", ["diff", "--cached", "--quiet", head0, "--", ".", ":!paprika-loop"], { cwd: o.cwd }).status === 1;
-    if (spawnSync("git", ["diff", "--cached", "--quiet"], { cwd: o.cwd }).status === 1) git(o.cwd, "commit", "-qm", `paprika-loop ${n}: ${(b.text.split("\n").find(l => l.trim()) ?? "iteration").trim().slice(0, 72)}`);
-    const commit = changed ? git(o.cwd, "rev-parse", "--short", "HEAD") : null;
-    const it: Iteration = { n, turns: b.turns, tokens: b.tokens, costUsd: b.costUsd, minutes: 0, commit, score: null, judgeTurns: 0, judgeTokens: 0 };
+    const changed = reviewOnly || spawnSync("git", ["diff", "--cached", "--quiet", head0, "--", ".", ":!paprika-loop"], { cwd: o.cwd }).status === 1;
+    if (spawnSync("git", ["diff", "--cached", "--quiet", "--", "."], { cwd: o.cwd }).status === 1) git(o.cwd, "commit", "-qm", `paprika-loop ${n}: ${(b.text.split("\n").find(l => l.trim()) ?? "iteration").trim().slice(0, 72)}`);
+    const commit = reviewOnly ? prior.commit : changed ? git(o.cwd, "rev-parse", "--short", "HEAD") : null;
+    const it: Iteration = { recovery, goal, n, turns: b.turns, tokens: b.tokens, costUsd: b.costUsd, minutes: 0, commit, score: null, judgeTurns: 0, judgeTokens: 0 };
+    // Persist the build before any exit path or paid review. A missing terminal
+    // event doesn't imply that the agent left the working tree untouched.
+    if (reviewOnly) delete prior.pendingReview;
+    if (commit) it.pendingReview = true;
+    it.minutes = Math.round((Date.now() - t0) / 6_000) / 10;
     iterations.push(it);
+    save();
+    if (stopRequested) { stopped = "STOP"; break; }
+    if (crashes > 1) {
+      console.error("paprika-loop: two builders exited without results; saved their work");
+      break;
+    }
     if (b.limit) {
       if (b.retryableLimit && midLimitRetries < maxRateLimitRetries) {
         const waitMs = computeRateLimitBackoffMs(midLimitRetries, rateLimitBaseMs, rateLimitMaxMs);
@@ -569,49 +705,96 @@ export async function loop(opts: LoopOptions): Promise<LoopResult> {
     }
     if (!changed && ++stale > 1 && o.idleStop) { it.minutes = Math.round((Date.now() - t0) / 6_000) / 10; save(); console.error("paprika-loop: two sessions in a row changed nothing; stopping"); break; }
     if (changed) {
+      if (Date.now() >= deadline) break;
       stale = 0;
       fresh();
-      const judged = briefKey(brief()); // the brief this judge scores against
+      const request = brief();
+      const judged = basis(request); // the brief this judge scores against
       const judgeStarted = Date.now(), judgeDeadline = sessionDeadline(true);
-      const inspectionDeadline = o.agent === "codex" && judgeDeadline - judgeStarted >= verdictMs * 3
+      const inspectionDeadline = judgeDeadline - judgeStarted >= verdictMs * 3
         ? judgeDeadline - verdictMs : judgeDeadline;
-      const history = judged === briefKey(now) ? reviewHistory(o.cwd, iterations.slice(briefFrom)) : "";
+      const history = judged === goal ? reviewHistory(o.cwd, iterations.slice(briefFrom)) : "";
       let j = await sessionWithBackoff(JUDGE_PROMPT(n) + history, o.judgePrompt, o.judgeTurns, join(dir, `judge-stream-${n}.jsonl`), true, () => inspectionDeadline);
       // a judge that used every turn mid-investigation wrote no SCORE (both judges of a big page, #123): the session resumed once, two turns, for its verdict.
       // A resumed session's tokens and cost are the whole session's so far, its turns only its own
-      const codexCanFinish = o.agent === "codex" && Date.now() < judgeDeadline
-        && (j.ok || Date.now() >= inspectionDeadline);
-      if ((o.agent === "codex" ? codexCanFinish : j.ok) && !j.limit && j.sessionId && !j.scored) {
+      const canFinish = Date.now() < judgeDeadline && !(o.stopFile && existsSync(o.stopFile));
+      if (canFinish && !j.limit && j.sessionId && !j.scored) {
         fresh();
-        const more = await session(o, VERDICT_PROMPT, o.judgePrompt, 2, join(dir, `judge-stream-${n}-verdict.jsonl`), true, o.agent === "codex" ? judgeDeadline : sessionDeadline(true), j.sessionId);
+        const more = await session(o, VERDICT_PROMPT, o.judgePrompt, 2, join(dir, `judge-stream-${n}-verdict.jsonl`), true, judgeDeadline, j.sessionId);
         // a resume killed at the deadline before its result line has text and zero totals: the judge's own stay
         // a resume that only says the verdict stands leaves the judge's own text when that has a score
         const keep = !more.scored && SCORE_LINE.test(j.text) ? { text: j.text } : {};
-        if (more.text.trim()) j = { ...more, ok: true, turns: j.turns + more.turns, ...more.ok ? {} : { tokens: j.tokens, costUsd: j.costUsd }, ...more.ok && o.agent === "codex" ? { tokens: j.tokens + more.tokens } : {}, ...keep };
+        const partial = j.text.trim() && !keep.text ? j.text.trim() + "\n\n" : "";
+        j = { ...more, turns: j.turns + more.turns,
+          tokens: !more.ok ? j.tokens : o.agent === "codex" ? j.tokens + more.tokens : more.tokens,
+          costUsd: more.ok ? more.costUsd : j.costUsd,
+          text: partial + more.text, scored: more.scored ? partial + more.scored : null, ...keep };
       }
-      if (o.agent === "codex") codexJudgeReserve = Math.min(maxJudgeReserveMs, Math.max(minJudgeReserveMs, Date.now() - judgeStarted + verdictMs));
-      if (j.limit) { stopped = j.limit; it.minutes = Math.round((Date.now() - t0) / 6_000) / 10; save(); break; }
+      judgeReserve = Math.min(maxJudgeReserveMs, Math.max(minJudgeReserveMs, Date.now() - judgeStarted + verdictMs));
+      const interrupted = !j.ok && !j.scored;
       const verdict = (j.scored ?? j.text).replace(/^#+\s*Judge[^\n]*\n/, "").trim(); // the heading is the driver's; judges wrote their own too
+      if (adaptive) it.finding = adaptive.finding(verdict);
       writeFileSync(join(dir, `judge-${n}.md`), verdict + "\n");
       writeFileSync(progress, readFileSync(progress, "utf8").trimEnd() + `\n\n### Judge ${n}\n\n${verdict || "(no reply)"}\n`);
       handoff(n, verdict);
       it.judgeTurns = j.turns; it.judgeTokens = j.tokens; it.costUsd += j.costUsd;
+      if (j.limit || interrupted || (o.stopFile && existsSync(o.stopFile))) {
+        it.decision = "incomplete";
+        stopped = j.limit || (interrupted ? "interrupted" : "STOP");
+        it.minutes = Math.round((Date.now() - t0) / 6_000) / 10;
+        save();
+        break;
+      }
+      delete it.pendingReview;
       it.score = Number([...verdict.matchAll(new RegExp(SCORE_LINE, "gm"))].at(-1)?.[1] ?? NaN) || null; // its own, not one it quoted
       // a score for another brief does not compare: the first one for a changed brief is the best until one beats it
-      if (it.score !== null && (!best || best.brief !== judged || it.score > best.score)) { best = { n, commit: commit!, score: it.score, brief: judged }; git(o.cwd, "tag", "-f", "paprika-loop/best", commit!); }
-      git(o.cwd, "add", "-A"); if (spawnSync("git", ["diff", "--cached", "--quiet"], { cwd: o.cwd }).status === 1) git(o.cwd, "commit", "-qm", `paprika-loop ${n}: judge`);
+      if (basis(brief()) !== judged) { it.decision = "incomplete"; it.score = null; }
+      if (!it.decision && best && best.brief === judged && commit && it.score !== null &&
+          compareScores(it.score, best.score, o.blindAb)) {
+        it.decision = "incomplete";
+        if (!existsSync(join(dir,"STOP")) && deadline - Date.now() > 30000 && basis(brief()) === judged) {
+          try {
+            const { blindPair, blindVerdict } = adaptive ?? await import("./loop-policy.ts");
+            await blindPair(o.cwd, best.commit, commit, async (cwd, file, candidate) => {
+              if (Date.now() >= deadline || existsSync(join(dir,"STOP"))) return;
+              const comparison = await session({ ...o, cwd, blindComparison: true, stopFile: join(dir, "STOP") },
+                "Play A and B against this request using matched controls.\n" + request + "\n" + criteria(),
+                file, o.judgeTurns, join(dir,"blind-" + n + ".jsonl"), true, Math.min(deadline,sessionDeadline(true)));
+              it.judgeTurns += comparison.turns; it.judgeTokens += comparison.tokens; it.costUsd += comparison.costUsd;
+              if (comparison.limit) stopped = comparison.limit;
+              if (comparison.ok && !comparison.limit && basis(brief()) === judged && Date.now() < deadline && !existsSync(join(dir,"STOP")))
+                it.decision = blindVerdict(comparison.text, candidate);
+            });
+          } catch { console.error("paprika-loop: blind comparison incomplete, previous best retained"); }
+        }
+      }
+      const select = it.decision ? it.decision === "candidate" || it.decision === "tie"
+        : !best || best.brief !== judged || (it.score !== null && it.score > best.score);
+      if (it.score !== null && select) {
+        best = { n, commit: commit!, score: it.score, brief: judged };
+        git(o.cwd, "tag", "-f", bestTag(o.cwd), commit!);
+      }
+      git(o.cwd, "add", "-A", "--", "."); if (spawnSync("git", ["diff", "--cached", "--quiet", "--", "."], { cwd: o.cwd }).status === 1) git(o.cwd, "commit", "-qm", `paprika-loop ${n}: judge`);
     }
     it.minutes = Math.round((Date.now() - t0) / 6_000) / 10;
     save();
+    if (stopped) break;
+  }
+  } catch (error) {
+    unwatchFile(promptFile);
+    await evidence?.finish();
+    throw error;
   }
   unwatchFile(promptFile); rmSync(revision, { force: true }); // every break lands here; a watcher left on would keep the process alive
+  await evidence?.finish(!stopped && !existsSync(join(dir,"STOP")) && best && best.n >= firstN && best.brief === basis(brief()) ? best.commit : undefined);
   const run = iterations.slice(earlier), cost = run.reduce((s, i) => s + i.costUsd, 0), latest = iterations.findLast(i => i.commit)?.commit;
   const text = [`# paprika-loop report`, "", billing.text, "", `${run.length} iteration${run.length === 1 ? "" : "s"} in ${Math.round((Date.now() - start) / 60_000)} minutes${o.agent === "codex" ? "." : `, $${cost.toFixed(2)}.`}`, "",
     "| n | min | turns | tokens | commit | score |", "|---|---|---|---|---|---|", ...run.map(i => `| ${i.n} | ${i.minutes} | ${i.turns} | ${i.tokens} | ${i.commit ?? "none"} | ${i.score ?? "-"} |`), "",
-    best ? `Best: iteration ${best.n} at ${best.commit} (score ${best.score}), tagged paprika-loop/best${latest && latest !== best.commit ? `; the latest is ${latest}. \`git checkout paprika-loop/best\` shows the best one` : ""}.` : "No iteration was scored.",
-    ...stopped ? [`Stopped early: the API refused a session for a usage limit ("${stopped}").`] : [],
+    best ? `Best: iteration ${best.n} at ${best.commit} (score ${best.score}), tagged ${bestTag(o.cwd)}${latest && latest !== best.commit ? `; the latest is ${latest}. \`git checkout ${bestTag(o.cwd)}\` shows the best one` : ""}.` : "No iteration was scored.",
+    ...iterations.at(-1)?.pendingReview ? [`Saved ${iterations.at(-1)!.commit} for review. The next run on this unchanged build and brief reviews it first.`] : [],
+    ...stopped === "STOP" ? ["Stopped by request."] : stopped && stopped !== "interrupted" ? [`Stopped early: the API refused a session for a usage limit ("${stopped}").`] : [],
     "The agents' notes are in paprika-loop/PROGRESS.md."].join("\n");
-  if (stopped) console.error(`paprika-loop: stopped, usage limit: ${stopped}`);
+  if (stopped && stopped !== "interrupted") console.error(stopped === "STOP" ? "paprika-loop: stopped by request" : `paprika-loop: stopped, usage limit: ${stopped}`);
   writeFileSync(join(dir, "REPORT.md"), text + "\n");
   return { iterations, best, text };
 }

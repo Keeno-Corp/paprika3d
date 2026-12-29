@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import ast
-from collections import Counter, deque
+from collections import Counter, OrderedDict, deque
 from functools import lru_cache
 from itertools import islice
 import os
@@ -12,12 +12,18 @@ import posixpath
 import re
 import subprocess
 from textwrap import dedent
+import threading
+import weakref
 
 from swarm_coordinator.js_contract import (
     JS_IDENTIFIER, JS_SUFFIXES, _pairs, _segments, js_structural_tokens, js_tokens,
 )
+from swarm_coordinator.ts_extractor import (
+    find_tsconfig_for_importer,
+    resolve_ts_import_specifier,
+)
 
-_SOURCE_SUFFIXES = {".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".go", ".h", ".c", ".cc", ".cpp"}
+_SOURCE_SUFFIXES = {".py", ".js", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".mjs", ".cjs", ".go", ".h", ".c", ".cc", ".cpp"}
 _CYCLE_MAX_DEPTH = 8
 _STRUCTURAL_IMPORT_HOPS = 9  # Eight re-export barrels plus the terminal provider.
 _JS_NAME = re.compile(JS_IDENTIFIER)
@@ -26,7 +32,7 @@ _JS_BINDING_ASSIGNMENTS = {"=", "+=", "-=", "*=", "/=", "%=", "**=", "&=", "|=",
 
 
 def is_typescript(path):
-    return path.endswith((".ts", ".tsx")) and not path.endswith(".d.ts")
+    return path.endswith((".ts", ".tsx", ".mts", ".cts")) and not path.endswith((".d.ts", ".d.mts", ".d.cts"))
 
 
 def is_structural_js(path):
@@ -38,6 +44,7 @@ def _safe_path(path):
                 and not any(part in {"", ".", ".."} for part in path.split("/")))
 
 
+@lru_cache(maxsize=512)
 def _python_tree(source):
     try:
         return ast.parse(source)
@@ -120,6 +127,13 @@ def python_evidence(path, *sources, full_write=False):
             elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
                 if reference := _qualified_attribute(node):
                     references[reference] = None
+                elif isinstance(node.value, ast.Call):
+                    fn = node.value.func
+                    base = _qualified_attribute(fn) if isinstance(fn, ast.Attribute) else (
+                        fn.id if isinstance(fn, ast.Name) else None
+                    )
+                    if base:
+                        references[f"{base}.{node.attr}"] = None
             elif isinstance(node, ast.ImportFrom) and node.module:
                 module = posixpath.normpath(_from_module(node, path)).replace("/", ".")
                 references.update(dict.fromkeys(module + "." + alias.name for alias in node.names))
@@ -133,7 +147,7 @@ def _bounded_identifiers(values):
     return list(islice((value for value in values if len(value) <= 128), 512))
 
 
-def _js_imports(tokens, *, runtime_only=False, structural=False):
+def _js_imports(tokens, *, runtime_only=False, structural=False, include_aliases=False):
     for i, token in enumerate(tokens):
         if token not in ("import", "export", "require") or (i and tokens[i - 1] == "."):
             continue
@@ -162,7 +176,11 @@ def _js_imports(tokens, *, runtime_only=False, structural=False):
         specifier = tokens[j] if j < len(tokens) else ""
         if specifier[:1] in ("'", '"') and specifier[-1:] == specifier[:1]:
             path = specifier[1:-1]
-            if path.startswith(("./", "../")) or (structural and path in (".", "..")):
+            if (
+                path.startswith(("./", "../"))
+                or (structural and path in (".", ".."))
+                or (include_aliases and path and not path.startswith(("http:", "https:", "node:", "data:")))
+            ):
                 yield path, clause if token == "import" else ()
 
 
@@ -441,7 +459,7 @@ def _ts_type_end(tokens, pairs, start, *, allow_union=False):
 def _js_named_bindings(tokens):
     bindings = {}
     ambiguous = set()
-    for specifier, clause in _js_imports(tokens, runtime_only=True, structural=True):
+    for specifier, clause in _js_imports(tokens, runtime_only=True, structural=True, include_aliases=True):
         if "{" not in clause or "}" not in clause:
             continue
         start, end = clause.index("{"), clause.index("}")
@@ -598,9 +616,22 @@ def _js_class_calls(source, *, tokens=None, typescript=False, line_breaks=None, 
     ternary_colons = set() if typescript else None
     shadows = _js_shadow_ranges(tokens, pairs, bindings, line_breaks=line_breaks,
                                 ternary_colons=ternary_colons)
+    ts_type_tokens = set()
+    if typescript:
+        for k, tok in enumerate(tokens[:-2]):
+            if tok in ("const", "let", "var") and not (k and tokens[k - 1] in (".", "#")):
+                if _JS_NAME.fullmatch(tokens[k + 1]) and tokens[k + 2:k + 3] == [":"]:
+                    end_type = _ts_type_end(tokens, pairs, k + 3, allow_union=True)
+                    ts_type_tokens.update(range(k + 3, end_type))
+            elif (tok == "type"
+                  and (k == 0 or tokens[k - 1] in (";", "{", "}", "export") or (line_breaks and k in line_breaks))
+                  and not (line_breaks and (k + 1) in line_breaks)
+                  and _JS_NAME.fullmatch(tokens[k + 1]) and tokens[k + 2:k + 3] == ["="]):
+                end_type = _ts_type_end(tokens, pairs, k + 3, allow_union=True)
+                ts_type_tokens.update(range(k + 3, end_type))
     escaped_classes = set()
     for i, name in enumerate(tokens):
-        if (name not in bindings or (i and tokens[i - 1] in (".", "#"))
+        if (name not in bindings or i in ts_type_tokens or (i and tokens[i - 1] in (".", "#"))
                 or any(start <= i < end for start, end in shadows.get(name, ()))):
             continue
         start, end = _js_parenthesized_span(tokens, pairs, i, i + 1)
@@ -770,7 +801,7 @@ def _resolve_structural_binding(reader, target, symbol, inspect):
     return None
 
 
-@lru_cache(maxsize=128)
+@lru_cache(maxsize=512)
 def _js_module_exports(source, path):
     line_breaks = set()
     writes = set()
@@ -1059,7 +1090,7 @@ def python_bindings(tree):
     return bindings
 
 
-def _python_import_target(path, node, files, *, landed=False):
+def _python_import_target(path, node, files, *, landed=False, cross_package=False):
     if node.level:
         if node.level > len(PurePosixPath(path).parent.parts):
             return None
@@ -1069,13 +1100,18 @@ def _python_import_target(path, node, files, *, landed=False):
         candidates = (base + ".py", base + "/__init__.py") if node.module else (base + "/__init__.py",)
         targets = [target for target in candidates if target in files]
     elif landed and node.module:
-        return _python_absolute_import_target(path, node.module, files)
+        return _python_absolute_import_target(path, node.module, files, cross_package=cross_package)
     else:
         return None
     return targets[0] if len(targets) == 1 else None
 
 
-def _python_absolute_import_target(path, module, files):
+def _python_absolute_import_target(path, module, files, *, cross_package=False):
+    targets = tuple(dict.fromkeys(python_targets([module.replace(".", "/")], files, path)))
+    if len(targets) != 1:
+        return None
+    if cross_package:
+        return targets[0]
     # Only resolve absolute imports inside the caller's own regular package.
     package = module.partition(".")[0]
     packages = [
@@ -1083,16 +1119,39 @@ def _python_absolute_import_target(path, module, files):
         if path.startswith((prefix := posixpath.join(root, package)) + "/")
         and prefix + "/__init__.py" in files
     ]
-    targets = tuple(dict.fromkeys(python_targets([module.replace(".", "/")], files, path)))
-    if len(targets) == 1 and any(targets[0].startswith(prefix + "/") for prefix in packages):
+    if any(targets[0].startswith(prefix + "/") for prefix in packages):
         return targets[0]
 
 
-def _python_imported_submodule(package, name, files):
+def _python_star_excludes(package, tree, name, files):
+    stars = [node for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
+             and any(alias.name == "*" for alias in node.names)]
+    for node in stars:
+        target = _python_import_target(package, node, files, landed=True, cross_package=True)
+        if target is None or node not in tree.body:
+            return False
+        exported, bindings = _python_module_bindings(files.read_source(target))
+        if exported is None or bindings["__all__"] != 1 or bindings["*"] or bindings["__getattr__"]:
+            return False
+        names = [ref for ref in ast.walk(exported) if isinstance(ref, ast.Name) and ref.id == "__all__"]
+        if len(names) != 1:
+            return False
+        assignment = next((stmt for stmt in exported.body if isinstance(stmt, ast.Assign)
+                           and len(stmt.targets) == 1 and stmt.targets[0] is names[0]), None)
+        if (assignment is None or not isinstance(assignment.value, (ast.List, ast.Tuple))
+                or not all(isinstance(item, ast.Constant) and isinstance(item.value, str)
+                           and item.value not in {name, "__getattr__"} for item in assignment.value.elts)):
+            return False
+    return bool(stars)
+
+
+def _python_imported_submodule(package, name, files, *, resolve_static_stars=False):
     if not package.endswith("/__init__.py"):
         return None
     tree, counts = _python_module_bindings(files.read_source(package))
-    if tree is None or counts[name] or counts["*"] or counts["__getattr__"]:
+    if tree is None or counts[name] or counts["__getattr__"]:
+        return None
+    if counts["*"] and not (resolve_static_stars and _python_star_excludes(package, tree, name, files)):
         return None
     base = posixpath.join(posixpath.dirname(package), name)
     targets = [target for target in (base + ".py", base + "/__init__.py") if target in files]
@@ -1101,7 +1160,7 @@ def _python_imported_submodule(package, name, files):
 
 @lru_cache(maxsize=128)
 def _python_module_bindings(source):
-    tree = _python_tree(source)
+    tree = _python_tree(source) if source is not None else None
     return (tree, python_bindings(tree)) if tree is not None else (None, None)
 
 
@@ -1183,8 +1242,12 @@ def _python_scope_writes(scope):
             params.add(scope.args.vararg.arg)
         if scope.args.kwarg:
             params.add(scope.args.kwarg.arg)
+    bare_annotations = {
+        node.target for node in ast.walk(scope)
+        if isinstance(node, ast.AnnAssign) and node.value is None
+    }
     for node in ast.walk(scope):
-        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)) and node not in bare_annotations:
             writes[node.id] += 1
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node is not scope:
             writes[node.name] += 1
@@ -1269,7 +1332,7 @@ def _python_landed_ignored(tree):
     return ignored
 
 
-def _python_resolved_call_nodes(path, tree, files, *, landed, filter_landed=None):
+def _python_resolved_call_nodes(path, tree, files, *, landed, filter_landed=None, cross_package=False):
     counts = python_bindings(tree)
     if counts["*"]:
         return
@@ -1285,7 +1348,7 @@ def _python_resolved_call_nodes(path, tree, files, *, landed, filter_landed=None
             if node in ignored or not isinstance(node, (ast.Import, ast.ImportFrom)):
                 continue
             if isinstance(node, ast.ImportFrom):
-                target = _python_import_target(path, node, files, landed=landed)
+                target = _python_import_target(path, node, files, landed=landed, cross_package=cross_package)
                 if target is None:
                     continue
             for alias in node.names:
@@ -1294,9 +1357,9 @@ def _python_resolved_call_nodes(path, tree, files, *, landed, filter_landed=None
                 if scope_counts[bound] != 1 or bound in excluded:
                     continue
                 if isinstance(node, ast.Import):
-                    module = _python_absolute_import_target(path, alias.name, files)
+                    module = _python_absolute_import_target(path, alias.name, files, cross_package=cross_package)
                     resolved = (module, None) if module else None
-                elif module := _python_imported_submodule(target, alias.name, files):
+                elif module := _python_imported_submodule(target, alias.name, files, resolve_static_stars=cross_package):
                     resolved = (module, None)
                 else:
                     resolved = resolve(target, alias.name)
@@ -1428,7 +1491,7 @@ def python_calls_in_ranges(path, source, ranges, *, repo_root):
         return
     files = _WorktreeFiles(repo_root)
     for target, symbol, call in _python_resolved_call_nodes(
-        path, tree, files, landed=True, filter_landed=False,
+        path, tree, files, landed=True, filter_landed=False, cross_package=True,
     ):
         if target != path and any(start <= call.lineno <= end for start, end in ranges):
             if "." not in symbol and _python_class_member_kind(files.read_source(target), symbol) is not None:
@@ -1436,32 +1499,43 @@ def python_calls_in_ranges(path, source, ranges, *, repo_root):
             yield target, symbol, ast.get_source_segment(source, call) or symbol, call.lineno
 
 
-def js_targets(specifiers, files, reader, *, structural=False):
-    parent = posixpath.dirname(reader)
+def js_targets(specifiers, files, reader, *, structural=False, tsconfig=None, read_source=None):
+    eff_tsconfig = tsconfig
+    tsconfig_checked = tsconfig is not None
+    eff_read = read_source if read_source is not None else getattr(files, "read_source", None)
     for spec in specifiers:
-        if not (spec.startswith(("./", "../")) or (structural and spec in (".", ".."))):
+        if not spec:
             continue
-        base = posixpath.normpath(posixpath.join(parent, spec))
-        if structural and base == ".":
-            yield from (candidate for ext in JS_SUFFIXES if (candidate := "index" + ext) in files)
-            continue
-        if not _safe_path(base):
-            continue
-        if base in files:
-            yield base
-            if structural and base.endswith(".js"):
-                yield from (base[:-3] + ext for ext in (".ts", ".tsx") if base[:-3] + ext in files)
-        else:
-            js_name = base.removesuffix(".js")
-            for ext in JS_SUFFIXES:
-                yield from (candidate for candidate in (js_name + ext, base + "/index" + ext) if candidate in files)
+        is_rel = spec.startswith(("./", "../")) or spec in (".", "..")
+        if not is_rel:
+            if not tsconfig_checked:
+                tsconfig_checked = True
+                if callable(eff_read):
+                    eff_tsconfig = find_tsconfig_for_importer(files, eff_read, reader)
+            if not eff_tsconfig:
+                continue
+        for candidate in resolve_ts_import_specifier(
+            spec,
+            reader,
+            files,
+            tsconfig=eff_tsconfig,
+            structural=structural,
+        ):
+            if _safe_path(candidate):
+                yield candidate
 
 
+_TASK_CODE_NAME = r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*"
+_TASK_BACKTICK_RE = re.compile(rf"`({_TASK_CODE_NAME})`")
+_TASK_CALL_RE = re.compile(rf"\b({_TASK_CODE_NAME})(?=\()")
+_TASK_WORD_RE = re.compile(rf"\b{_TASK_CODE_NAME}\b")
+
+
+@lru_cache(maxsize=2048)
 def task_references(task):
     # Count explicit code identifiers, not ordinary words or substrings.
-    code_name = r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*"
-    refs = re.findall(rf"`({code_name})`", task) + re.findall(rf"\b({code_name})(?=\()", task)
-    refs += [name for name in re.findall(rf"\b{code_name}\b", task) if "_" in name or "." in name]
+    refs = _TASK_BACKTICK_RE.findall(task) + _TASK_CALL_RE.findall(task)
+    refs += [name for name in _TASK_WORD_RE.findall(task) if "_" in name or "." in name]
     return _bounded_identifiers(dict.fromkeys(refs))
 
 
@@ -1498,22 +1572,936 @@ def _source_python_modules(path, source, runtime_only):
     return tuple(_python_modules(nodes, path))
 
 
-def _imports_for(path, source, files, go_module, *, runtime_only=False, files_in_directory=None):
+@lru_cache(maxsize=128)
+def _python_caller_named_imports(path, source, runtime_only):
+    tree = _python_tree(source)
+    if tree is None:
+        return ()
+    nodes = _python_runtime_nodes(tree) if runtime_only else ast.walk(tree)
+    imports = []
+    for node in nodes:
+        if not isinstance(node, ast.ImportFrom):
+            continue
+        names = tuple(dict.fromkeys(alias.name for alias in node.names if alias.name != "*"))
+        if not names:
+            continue
+        imports.append((_from_module(node, path), names, not node.module))
+    return tuple(imports)
+
+
+def _python_module_scope_nodes(tree):
+    pending = [tree]
+    while pending:
+        node = pending.pop()
+        yield node
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        if isinstance(node, ast.If):
+            test = node.test
+            if ((isinstance(test, ast.Name) and test.id == "TYPE_CHECKING")
+                    or (isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
+                        and isinstance(test.value, ast.Name) and test.value.id == "typing")):
+                pending.extend(node.orelse)
+                continue
+        pending.extend(ast.iter_child_nodes(node))
+
+
+def _python_target_names(node):
+    if isinstance(node, ast.Name):
+        yield node.id
+    elif isinstance(node, (ast.Tuple, ast.List)):
+        for elt in node.elts:
+            yield from _python_target_names(elt)
+    elif isinstance(node, ast.Starred):
+        yield from _python_target_names(node.value)
+
+
+@lru_cache(maxsize=128)
+def _python_module_named_reexports(path, source):
+    tree = _python_tree(source)
+    if tree is None:
+        return None, frozenset(), ()
+    nodes = _python_module_scope_nodes(tree)
+    static_all = None
+    all_dynamic = False
+    local_defs = set()
+    entries = []
+
+    def mark_local(name):
+        nonlocal static_all, all_dynamic
+        if name == "__all__":
+            all_dynamic = True
+            static_all = None
+        else:
+            local_defs.add(name)
+
+    for node in nodes:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            mark_local(node.name)
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id == "__all__":
+                    if (not all_dynamic and static_all is None
+                            and isinstance(node.value, (ast.List, ast.Tuple))
+                            and all(isinstance(e, ast.Constant) and isinstance(e.value, str)
+                                    for e in node.value.elts)):
+                        static_all = frozenset(e.value for e in node.value.elts)
+                    else:
+                        mark_local("__all__")
+                else:
+                    for name in _python_target_names(target):
+                        mark_local(name)
+        elif isinstance(node, (ast.AugAssign, ast.AnnAssign)):
+            for name in _python_target_names(node.target):
+                mark_local(name)
+        elif isinstance(node, (ast.For, ast.AsyncFor)):
+            for name in _python_target_names(node.target):
+                mark_local(name)
+        elif isinstance(node, (ast.With, ast.AsyncWith)):
+            for item in node.items:
+                if item.optional_vars is not None:
+                    for name in _python_target_names(item.optional_vars):
+                        mark_local(name)
+        elif isinstance(node, ast.ExceptHandler):
+            if node.name:
+                mark_local(node.name)
+        elif isinstance(node, ast.Delete):
+            for target in node.targets:
+                for name in _python_target_names(target):
+                    mark_local(name)
+        elif isinstance(node, ast.NamedExpr):
+            mark_local(node.target.id)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                bound = alias.asname or alias.name.partition(".")[0]
+                mark_local(bound)
+        elif isinstance(node, ast.ImportFrom):
+            base = _from_module(node, path)
+            for alias in node.names:
+                if alias.name == "*":
+                    continue
+                bound = alias.asname or alias.name
+                spec = base if node.module else posixpath.join(base, alias.name)
+                entries.append((bound, spec))
+    return static_all, frozenset(local_defs), tuple(entries)
+
+
+def _python_reexport_imports(path, source, files, read_source, *, runtime_only=False, allowed_modules=None):
+    wanted = {}
+    for mod, names, is_bare in _python_caller_named_imports(path, source, runtime_only):
+        targets = tuple(dict.fromkeys(python_targets([mod], files, path)))
+        if len(targets) != 1:
+            continue
+        mid = targets[0]
+        if is_bare:
+            names = tuple(name for name in names if not any(python_targets([posixpath.join(mod, name)], files, path)))
+        if allowed_modules is not None:
+            names = tuple(name for name in names if posixpath.join(mod, name) in allowed_modules)
+        if names:
+            wanted.setdefault(mid, set()).update(names)
+    for mid, names in wanted.items():
+        if mid == path or not mid.endswith(".py"):
+            continue
+        mid_source = read_source(mid)
+        if not mid_source:
+            continue
+        static_all, local_defs, entries = _python_module_named_reexports(mid, mid_source)
+        reexports = {}
+        for bound, spec in entries:
+            if bound in local_defs or (static_all is not None and bound not in static_all):
+                continue
+            targets = tuple(dict.fromkeys(python_targets([spec], files, mid)))
+            if len(targets) == 1 and targets[0] != mid:
+                if bound in reexports and reexports[bound] != targets[0]:
+                    reexports[bound] = None
+                else:
+                    reexports[bound] = targets[0]
+            else:
+                reexports[bound] = None
+        for name in names:
+            provider = reexports.get(name)
+            if provider and provider != path:
+                yield provider
+
+
+_JS_EXPORT_CLAUSE_RE = re.compile(r"\bexport\s+(?:type\s+)?(?:\*|\{)")
+_JS_FROM_STRING_RE = re.compile(r"""\bfrom\s*["']""")
+_JS_FAST_LEX_RE = re.compile(
+    r"""/\*[\s\S]*?\*/|//[^\n]*"""
+    r"""|\b(?:from\s*|import\s*|(?:import|require)\s*\(\s*)(?:"([^"\\\r\n]+)"|'([^'\\\r\n]+)')"""
+    r"""|"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|`(?:\\.|[^`\\])*`"""
+)
+
+
+def _js_has_reexport_hint(source: str) -> bool:
+    """Linear-time O(N) check for whether `source` could contain a JS/TS re-export."""
+    m = _JS_EXPORT_CLAUSE_RE.search(source)
+    return m is not None and _JS_FROM_STRING_RE.search(source, m.end()) is not None
+
+
+def fast_js_import_specifiers(source: str) -> tuple[str, ...]:
+    """Fast O(N) comment- and string-aware extractor for JS/TS import/re-export specifiers."""
+    if not source or len(source) > 512_000:
+        return ()
+    if "from" not in source and "import" not in source and "require" not in source:
+        return ()
+    specs: list[str] = []
+    seen: set[str] = set()
+    for m in _JS_FAST_LEX_RE.finditer(source):
+        spec = m.group(1) or m.group(2)
+        if spec and spec not in seen and not spec.startswith(("http:", "https:", "node:", "data:")):
+            seen.add(spec)
+            specs.append(spec)
+    return tuple(specs)
+
+
+def _js_reexport_imports(path, source, files, read_source, *, allowed_specifiers=None, tsconfig=None):
+    wanted = {}
+    for specifier, original in _js_named_bindings(js_tokens(source)).values():
+        if allowed_specifiers is not None and specifier not in allowed_specifiers:
+            continue
+        targets = tuple(dict.fromkeys(js_targets([specifier], files, path, tsconfig=tsconfig, read_source=read_source)))
+        if len(targets) == 1:
+            wanted.setdefault(targets[0], set()).add(original)
+    for mid, names in wanted.items():
+        if mid == path or PurePosixPath(mid).suffix not in JS_SUFFIXES:
+            continue
+        mid_source = read_source(mid)
+        if not mid_source or not _js_has_reexport_hint(mid_source):
+            continue
+        parsed = _js_module_exports(mid_source, mid)
+        if parsed is None:
+            continue
+        _, _, _, named, _, own, _, _ = parsed
+        reexports = {}
+        for _, exported, spec in named:
+            if exported in own:
+                continue
+            targets = tuple(dict.fromkeys(js_targets([spec], files, mid, tsconfig=tsconfig, read_source=read_source)))
+            if len(targets) == 1 and targets[0] != mid:
+                if exported in reexports and reexports[exported] != targets[0]:
+                    reexports[exported] = None
+                else:
+                    reexports[exported] = targets[0]
+        for name in names:
+            provider = reexports.get(name)
+            if provider and provider != path:
+                yield provider
+
+
+def reexport_imports_for(path, source, files, read_source, *, runtime_only=False, tsconfig=None):
+    """Resolve one-hop caller-specific named re-export bindings without wildcard expansion."""
+    suffix = PurePosixPath(path).suffix
+    if suffix == ".py":
+        yield from dict.fromkeys(_python_reexport_imports(path, source, files, read_source,
+                                                          runtime_only=runtime_only))
+    elif suffix in JS_SUFFIXES:
+        yield from dict.fromkeys(_js_reexport_imports(path, source, files, read_source, tsconfig=tsconfig))
+
+
+_GO_KEYWORDS = frozenset({
+    "break", "case", "chan", "const", "continue", "default", "defer", "else",
+    "fallthrough", "for", "func", "go", "goto", "if", "import", "interface",
+    "map", "package", "range", "return", "select", "struct", "switch", "type", "var",
+})
+_GO_IGNORED_DECLS = frozenset({"_", "init", "main"})
+_GO_SEMI_KEYWORDS = frozenset({"break", "continue", "fallthrough", "return"})
+_GO_SEMI_PUNCT = frozenset({")", "]", "}", "++", "--"})
+_GO_TOKEN_RE = re.compile(
+    r"//[^\n]*"
+    r"|/\*[\s\S]*?\*/"
+    r"|`[^`]*`"
+    r'|"(?:\\.|[^"\\\n])*"'
+    r"|'(?:\\.|[^'\\\n])*'"
+    r"|0[xX][0-9a-fA-F_]+(?:\.[0-9a-fA-F_]*)?(?:[pP][+-]?[0-9_]+)?i?"
+    r"|0[bB][01_]+i?"
+    r"|0[oO][0-7_]+i?"
+    r"|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?[\d_]+)?i?"
+    r"|:=|\.\.\.|\+\+|--"
+    r"|\n"
+    r"|[A-Za-z_]\w*"
+    r"|[{}()\[\].,;=:*&<>!+\-/%|^~?]"
+)
+
+
+def _go_is_ident(tok):
+    return bool(tok) and (tok[0].isalpha() or tok[0] == "_") and tok not in _GO_KEYWORDS
+
+
+def _go_tokens(source):
+    tokens = []
+    pairs = {}
+    stack = []
+    matching = {")": "(", "]": "[", "}": "{"}
+
+    def ends_statement(prev):
+        if not prev or prev == ";":
+            return False
+        ch = prev[0]
+        if ch.isalpha() or ch == "_":
+            return prev not in _GO_KEYWORDS or prev in _GO_SEMI_KEYWORDS
+        return ch in ('"', "`", "'") or ch.isdigit() or prev in _GO_SEMI_PUNCT
+
+    for match in _GO_TOKEN_RE.finditer(source):
+        tok = match.group(0)
+        if tok.startswith("//"):
+            continue
+        if tok.startswith("/*"):
+            if "\n" in tok and tokens and ends_statement(tokens[-1]):
+                tokens.append(";")
+            continue
+        if tok == "\n":
+            if tokens and ends_statement(tokens[-1]):
+                tokens.append(";")
+            continue
+        ch = tok[0]
+        if ch in ('"', "`", "'") or ch.isdigit():
+            tok = tok if ch in ('"', "`") and len(tok) <= 256 and "\n" not in tok else "0"
+        idx = len(tokens)
+        tokens.append(tok)
+        if tok in ("(", "[", "{"):
+            stack.append((tok, idx))
+        elif tok in matching:
+            want = matching[tok]
+            while stack and stack[-1][0] != want:
+                stack.pop()
+            if stack:
+                pairs[stack.pop()[1]] = idx
+    return tokens, pairs
+
+
+def _go_import_binding(spec_token):
+    if len(spec_token) < 2 or spec_token[0] not in ('"', "`"):
+        return None
+    parts = [part for part in spec_token[1:-1].split("/") if part]
+    if not parts:
+        return None
+    name = parts[-2] if len(parts) >= 2 and re.fullmatch(r"v\d+", parts[-1]) else parts[-1]
+    return name if _go_is_ident(name) and name != "_" else None
+
+
+def _go_split_commas(tokens, pairs, start, end):
+    segments = []
+    seg_start = start
+    i = start
+    while i < end:
+        tok = tokens[i]
+        if tok == ",":
+            if seg_start < i:
+                segments.append((seg_start, i))
+            i += 1
+            seg_start = i
+        elif tok in ("(", "[", "{") and i in pairs:
+            i = pairs[i] + 1
+        else:
+            i += 1
+    if seg_start < end:
+        segments.append((seg_start, end))
+    return segments
+
+
+def _go_split_semis(tokens, pairs, start, end):
+    stmts = []
+    stmt_start = start
+    i = start
+    while i < end:
+        tok = tokens[i]
+        if tok == ";":
+            if stmt_start < i:
+                stmts.append((stmt_start, i))
+            i += 1
+            stmt_start = i
+        elif tok in ("(", "[", "{") and i in pairs:
+            i = pairs[i] + 1
+        else:
+            i += 1
+    if stmt_start < end:
+        stmts.append((stmt_start, end))
+    return stmts
+
+
+def _go_record_ref(tokens, i, scopes, refs):
+    tok = tokens[i]
+    if not _go_is_ident(tok) or tok in _GO_IGNORED_DECLS:
+        return
+    if i > 0 and tokens[i - 1] in (".", "goto", "break", "continue"):
+        return
+    if any(tok in scope for scope in scopes):
+        return
+    refs.add(tok)
+
+
+def _go_parse_param_list(tokens, pairs, start, end, scopes, refs):
+    segments = _go_split_commas(tokens, pairs, start, end)
+    named = False
+    for s, e in segments:
+        if s < e and _go_is_ident(tokens[s]) and e - s >= 2:
+            nxt = tokens[s + 1]
+            if nxt != "." and (nxt != "[" or (s + 1 in pairs and pairs[s + 1] + 1 < e)):
+                named = True
+                break
+    locals_found = set()
+    if named:
+        for s, e in segments:
+            if s < e and _go_is_ident(tokens[s]) and tokens[s] != "_":
+                locals_found.add(tokens[s])
+            if s + 1 < e:
+                _go_scan_expr(tokens, pairs, s + 1, e, scopes, refs)
+    else:
+        for s, e in segments:
+            _go_scan_expr(tokens, pairs, s, e, scopes, refs)
+    return locals_found
+
+
+def _go_scan_struct_body(tokens, pairs, start, end, scopes, refs):
+    for s, e in _go_split_semis(tokens, pairs, start, end):
+        if e > s and tokens[e - 1][:1] in ('"', "`"):
+            e -= 1
+        if s >= e:
+            continue
+        # Detect embedded field: [*][pkg.]Type[TypeArgs]
+        j = s + (tokens[s] == "*")
+        if j < e and _go_is_ident(tokens[j]):
+            j += 1
+            if j + 1 < e and tokens[j] == "." and _go_is_ident(tokens[j + 1]):
+                j += 2
+            if j < e and tokens[j] == "[" and j in pairs:
+                j = pairs[j] + 1
+            if j == e:
+                _go_scan_expr(tokens, pairs, s, e, scopes, refs)
+                continue
+        # Named field(s): f1, f2 Type
+        j = s
+        while j < e and _go_is_ident(tokens[j]):
+            j += 1
+            if j < e and tokens[j] == ",":
+                j += 1
+            else:
+                break
+        _go_scan_expr(tokens, pairs, j, e, scopes, refs)
+
+
+def _go_scan_interface_body(tokens, pairs, start, end, scopes, refs):
+    for s, e in _go_split_semis(tokens, pairs, start, end):
+        if s + 1 < e and _go_is_ident(tokens[s]) and tokens[s + 1] == "(" and s + 1 in pairs:
+            _go_scan_func_sig(tokens, pairs, s + 1, e, scopes, refs)
+        else:
+            _go_scan_expr(tokens, pairs, s, e, scopes, refs)
+
+
+def _go_find_func_body(tokens, pairs, i, end):
+    while i < end and tokens[i] not in ("{", ";"):
+        if tokens[i] in ("struct", "interface") and i + 1 < end and tokens[i + 1] == "{" and i + 1 in pairs:
+            i = pairs[i + 1] + 1
+        elif tokens[i] in ("(", "[", "{") and i in pairs:
+            i = pairs[i] + 1
+        else:
+            i += 1
+    return i
+
+
+def _go_scan_func_sig(tokens, pairs, i, end, scopes, refs):
+    type_params = set()
+    if i < end and tokens[i] == "[" and i in pairs:
+        type_params.update(_go_parse_param_list(tokens, pairs, i + 1, pairs[i], scopes, refs))
+        i = pairs[i] + 1
+    sig_scopes = [*scopes, type_params]
+    fn_scope = set(type_params)
+    if i < end and tokens[i] == "(" and i in pairs:
+        fn_scope.update(_go_parse_param_list(tokens, pairs, i + 1, pairs[i], sig_scopes, refs))
+        i = pairs[i] + 1
+    if i < end and tokens[i] == "(" and i in pairs:
+        fn_scope.update(_go_parse_param_list(tokens, pairs, i + 1, pairs[i], sig_scopes, refs))
+        i = pairs[i] + 1
+    elif i < end and tokens[i] not in ("{", ";", ")", ",", "}"):
+        ret_start = i
+        while i < end and tokens[i] not in ("{", ";", ")", ",", "}"):
+            if tokens[i] in ("struct", "interface") and i + 1 < end and tokens[i + 1] == "{" and i + 1 in pairs:
+                i = pairs[i + 1] + 1
+            elif tokens[i] in ("(", "[", "{") and i in pairs:
+                i = pairs[i] + 1
+            else:
+                i += 1
+        _go_scan_expr(tokens, pairs, ret_start, i, sig_scopes, refs)
+    return i, fn_scope
+
+
+def _go_literal_keys_are_fields(tokens, start, brace_idx):
+    j = brace_idx - 1
+    if j >= start and tokens[j] == "]":
+        depth = 1
+        j -= 1
+        while j >= start and depth > 0:
+            if tokens[j] == "]":
+                depth += 1
+            elif tokens[j] == "[":
+                depth -= 1
+            j -= 1
+        if j < start or not _go_is_ident(tokens[j]):
+            return False
+    if j >= start and _go_is_ident(tokens[j]):
+        j -= 1
+        while j >= start + 1 and tokens[j] == "." and _go_is_ident(tokens[j - 1]):
+            j -= 2
+        while j >= start and tokens[j] == "*":
+            j -= 1
+        if j >= start and tokens[j] == "]":
+            return False
+        return True
+    return j >= start and tokens[j] in ("}", "{", ",", ":")
+
+
+def _go_scan_expr(tokens, pairs, start, end, scopes, refs):
+    i = start
+    while i < end:
+        tok = tokens[i]
+        if tok == "func":
+            i += 1
+            i, fn_scope = _go_scan_func_sig(tokens, pairs, i, end, scopes, refs)
+            if i < end and tokens[i] == "{" and i in pairs:
+                scopes.append(fn_scope)
+                _go_scan_block(tokens, pairs, i + 1, pairs[i], scopes, refs)
+                scopes.pop()
+                i = pairs[i] + 1
+            continue
+        if tok == "struct" and i + 1 < end and tokens[i + 1] == "{" and i + 1 in pairs:
+            _go_scan_struct_body(tokens, pairs, i + 2, pairs[i + 1], scopes, refs)
+            i = pairs[i + 1] + 1
+            continue
+        if tok == "interface" and i + 1 < end and tokens[i + 1] == "{" and i + 1 in pairs:
+            _go_scan_interface_body(tokens, pairs, i + 2, pairs[i + 1], scopes, refs)
+            i = pairs[i + 1] + 1
+            continue
+        if tok == "{" and i in pairs:
+            if _go_literal_keys_are_fields(tokens, start, i):
+                for s, e in _go_split_commas(tokens, pairs, i + 1, pairs[i]):
+                    if s + 1 < e and _go_is_ident(tokens[s]) and tokens[s + 1] == ":":
+                        _go_scan_expr(tokens, pairs, s + 2, e, scopes, refs)
+                    else:
+                        _go_scan_expr(tokens, pairs, s, e, scopes, refs)
+            else:
+                _go_scan_expr(tokens, pairs, i + 1, pairs[i], scopes, refs)
+            i = pairs[i] + 1
+            continue
+        _go_record_ref(tokens, i, scopes, refs)
+        i += 1
+
+
+def _go_var_const_spec(tokens, pairs, start, end):
+    names = []
+    i = start
+    while i < end and _go_is_ident(tokens[i]):
+        if tokens[i] != "_":
+            names.append(tokens[i])
+        i += 1
+        if i < end and tokens[i] == ",":
+            i += 1
+        else:
+            break
+    return names, i
+
+
+def _go_find_short_decl(tokens, pairs, start, end):
+    i = start
+    while i < end:
+        tok = tokens[i]
+        if tok == ":=":
+            return i
+        if tok in ("(", "[", "{") and i in pairs:
+            i = pairs[i] + 1
+        else:
+            i += 1
+    return None
+
+
+def _go_scan_stmt_clause(tokens, pairs, start, end, scopes, refs):
+    if start >= end:
+        return
+    if tokens[start] in ("var", "const"):
+        i = start + 1
+        specs = (_go_split_semis(tokens, pairs, i + 1, pairs[i])
+                 if i < end and tokens[i] == "(" and i in pairs else [(i, end)])
+        for s, e in specs:
+            names, rest = _go_var_const_spec(tokens, pairs, s, e)
+            _go_scan_expr(tokens, pairs, rest, e, scopes, refs)
+            scopes[-1].update(names)
+        return
+    if tokens[start] == "type":
+        i = start + 1
+        specs = (_go_split_semis(tokens, pairs, i + 1, pairs[i])
+                 if i < end and tokens[i] == "(" and i in pairs else [(i, end)])
+        for s, e in specs:
+            if s < e and _go_is_ident(tokens[s]):
+                name = tokens[s]
+                rest = s + 1
+                type_scope = set()
+                if rest < e and tokens[rest] == "[" and rest in pairs:
+                    type_scope.update(_go_parse_param_list(tokens, pairs, rest + 1, pairs[rest], scopes, refs))
+                    rest = pairs[rest] + 1
+                if type_scope:
+                    scopes.append(type_scope)
+                _go_scan_expr(tokens, pairs, rest, e, scopes, refs)
+                if type_scope:
+                    scopes.pop()
+                if name != "_":
+                    scopes[-1].add(name)
+        return
+    colon_eq = _go_find_short_decl(tokens, pairs, start, end)
+    if colon_eq is not None:
+        _go_scan_expr(tokens, pairs, colon_eq + 1, end, scopes, refs)
+        for j in range(start, colon_eq):
+            if _go_is_ident(tokens[j]) and tokens[j] != "_":
+                scopes[-1].add(tokens[j])
+        return
+    _go_scan_expr(tokens, pairs, start, end, scopes, refs)
+
+
+def _go_find_stmt_body(tokens, pairs, start, end, kw):
+    j = start
+    has_short_decl = False
+    has_range = False
+    has_type_switch = False
+    while j < end:
+        tok = tokens[j]
+        if tok == ";":
+            has_short_decl = False
+            has_range = False
+            has_type_switch = False
+            j += 1
+            continue
+        if tok == ":=":
+            has_short_decl = True
+            j += 1
+            continue
+        if tok == "range":
+            has_range = True
+            j += 1
+            continue
+        if tok == "(" and j in pairs:
+            if j >= 1 and tokens[j - 1] == "." and j + 2 == pairs[j] and tokens[j + 1] == "type":
+                has_type_switch = True
+            j = pairs[j] + 1
+            continue
+        if tok == "[" and j in pairs:
+            j = pairs[j] + 1
+            continue
+        if tok in ("struct", "interface") and j + 1 < end and tokens[j + 1] == "{" and j + 1 in pairs:
+            j = pairs[j + 1] + 1
+            continue
+        if tok == "{" and j in pairs:
+            after = pairs[j] + 1
+            if after < end and tokens[after] not in (";", "else", "}"):
+                j = after
+                continue
+            if (after < end and tokens[after] == ";" and has_short_decl
+                    and not has_range and not (kw == "switch" and has_type_switch)):
+                j = after
+                continue
+            return j
+        j += 1
+    return j
+
+
+def _go_scan_block(tokens, pairs, start, end, scopes, refs):
+    scopes.append(set())
+    in_case = False
+    try:
+        i = start
+        while i < end:
+            tok = tokens[i]
+            if tok == ";":
+                i += 1
+                continue
+            if tok == "{" and i in pairs:
+                _go_scan_block(tokens, pairs, i + 1, pairs[i], scopes, refs)
+                i = pairs[i] + 1
+                continue
+            if tok == "case":
+                if in_case:
+                    scopes.pop()
+                scopes.append(set())
+                in_case = True
+                j = i + 1
+                while j < end and tokens[j] != ":":
+                    j = pairs[j] + 1 if tokens[j] in ("(", "[", "{") and j in pairs else j + 1
+                _go_scan_stmt_clause(tokens, pairs, i + 1, j, scopes, refs)
+                i = j + 1
+                continue
+            if tok == "default" and i + 1 < end and tokens[i + 1] == ":":
+                if in_case:
+                    scopes.pop()
+                scopes.append(set())
+                in_case = True
+                i += 2
+                continue
+            if _go_is_ident(tok) and i + 1 < end and tokens[i + 1] == ":":
+                i += 2
+                continue
+            if tok in ("if", "for", "switch", "select"):
+                stmt_scope = set()
+                scopes.append(stmt_scope)
+                try:
+                    j = _go_find_stmt_body(tokens, pairs, i + 1, end, tok)
+                    for cs, ce in _go_split_semis(tokens, pairs, i + 1, j):
+                        _go_scan_stmt_clause(tokens, pairs, cs, ce, scopes, refs)
+                    if j < end and tokens[j] == "{" and j in pairs:
+                        _go_scan_block(tokens, pairs, j + 1, pairs[j], scopes, refs)
+                        i = pairs[j] + 1
+                    else:
+                        i = j
+                    while i < end and tokens[i] == "else":
+                        i += 1
+                        if i < end and tokens[i] == "if":
+                            j = _go_find_stmt_body(tokens, pairs, i + 1, end, "if")
+                            for cs, ce in _go_split_semis(tokens, pairs, i + 1, j):
+                                _go_scan_stmt_clause(tokens, pairs, cs, ce, scopes, refs)
+                            if j < end and tokens[j] == "{" and j in pairs:
+                                _go_scan_block(tokens, pairs, j + 1, pairs[j], scopes, refs)
+                                i = pairs[j] + 1
+                            else:
+                                i = j
+                        elif i < end and tokens[i] == "{" and i in pairs:
+                            _go_scan_block(tokens, pairs, i + 1, pairs[i], scopes, refs)
+                            i = pairs[i] + 1
+                            break
+                        else:
+                            break
+                finally:
+                    scopes.pop()
+                continue
+            # Regular statement up to next top-level `;`
+            j = i
+            while j < end and tokens[j] != ";":
+                j = pairs[j] + 1 if tokens[j] in ("(", "[", "{") and j in pairs else j + 1
+            _go_scan_stmt_clause(tokens, pairs, i, j, scopes, refs)
+            i = j + 1
+    finally:
+        if in_case:
+            scopes.pop()
+        scopes.pop()
+
+
+@lru_cache(maxsize=512)
+def _go_file_summary(source):
+    """Return (package_name, pkg_level_declarations, unshadowed_references) for a Go source file."""
+    tokens, pairs = _go_tokens(source)
+    n = len(tokens)
+    package = None
+    imports = set()
+    declarations = set()
+    refs = set()
+
+    # Pass 1: package name, file-scoped import bindings, and package-level declarations.
+    i = 0
+    while i < n:
+        tok = tokens[i]
+        if tok == ";":
+            i += 1
+            continue
+        if tok == "package" and package is None and i + 1 < n and _go_is_ident(tokens[i + 1]):
+            package = tokens[i + 1] if tokens[i + 1] != "_" else None
+            i += 2
+            continue
+        if tok == "import":
+            i += 1
+            if i < n and tokens[i] == "(" and i in pairs:
+                for s, e in _go_split_semis(tokens, pairs, i + 1, pairs[i]):
+                    if s < e and tokens[s][:1] in ('"', "`"):
+                        if bound := _go_import_binding(tokens[s]):
+                            imports.add(bound)
+                    elif s + 1 < e and _go_is_ident(tokens[s]) and tokens[s] not in ("_", "."):
+                        imports.add(tokens[s])
+                i = pairs[i] + 1
+            else:
+                j = i
+                while j < n and tokens[j] != ";":
+                    j += 1
+                if i < j and tokens[i][:1] in ('"', "`"):
+                    if bound := _go_import_binding(tokens[i]):
+                        imports.add(bound)
+                elif i + 1 < j and _go_is_ident(tokens[i]) and tokens[i] not in ("_", "."):
+                    imports.add(tokens[i])
+                i = j + 1
+            continue
+        if tok == "func":
+            i += 1
+            if i < n and tokens[i] == "(" and i in pairs:
+                # Method declaration: skip receiver and method name.
+                i = pairs[i] + 1
+                if i < n and _go_is_ident(tokens[i]):
+                    i += 1
+            elif i < n and _go_is_ident(tokens[i]):
+                if tokens[i] not in _GO_IGNORED_DECLS:
+                    declarations.add(tokens[i])
+                i += 1
+            i = _go_find_func_body(tokens, pairs, i, n)
+            if i < n and tokens[i] == "{" and i in pairs:
+                i = pairs[i] + 1
+            continue
+        if tok == "type":
+            i += 1
+            if i < n and tokens[i] == "(" and i in pairs:
+                for s, e in _go_split_semis(tokens, pairs, i + 1, pairs[i]):
+                    if s < e and _go_is_ident(tokens[s]) and tokens[s] not in _GO_IGNORED_DECLS:
+                        declarations.add(tokens[s])
+                i = pairs[i] + 1
+            else:
+                if i < n and _go_is_ident(tokens[i]) and tokens[i] not in _GO_IGNORED_DECLS:
+                    declarations.add(tokens[i])
+                while i < n and tokens[i] != ";":
+                    i = pairs[i] + 1 if tokens[i] in ("(", "[", "{") and i in pairs else i + 1
+            continue
+        if tok in ("var", "const"):
+            i += 1
+            if i < n and tokens[i] == "(" and i in pairs:
+                for s, e in _go_split_semis(tokens, pairs, i + 1, pairs[i]):
+                    names, _ = _go_var_const_spec(tokens, pairs, s, e)
+                    declarations.update(name for name in names if name not in _GO_IGNORED_DECLS)
+                i = pairs[i] + 1
+            else:
+                j = i
+                while j < n and tokens[j] != ";":
+                    j = pairs[j] + 1 if tokens[j] in ("(", "[", "{") and j in pairs else j + 1
+                names, _ = _go_var_const_spec(tokens, pairs, i, j)
+                declarations.update(name for name in names if name not in _GO_IGNORED_DECLS)
+                i = j + 1
+            continue
+        i = pairs[i] + 1 if tok in ("(", "[", "{") and i in pairs else i + 1
+
+    if not package:
+        return None, frozenset(), frozenset()
+
+    # Pass 2: scan top-level expressions and function/method bodies with file+own-decl scope.
+    scopes = [imports | declarations]
+    i = 0
+    while i < n:
+        tok = tokens[i]
+        if tok == ";":
+            i += 1
+            continue
+        if tok == "package":
+            i += 2
+            continue
+        if tok == "import":
+            i += 1
+            if i < n and tokens[i] == "(" and i in pairs:
+                i = pairs[i] + 1
+            else:
+                while i < n and tokens[i] != ";":
+                    i += 1
+            continue
+        if tok == "func":
+            i += 1
+            fn_scope = set()
+            if i < n and tokens[i] == "(" and i in pairs:
+                fn_scope.update(_go_parse_param_list(tokens, pairs, i + 1, pairs[i], scopes, refs))
+                i = pairs[i] + 1
+            if i < n and _go_is_ident(tokens[i]):
+                i += 1
+            sig_end = _go_find_func_body(tokens, pairs, i, n)
+            _, sig_locals = _go_scan_func_sig(tokens, pairs, i, sig_end, scopes, refs)
+            fn_scope.update(sig_locals)
+            i = sig_end
+            if i < n and tokens[i] == "{" and i in pairs:
+                scopes.append(fn_scope)
+                try:
+                    _go_scan_block(tokens, pairs, i + 1, pairs[i], scopes, refs)
+                finally:
+                    scopes.pop()
+                i = pairs[i] + 1
+            continue
+        if tok == "type":
+            i += 1
+            if i < n and tokens[i] == "(" and i in pairs:
+                specs = _go_split_semis(tokens, pairs, i + 1, pairs[i])
+                i = pairs[i] + 1
+            else:
+                j = i
+                while j < n and tokens[j] != ";":
+                    j = pairs[j] + 1 if tokens[j] in ("(", "[", "{") and j in pairs else j + 1
+                specs = [(i, j)]
+                i = j + 1
+            for s, e in specs:
+                if s < e and _go_is_ident(tokens[s]):
+                    rest = s + 1
+                    type_scope = set()
+                    if rest < e and tokens[rest] == "[" and rest in pairs:
+                        type_scope.update(_go_parse_param_list(tokens, pairs, rest + 1, pairs[rest], scopes, refs))
+                        rest = pairs[rest] + 1
+                    if type_scope:
+                        scopes.append(type_scope)
+                    _go_scan_expr(tokens, pairs, rest, e, scopes, refs)
+                    if type_scope:
+                        scopes.pop()
+            continue
+        if tok in ("var", "const"):
+            i += 1
+            if i < n and tokens[i] == "(" and i in pairs:
+                specs = _go_split_semis(tokens, pairs, i + 1, pairs[i])
+                i = pairs[i] + 1
+            else:
+                j = i
+                while j < n and tokens[j] != ";":
+                    j = pairs[j] + 1 if tokens[j] in ("(", "[", "{") and j in pairs else j + 1
+                specs = [(i, j)]
+                i = j + 1
+            for s, e in specs:
+                _, rest = _go_var_const_spec(tokens, pairs, s, e)
+                _go_scan_expr(tokens, pairs, rest, e, scopes, refs)
+            continue
+        i = pairs[i] + 1 if tok in ("(", "[", "{") and i in pairs else i + 1
+
+    return package, frozenset(declarations), frozenset(refs)
+
+
+def _go_same_package_siblings(path, source, files, read_source, *, files_in_directory=None):
+    if path.endswith("_test.go"):
+        return
+    pkg, _, refs = _go_file_summary(source)
+    if not pkg or not refs:
+        return
+    parent = posixpath.dirname(path)
+    members = (files_in_directory(parent) if files_in_directory is not None else
+               (p for p in files if posixpath.dirname(p) == parent))
+    for sibling in members:
+        if sibling == path or not sibling.endswith(".go") or sibling.endswith("_test.go"):
+            continue
+        sibling_source = read_source(sibling)
+        if not sibling_source:
+            continue
+        sib_pkg, sib_decls, _ = _go_file_summary(sibling_source)
+        if sib_pkg == pkg and sib_decls and not refs.isdisjoint(sib_decls):
+            yield sibling
+
+
+def _imports_for(
+    path, source, files, go_module, *, runtime_only=False, files_in_directory=None, read_source=None, tsconfig=None
+):
     suffix = PurePosixPath(path).suffix
     parent = posixpath.dirname(path)
     if suffix == ".py":
         yield from python_targets(_source_python_modules(path, source, runtime_only), files, path)
     elif suffix in JS_SUFFIXES:
-        yield from js_targets((spec for spec, _ in _js_imports(js_tokens(source), runtime_only=runtime_only)),
-                              files, path)
-    elif suffix == ".go" and go_module:
-        for statement in re.findall(r"(?m)^\s*import\s*(\([^)]*\)|[^\n]+)", source):
-            for spec in re.findall(r'["`]([^"`]+)["`]', statement):
-                if spec == go_module or spec.startswith(go_module + "/"):
-                    package = spec[len(go_module):].lstrip("/")
-                    members = (files_in_directory(package) if files_in_directory is not None else
-                               (p for p in files if posixpath.dirname(p) == package))
-                    yield from (p for p in members if p.endswith(".go") and not p.endswith("_test.go"))
+        yield from js_targets(
+            (spec for spec, _ in _js_imports(js_tokens(source), runtime_only=runtime_only, include_aliases=True)),
+            files,
+            path,
+            tsconfig=tsconfig,
+            read_source=read_source,
+        )
+    elif suffix == ".go":
+        if go_module:
+            for statement in re.findall(r"(?m)^\s*import\s*(\([^)]*\)|[^\n]+)", source):
+                for spec in re.findall(r'["`]([^"`]+)["`]', statement):
+                    if spec == go_module or spec.startswith(go_module + "/"):
+                        package = spec[len(go_module):].lstrip("/")
+                        members = (files_in_directory(package) if files_in_directory is not None else
+                                   (p for p in files if posixpath.dirname(p) == package))
+                        yield from (p for p in members if p.endswith(".go") and not p.endswith("_test.go"))
+        if read_source is not None:
+            yield from _go_same_package_siblings(
+                path, source, files, read_source, files_in_directory=files_in_directory,
+            )
     elif suffix in {".h", ".c", ".cc", ".cpp"}:
         for spec in re.findall(r'(?m)^\s*#\s*include\s+"([^"]+)"', source):
             local = posixpath.normpath(posixpath.join(parent, spec))
@@ -1551,6 +2539,74 @@ class _TreeFiles:
                 yield posixpath.join(path, name)
 
 
+class _OverlayTreeFiles:
+    """In-memory file view overlaying a per-head blob delta onto a pre-warmed base tree."""
+
+    __slots__ = ("_base", "_base_dirs", "_changed", "_added_dirs", "_deleted_dirs", "read_source")
+
+    def __init__(self, base_blobs, base_dirs, changed_blobs, *, read_source=None):
+        self._base = base_blobs
+        self._base_dirs = base_dirs
+        self._changed = changed_blobs
+        self._added_dirs = None
+        self._deleted_dirs = None
+        self.read_source = read_source
+
+    def entry(self, path):
+        if path in self._changed:
+            oid = self._changed[path]
+            return (b"blob", oid) if oid is not None else (None, None)
+        oid = self._base.get(path)
+        return (b"blob", oid) if oid is not None else (None, None)
+
+    def __contains__(self, path):
+        return self.entry(path)[0] is not None
+
+    def _ensure_dir_deltas(self):
+        if self._added_dirs is not None:
+            return
+        added = {}
+        deleted = {}
+        for path, oid in self._changed.items():
+            parent = posixpath.dirname(path)
+            if oid is None:
+                deleted.setdefault(parent, set()).add(path)
+            elif path not in self._base:
+                added.setdefault(parent, set()).add(path)
+        self._added_dirs = added
+        self._deleted_dirs = deleted
+
+    def in_directory(self, path):
+        base_files = self._base_dirs.get(path, ())
+        if not self._changed:
+            yield from base_files
+            return
+        self._ensure_dir_deltas()
+        deleted = self._deleted_dirs.get(path)
+        added = self._added_dirs.get(path)
+        if not deleted and not added:
+            yield from base_files
+            return
+        for item in base_files:
+            if not deleted or item not in deleted:
+                yield item
+        if added:
+            for item in sorted(added):
+                yield item
+
+
+def _is_test_only_path(path: str) -> bool:
+    norm = path.lstrip("./")
+    parts = norm.split("/")
+    fname = parts[-1] if parts else ""
+    return (
+        norm.startswith(("test/", "tests/"))
+        or any(p in ("test", "tests") for p in parts[:-1])
+        or fname.startswith("test_")
+        or fname.endswith("_test.py")
+    )
+
+
 class _MovedTreeFiles:
     """File view where deleted moved providers resolve at their old paths to their landed sources."""
 
@@ -1580,14 +2636,190 @@ class _TransientGitError(Exception):
     """Raised when git fails or times out so lru_cache does not cache empty results."""
 
 
+_CACHE_MISSING = object()
+
+
+class _SingleFlightCache:
+    """Thread-safe bounded cache with lock-free read hits and single-flight miss dedup."""
+
+    __slots__ = ("_fn", "_maxsize", "_lock", "_cache", "_inflight")
+
+    def __init__(self, fn, *, maxsize: int = 512):
+        self._fn = fn
+        self._maxsize = max(1, int(maxsize))
+        self._lock = threading.Lock()
+        self._cache: dict = {}
+        self._inflight: dict = {}
+
+    def __call__(self, *args, **kwargs):
+        key = (args, tuple(sorted(kwargs.items()))) if kwargs else args
+        cached = self._cache.get(key, _CACHE_MISSING)
+        if cached is not _CACHE_MISSING:
+            return cached
+        while True:
+            with self._lock:
+                cached = self._cache.get(key, _CACHE_MISSING)
+                if cached is not _CACHE_MISSING:
+                    return cached
+                event = self._inflight.get(key)
+                if event is None:
+                    event = threading.Event()
+                    self._inflight[key] = event
+                    leader = True
+                else:
+                    leader = False
+            if not leader:
+                event.wait()
+                continue
+            try:
+                value = self._fn(*args, **kwargs)
+            except BaseException:
+                with self._lock:
+                    self._inflight.pop(key, None)
+                    event.set()
+                raise
+            with self._lock:
+                if len(self._cache) >= self._maxsize and key not in self._cache:
+                    self._cache.pop(next(iter(self._cache)))
+                self._cache[key] = value
+                self._inflight.pop(key, None)
+                event.set()
+            return value
+
+    def cache_clear(self) -> None:
+        with self._lock:
+            self._cache.clear()
+
+
 class GitImportGraph:
     def __init__(self, repo):
         self.repo = repo
-        self._tree = lru_cache(maxsize=512)(self._tree_uncached)
-        self._imports = lru_cache(maxsize=1024)(self._imports_uncached)
-        self._blob = lru_cache(maxsize=512)(self._blob_uncached)
-        self._go_module = lru_cache(maxsize=8)(self._go_module_uncached)
-        self._reachable_imports = lru_cache(maxsize=256)(self._reachable_imports_uncached)
+        self._tree = _SingleFlightCache(self._tree_uncached, maxsize=512)
+        self._imports = _SingleFlightCache(self._imports_uncached, maxsize=1024)
+        self._blob = _SingleFlightCache(self._blob_uncached, maxsize=512)
+        self._go_module = _SingleFlightCache(self._go_module_uncached, maxsize=8)
+        self._reachable_imports = _SingleFlightCache(self._reachable_imports_uncached, maxsize=256)
+        self._candidates_imports = _SingleFlightCache(self._candidates_imports_uncached, maxsize=256)
+        self._edges_cached = _SingleFlightCache(self._edges_uncached, maxsize=2048)
+        self._blob_imports = _SingleFlightCache(self._blob_imports_base_uncached, maxsize=8192)
+        self._blob_py_modules = _SingleFlightCache(self._blob_py_modules_uncached, maxsize=8192)
+        self._head_diffs = _SingleFlightCache(self._head_diff_uncached, maxsize=512)
+        self._prewarm_lock = threading.Lock()
+        self._base_head: str | None = None
+        self._base_blobs: dict[str, str] = {}
+        self._base_dir_index: dict[str, tuple[str, ...]] = {}
+        self._batch_lock = threading.Lock()
+        self._batch_pool: list[subprocess.Popen[bytes]] = []
+        self._batch_pool_max = 8
+        self._batch_sem = threading.BoundedSemaphore(self._batch_pool_max)
+        self._batch_procs: set[subprocess.Popen[bytes]] = set()
+        self._finalizer = weakref.finalize(self, self._terminate_procs_ref, self._batch_procs)
+
+    @staticmethod
+    def _terminate_procs_ref(procs: set[subprocess.Popen[bytes]]) -> None:
+        for proc in list(procs):
+            GitImportGraph._terminate_proc_ref(proc)
+        procs.clear()
+
+    @staticmethod
+    def _terminate_proc_ref(proc: subprocess.Popen[bytes] | None) -> None:
+        if proc is None:
+            return
+        try:
+            if proc.stdin is not None:
+                proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            if proc.stdout is not None:
+                proc.stdout.close()
+        except OSError:
+            pass
+        try:
+            proc.terminate()
+            proc.wait(timeout=1.0)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+
+    def close(self) -> None:
+        with self._batch_lock:
+            procs = list(self._batch_procs)
+            self._batch_pool.clear()
+            self._batch_procs.clear()
+        for proc in procs:
+            self._terminate_proc_ref(proc)
+
+    def _borrow_batch_proc(self) -> subprocess.Popen[bytes]:
+        self._batch_sem.acquire()
+        try:
+            with self._batch_lock:
+                while self._batch_pool:
+                    proc = self._batch_pool.pop()
+                    if proc.poll() is None:
+                        return proc
+                    self._batch_procs.discard(proc)
+            try:
+                proc = subprocess.Popen(
+                    ["git", "cat-file", "--batch"],
+                    cwd=self.repo,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                )
+            except OSError as exc:
+                raise _TransientGitError() from exc
+            with self._batch_lock:
+                self._batch_procs.add(proc)
+            return proc
+        except BaseException:
+            self._batch_sem.release()
+            raise
+
+    def _return_batch_proc(self, proc: subprocess.Popen[bytes], *, broken: bool = False) -> None:
+        try:
+            if broken or proc.poll() is not None:
+                with self._batch_lock:
+                    self._batch_procs.discard(proc)
+                self._terminate_proc_ref(proc)
+                return
+            with self._batch_lock:
+                if len(self._batch_pool) < self._batch_pool_max:
+                    self._batch_pool.append(proc)
+                    return
+                self._batch_procs.discard(proc)
+            self._terminate_proc_ref(proc)
+        finally:
+            self._batch_sem.release()
+
+    def _cat_file_blob(self, oid: str) -> bytes:
+        for _attempt in range(2):
+            proc = self._borrow_batch_proc()
+            try:
+                assert proc.stdin is not None and proc.stdout is not None
+                proc.stdin.write(f"{oid}\n".encode("ascii"))
+                proc.stdin.flush()
+                header = proc.stdout.readline()
+                if not header:
+                    raise OSError("EOF from git cat-file --batch")
+                parts = header.strip().split()
+                if len(parts) < 3 or parts[1] == b"missing":
+                    self._return_batch_proc(proc)
+                    raise _TransientGitError()
+                size = int(parts[2])
+                data = proc.stdout.read(size)
+                trail = proc.stdout.read(1)
+                if len(data) != size or trail != b"\n":
+                    raise OSError("short read from git cat-file --batch")
+                self._return_batch_proc(proc)
+                return data
+            except _TransientGitError:
+                raise
+            except (OSError, ValueError):
+                self._return_batch_proc(proc, broken=True)
+        return self._git("cat-file", "blob", oid)
 
     def _git(self, *args, ok_codes=(0,), input=None, env=None):
         try:
@@ -1608,20 +2840,209 @@ class GitImportGraph:
             tree[path.decode("utf-8", errors="surrogateescape")] = kind, oid.decode("ascii")
         return tree
 
+    def prewarm(self, head: str | None = None, *, max_files: int = 2000) -> int:
+        """Pre-warm the base tree and blob-keyed import cache once at ``head`` (default ``HEAD``).
+
+        Eliminates synchronous per-worker ``git ls-tree`` and AST-walk stalls on ``/decision``
+        ``kind='read'`` by serving per-worker ``edges(head, ...)`` as an O(1) overlay over
+        the pre-warmed base adjacency map.
+        """
+        with self._prewarm_lock:
+            try:
+                eff_head = (
+                    head.strip()
+                    if isinstance(head, str) and head.strip()
+                    else self._git("rev-parse", "--verify", "HEAD").decode("ascii").strip()
+                )
+                if not eff_head:
+                    return 0
+                if self._base_head == eff_head and self._base_blobs:
+                    return len(self._base_blobs)
+                raw = self._git("ls-tree", "-r", "-z", "--full-tree", eff_head)
+            except (_TransientGitError, UnicodeDecodeError):
+                return 0
+            blobs: dict[str, str] = {}
+            dirs: dict[str, list[str]] = {}
+            for entry in filter(None, raw.split(b"\0")):
+                info, _, raw_path = entry.partition(b"\t")
+                parts = info.split()
+                if len(parts) < 3 or parts[1] != b"blob":
+                    continue
+                path = raw_path.decode("utf-8", errors="surrogateescape")
+                oid = parts[2].decode("ascii")
+                blobs[path] = oid
+                dirs.setdefault(posixpath.dirname(path), []).append(path)
+            dir_index = {d: tuple(sorted(items)) for d, items in dirs.items()}
+            self._base_head = eff_head
+            self._base_blobs = blobs
+            self._base_dir_index = dir_index
+            self._blob_imports.cache_clear()
+            self._blob_py_modules.cache_clear()
+            self._head_diffs.cache_clear()
+            # Pre-parse non-test source files first, then test source files, up to max_files.
+            src_paths = [p for p in blobs if PurePosixPath(p).suffix in _SOURCE_SUFFIXES]
+            src_paths.sort(key=lambda p: (1 if _is_test_only_path(p) else 0, p.count("/"), p))
+            warmed = 0
+            for path in src_paths[: max(0, int(max_files))]:
+                oid = blobs[path]
+                try:
+                    self._blob_imports(path, oid, False)
+                    warmed += 1
+                except _TransientGitError:
+                    continue
+            return warmed
+
+    def _head_diff_uncached(self, head: str):
+        base_head = self._base_head
+        if not base_head or head == base_head:
+            return {}, frozenset()
+        raw = self._git("diff-tree", "--no-commit-id", "-r", "--raw", "-z", base_head, head)
+        tokens = raw.split(b"\0")
+        changed: dict[str, str | None] = {}
+        path_set_changed: set[str] = set()
+        idx = 0
+        n = len(tokens)
+        while idx + 1 < n:
+            meta = tokens[idx]
+            if not meta:
+                idx += 1
+                continue
+            path_bytes = tokens[idx + 1]
+            idx += 2
+            parts = meta.lstrip(b":").split()
+            if len(parts) < 5:
+                continue
+            new_oid = parts[3].decode("ascii", errors="ignore")
+            status = parts[4].decode("ascii", errors="ignore")
+            path = path_bytes.decode("utf-8", errors="surrogateescape")
+            if status.startswith("D") or set(new_oid) == {"0"}:
+                changed[path] = None
+                path_set_changed.add(path)
+            else:
+                changed[path] = new_oid
+                if status.startswith("A") or path not in self._base_blobs:
+                    path_set_changed.add(path)
+        return changed, frozenset(path_set_changed)
+
+    def _compute_imports_with_files(self, path, oid, files, *, runtime_only=False, go_module=None):
+        source = self._blob(oid) if oid else ""
+        if not source:
+            return frozenset()
+
+        def _read_target(target):
+            if not _safe_path(target):
+                return ""
+            kind, t_oid = files.entry(target)
+            return self._blob(t_oid) if kind == b"blob" and t_oid else ""
+
+        direct = frozenset(_imports_for(
+            path, source, files,
+            go_module,
+            runtime_only=runtime_only,
+            files_in_directory=files.in_directory,
+            read_source=_read_target,
+        ))
+        reexports = frozenset(reexport_imports_for(
+            path, source, files, _read_target, runtime_only=runtime_only
+        ))
+        return (direct | reexports) - {path}
+
+    def _blob_imports_base_uncached(self, path: str, oid: str, runtime_only: bool):
+        files = _OverlayTreeFiles(self._base_blobs, self._base_dir_index, {})
+        go_mod = self._go_module(self._base_head) if (path.endswith(".go") and self._base_head) else None
+        return self._compute_imports_with_files(path, oid, files, runtime_only=runtime_only, go_module=go_mod)
+
+    def _blob_py_modules_uncached(self, path: str, oid: str, runtime_only: bool):
+        source = self._blob(oid) if oid else ""
+        if not source:
+            return ()
+        return _source_python_modules(path, source, runtime_only)
+
     def _imports_uncached(self, head, path, *, runtime_only=False):
-        files = _TreeFiles(self._tree, head)
         if PurePosixPath(path).suffix not in _SOURCE_SUFFIXES:
             return frozenset()
+        base_head = self._base_head
+        if base_head is not None and self._base_blobs:
+            if head == base_head:
+                oid = self._base_blobs.get(path)
+                if not oid:
+                    return frozenset()
+                return self._blob_imports(path, oid, bool(runtime_only))
+            try:
+                changed, path_set_changed = self._head_diffs(head)
+            except _TransientGitError:
+                changed = None
+                path_set_changed = None
+            if changed is not None:
+                oid = changed[path] if path in changed else self._base_blobs.get(path)
+                if not oid:
+                    return frozenset()
+                base_tree_compatible = (not path_set_changed) or all(
+                    _is_test_only_path(p) for p in path_set_changed
+                )
+                if path not in changed and not (
+                    path.endswith(JS_SUFFIXES)
+                    and any(
+                        posixpath.basename(p).startswith("tsconfig") and p.endswith(".json")
+                        for p in changed
+                    )
+                ):
+                    if base_tree_compatible:
+                        base_imports = self._blob_imports(path, oid, bool(runtime_only))
+                        if not (base_imports & changed.keys()):
+                            return base_imports
+                    elif path.endswith(".py"):
+                        base_imports = self._blob_imports(path, oid, bool(runtime_only))
+                        if not (base_imports & changed.keys()):
+                            changed_py = frozenset(p for p in path_set_changed if p.endswith(".py"))
+                            # _python_reexport_imports only inspects path and its immediate
+                            # Python imports, so checking those nodes against added/deleted .py
+                            # paths is both exact and bounded to direct imports.
+                            if not changed_py or not any(
+                                node.endswith(".py")
+                                and (node_oid := self._base_blobs.get(node))
+                                and any(
+                                    python_targets(
+                                        self._blob_py_modules(node, node_oid, bool(runtime_only)),
+                                        changed_py,
+                                        node,
+                                    )
+                                )
+                                for node in (path, *base_imports)
+                            ):
+                                return base_imports
+                files = _OverlayTreeFiles(self._base_blobs, self._base_dir_index, changed)
+                go_mod = self._go_module(head) if path.endswith(".go") else None
+                return self._compute_imports_with_files(
+                    path, oid, files, runtime_only=bool(runtime_only), go_module=go_mod
+                )
+        files = _TreeFiles(self._tree, head)
         source = self._source_strict(head, path)
         if not source:
             return frozenset()
-        return frozenset(_imports_for(path, source, files,
-                                      self._go_module(head) if path.endswith(".go") else None,
-                                      runtime_only=runtime_only, files_in_directory=files.in_directory)) - {path}
+        read_source = lambda target: self._source_strict(head, target)
+        direct = frozenset(_imports_for(path, source, files,
+                                        self._go_module(head) if path.endswith(".go") else None,
+                                        runtime_only=runtime_only, files_in_directory=files.in_directory,
+                                        read_source=read_source))
+        reexports = frozenset(reexport_imports_for(path, source, files, read_source, runtime_only=runtime_only))
+        return (direct | reexports) - {path}
 
     def _source_strict(self, head, path):
         if not _safe_path(path):
             return ""
+        base_head = self._base_head
+        if base_head is not None and self._base_blobs:
+            if head == base_head:
+                oid = self._base_blobs.get(path)
+                return self._blob(oid) if oid else ""
+            try:
+                changed, _ = self._head_diffs(head)
+            except _TransientGitError:
+                changed = None
+            if changed is not None:
+                oid = changed[path] if path in changed else self._base_blobs.get(path)
+                return self._blob(oid) if oid else ""
         kind, oid = _TreeFiles(self._tree, head).entry(path)
         return self._blob(oid) if kind == b"blob" else ""
 
@@ -1760,7 +3181,12 @@ class GitImportGraph:
                     } if tree else set()
                 else:
                     tokens, _ = js_structural_tokens(source, path)
-                    specs = (spec for spec, _ in _js_imports(tokens or (), runtime_only=True, structural=True))
+                    specs = (
+                        spec
+                        for spec, _ in _js_imports(
+                            tokens or (), runtime_only=True, structural=True, include_aliases=True
+                        )
+                    )
                     imports[path] = set(js_targets(specs, files, path, structural=True))
             frontier = {path for path in candidates if imports[path] & frontier}
             seen |= frontier
@@ -1780,14 +3206,14 @@ class GitImportGraph:
         return []
 
     def _blob_uncached(self, oid):
-        source = self._git("cat-file", "blob", oid)
+        source = self._cat_file_blob(oid)
         return source.decode("utf-8", errors="replace") if len(source) <= 512 * 1024 else ""
 
     def _go_module_uncached(self, head):
         kind, oid = _TreeFiles(self._tree, head).entry("go.mod")
         if kind != b"blob":
             return None
-        match = re.search(rb"(?m)^module\s+(\S+)", self._git("cat-file", "blob", oid))
+        match = re.search(rb"(?m)^module\s+(\S+)", self._cat_file_blob(oid))
         return match[1].decode("utf-8", errors="replace") if match else None
 
     def _reachable_imports_uncached(self, head, provider):
@@ -1811,14 +3237,102 @@ class GitImportGraph:
         except _TransientGitError:
             return False
 
+    def retained_reexport_edges(self, head, path, modules):
+        if not head or not path or not modules:
+            return frozenset()
+        suffix = PurePosixPath(path).suffix
+        if suffix != ".py" and suffix not in JS_SUFFIXES:
+            return frozenset()
+        try:
+            files = _TreeFiles(self._tree, head)
+            source = self._source_strict(head, path)
+            if not source:
+                return frozenset()
+            allowed = frozenset(modules)
+            if suffix == ".py":
+                return frozenset(_python_reexport_imports(
+                    path, source, files, lambda target: self._source_strict(head, target),
+                    allowed_modules=allowed,
+                )) - {path}
+            return frozenset(_js_reexport_imports(
+                path, source, files, lambda target: self._source_strict(head, target),
+                allowed_specifiers=allowed,
+            )) - {path}
+        except _TransientGitError:
+            return frozenset()
+
+    def _candidates_imports_uncached(self, head, candidates_key):
+        return {path: self._imports(head, path) for path in candidates_key}
+
+    def _edges_uncached(self, head, paths_key, candidates_key, two_hop, expand_candidates=False):
+        direct = dict(self._candidates_imports(head, candidates_key)) if candidates_key else {}
+        for path in paths_key:
+            if path not in direct:
+                direct[path] = self._imports(head, path)
+        if two_hop:
+            seeds = (paths_key | candidates_key) if expand_candidates else paths_key
+            for dep in {dep for path in seeds for dep in direct[path]} - direct.keys():
+                direct[dep] = self._imports(head, dep)
+        return tuple((path, deps) for path, deps in direct.items() if deps)
+
     def edges(self, head, paths, candidates, *, two_hop=False):
         if not head or not paths:
             return {}
         try:
-            direct = {path: self._imports(head, path) for path in set(paths).union(candidates)}
-            if two_hop:
-                for dep in {dep for path in paths for dep in direct[path]} - direct.keys():
-                    direct[dep] = self._imports(head, dep)
-            return {path: deps for path, deps in direct.items() if deps}
+            items = self._edges_cached(head, frozenset(paths), frozenset(candidates), bool(two_hop), False)
+            return dict(items)
         except _TransientGitError:
             return {}
+
+    def undirected_edges(self, head, paths, candidates):
+        """Return cached directed edges expanded 1-hop from both ``paths`` and ``candidates``."""
+        if not head or not paths:
+            return {}
+        try:
+            items = self._edges_cached(head, frozenset(paths), frozenset(candidates), True, True)
+            return dict(items)
+        except _TransientGitError:
+            return {}
+
+    def undirected_neighbors(self, head, paths, candidates):
+        """Return candidate paths within 1-2 undirected local import hops of ``paths``."""
+        if not head or not paths or not candidates:
+            return frozenset()
+        edges = self.undirected_edges(head, paths, candidates)
+        return undirected_import_neighbors(paths, candidates, edges)
+
+
+def undirected_import_neighbors(reader_paths, candidate_paths, edges):
+    """Return subset of ``candidate_paths`` within 1-2 undirected local import hops of ``reader_paths``.
+
+    Reuses the directed ``edges`` map (from ``GitImportGraph.edges`` plus dynamic/runtime edges)
+    with zero extra git subprocesses:
+    - 0-hop: same file
+    - 1-hop undirected: ``reader -> writer`` or ``writer -> reader``
+    - 2-hop undirected: shared local import (``reader -> m <- writer``),
+      directed 2-hop (``reader -> m -> writer``), or reverse 2-hop (``writer -> m -> reader``).
+    """
+    readers = set(reader_paths)
+    if not readers or not candidate_paths:
+        return frozenset()
+    reader_out = set()
+    reader_2hop = set()
+    for r in readers:
+        outs = edges.get(r, ())
+        reader_out.update(outs)
+        for m in outs:
+            reader_2hop.update(edges.get(m, ()))
+    matched = set()
+    for w in candidate_paths:
+        if w in readers or w in reader_out or w in reader_2hop:
+            matched.add(w)
+            continue
+        w_out = edges.get(w, ())
+        if not w_out:
+            continue
+        if (readers & w_out) or (reader_out & w_out):
+            matched.add(w)
+            continue
+        if any(readers & edges.get(m, ()) for m in w_out if m in edges):
+            matched.add(w)
+    return frozenset(matched)

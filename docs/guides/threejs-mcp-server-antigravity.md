@@ -56,7 +56,7 @@ Among them are `threejs-game` (the method: open, look, play, fix, look again) an
 
 The `Keeno-Corp/paprika3d` repository is also an Antigravity plugin: it carries `.antigravity-plugin/plugin.json`, `mcp_config.json`, `hooks.json` and `skills/`, so one install brings the tools, the skills and the after-edit hook that reruns your saved checks after each edit. In Antigravity, `paprika-make` builds a game from a short brief (it asks with `ask_question` and hands work to `invoke_subagent`).
 
-For a long unattended build, `paprika-loop` runs fresh Antigravity CLI sessions one after another, a builder then a judge, and keeps the best-scored commit:
+For a long unattended build, `paprika-loop` runs fresh Antigravity CLI sessions one after another, a builder then a judge, and keeps the commit judged best:
 
 ```bash
 npx -y paprika3d loop --agent agy --minutes 60 --prompt-file paprika-loop/PROMPT.md

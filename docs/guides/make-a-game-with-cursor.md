@@ -23,6 +23,22 @@ From 0.6.0, public builds share basic daily usage by default. Diagnostics are op
 
 To let Cursor or Codex run and inspect a three.js game while it writes the code, register paprika3d as an MCP server: `npx -y paprika3d serve` over stdio, which gives the agent `open`, `look` and `interact`. In Claude Code, the plugin installs with `claude plugin marketplace add Keeno-Corp/paprika3d` and `claude plugin install paprika3d@paprika3d`.
 
+To install it (it needs Google Chrome and Node 20.11 or later), in Cursor put this in `.cursor/mcp.json` in your game's folder (every client step by step on the [install page](/install?ref=cursor)):
+
+```json
+{
+  "mcpServers": {
+    "paprika": { "command": "npx", "args": ["-y", "paprika3d", "serve"] }
+  }
+}
+```
+
+In Claude Code:
+
+```bash
+claude plugin marketplace add Keeno-Corp/paprika3d && claude plugin install paprika3d@paprika3d
+```
+
 Yes, you can make a game with Cursor, even if you have never written code. Cursor is a code editor (a program for writing and editing code files) with an AI agent built in: you describe what you want in its chat, and the agent writes the files, runs commands in a terminal (the text window where commands run) and reads what they print. A small browser game is a good first project for it, because a game made of web pages needs nothing installed beyond a browser.
 
 What the agent cannot do on its own is look at the game it wrote or play it. It writes the code and stops, and you open the game, play it, and describe what is wrong. This page builds a small game in Cursor and then adds paprika3d, which gives Cursor's agent a browser of its own so it checks its work the same way you would.

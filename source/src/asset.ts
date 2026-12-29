@@ -39,10 +39,18 @@ export function resolveAssetApi(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 export type Kind = "model" | "texture" | "hdri" | "sprite";
+export type StyleRefImage = { data: Uint8Array; mime: string; hash: string };
 export type Query = { query?: string; kind?: Kind; slot?: string; style?: string; type?: string; maxTris?: number; animated?: boolean; rigged?: boolean; not?: string[]; more?: boolean;
   /** models with a file of this format; the API reads it as `format` */ format?: "glb" | "usd";
   /** a JPEG (base64) to rank models by how alike they look, with `query` too when given */ image?: string;
+  /** explicit opt-in model UID to rank results by visual style (zero files uploaded) */ styleRef?: string;
+  /** explicit opt-in local image bytes (validated under cwd) to rank results by visual style */ styleRefImage?: StyleRefImage;
+  /** with styleRef / styleRefImage: share of visual style vs text relevance (0..1, default 0.5) */ styleWeight?: number;
   /** a path under cwd the contact sheet is written to as well (refs/assets/fox.jpg), for a person to look at */ save?: string };
+
+/** True when a `styleRef` argument is syntactically a file path (needs `cwd` + realpath containment, never a model UID). */
+export const isStyleRefFile = (ref: unknown): boolean =>
+  typeof ref === "string" && (/[\\/]/.test(ref) || ref.includes("..") || /\.(jpe?g|png|webp|gif)$/i.test(ref));
 type Model = { uid: string; name: string; style?: string; tris: number; mb: number; bbox?: number[]; real_height_m?: number | null; scale_to_real?: number | null;
   animated?: boolean; /** it has a skeleton, so its pose can change */ rigged?: boolean; license: string; author?: string; source_url?: string; attribution: string; thumb_url: string;
   /** a row has one file or both: a meshopt + WebP .glb, a USD file (.usdz) */ glb_url?: string; usd_url?: string };
@@ -366,16 +374,32 @@ export function proceduralSkillHint(text: string): string {
 export async function search(q: Query, agent: string, cwd?: string, chrome?: () => Promise<Browser>): Promise<{ text: string; sheet?: string }> {
   const manifestPath = process.env.PAPRIKA3D_ASSET_MANIFEST?.trim();
   if (manifestPath) return searchLocalManifest(manifestPath, q, cwd, chrome);
-  const kind = q.kind ?? "model", not = q.not ?? [], key = `${kind}:${q.query}:${q.image ? createHash("sha1").update(q.image).digest("hex") : ""}`;
-  if (!q.query && !q.image) throw new Error("query is needed: what you want, e.g. \"wooden barrel\"; or an image of it");
+  const kind = q.kind ?? "model", not = q.not ?? [];
+  const hasStyleRef = Boolean(q.styleRef || q.styleRefImage);
+  if (!q.query && !q.image && !hasStyleRef) throw new Error("query is needed: what you want, e.g. \"wooden barrel\"; or an image of it");
   if (kind === "sprite") throw new Error("sprite search requires a local asset pack manifest (PAPRIKA3D_ASSET_MANIFEST); the hosted library serves model, texture, and hdri");
   if (q.image && kind !== "model") throw new Error("image search is for models only: give textures and HDRIs a query");
+  if (hasStyleRef && kind !== "model") throw new Error("styleRef is for models only: give textures and HDRIs a query");
+  if (q.styleRef && q.image) throw new Error("use either image or styleRef, not both");
+  if (q.styleRef && !q.query) throw new Error("styleRef with a model id needs query (what object you want in that style)");
+  // Resolve unambiguous short UID prefix for styleRef from session/project history (matching pick)
+  let resolvedStyleUid = q.styleRef;
+  if (resolvedStyleUid) {
+    const known = [...new Set([...seen.keys(), ...cwd ? Object.keys(projectHits(cwd)) : []])];
+    if (!known.includes(resolvedStyleUid)) {
+      const m = known.filter(k => k.startsWith(resolvedStyleUid!));
+      if (m.length === 1) resolvedStyleUid = m[0];
+    }
+  }
+  const styleKey = q.styleRefImage ? `img:${q.styleRefImage.hash}` : resolvedStyleUid ? `uid:${resolvedStyleUid}` : "";
+  const weightKey = hasStyleRef && q.styleWeight !== undefined ? `@${q.styleWeight}` : "";
+  const key = `${kind}:${q.query ?? ""}:${q.image ? createHash("sha1").update(q.image).digest("hex") : ""}:${styleKey}${weightKey}`;
   const to = q.save && cwd ? savePath(cwd, q.save) : undefined; // refused before anything is searched
   if (to && !chrome) throw new Error("save writes the contact sheet, and sheet: false leaves it out: drop one of them");
   for (const id of not) { const h = seen.get(id); if (h?.kind === "model" && h.sid) await report("/feedback", agent, { search_id: h.sid, uid: id, verdict: "rejected" }); }
   const skip = q.more ? [...new Set([...not, ...shown.get(key) ?? []])] : not;
   let hits: Hit[];
-  // a model search takes LOOK.md's Assets filters for whatever the call leaves out, and says so
+  // a model search takes LOOK.md's Assets filters for whatever the call leaves out, and says so (never reads Board: or uploads images)
   const look = kind === "model" && cwd ? lookFilters(cwd) : {}, style = q.style ?? look.style, maxTris = q.maxTris ?? look.maxTris;
   const fromLook = [q.style === undefined && look.style ? `style ${look.style}` : "", q.maxTris === undefined && look.maxTris ? `maxTris ${look.maxTris}` : ""].filter(Boolean);
   const filters = { type: q.type, style, max_tris: maxTris && Math.round(maxTris), animated: q.animated, rigged: q.rigged, format: q.format };
@@ -383,8 +407,19 @@ export async function search(q: Query, agent: string, cwd?: string, chrome?: () 
     const r = await (await get(`${resolveAssetApi()}/similar?${qs({ q: q.query, k: Math.min(100, 5 + skip.length), ...filters })}`,
       { method: "POST", headers: { "x-agent-model": agent, "content-type": "image/jpeg" }, body: Buffer.from(q.image, "base64") })).json() as any;
     hits = (r.hits as Model[]).map(m => ({ kind: "model", sid: r.search_id, m }));
+  } else if (q.styleRefImage) {
+    const body = Buffer.from(q.styleRefImage.data);
+    if (q.query) {
+      const r = await (await get(`${resolveAssetApi()}/pick?${qs({ q: q.query, by: "style", weight: q.styleWeight, ...filters, exclude: skip.join(",") || undefined })}`,
+        { method: "POST", headers: { "x-agent-model": agent, "content-type": q.styleRefImage.mime }, body })).json() as any;
+      hits = ((r.candidates ?? r.hits) as Model[]).map(m => ({ kind: "model", sid: r.search_id, m }));
+    } else {
+      const r = await (await get(`${resolveAssetApi()}/similar?${qs({ by: "style", weight: q.styleWeight, k: Math.min(100, 5 + skip.length), ...filters })}`,
+        { method: "POST", headers: { "x-agent-model": agent, "content-type": q.styleRefImage.mime }, body })).json() as any;
+      hits = (r.hits as Model[]).map(m => ({ kind: "model", sid: r.search_id, m }));
+    }
   } else if (kind === "model") {
-    const r = await api(`/pick?${qs({ q: q.query, ...filters, exclude: skip.join(",") || undefined })}`, agent);
+    const r = await api(`/pick?${qs({ q: q.query, ...filters, style_ref: resolvedStyleUid, ref_by: resolvedStyleUid ? "style" : undefined, style_weight: resolvedStyleUid ? q.styleWeight : undefined, exclude: skip.join(",") || undefined })}`, agent);
     hits = (r.candidates as Model[]).map(m => ({ kind, sid: r.search_id, m }));
   } else {
     const r = await api(`/${kind === "texture" ? "textures" : "hdris"}/search?${qs({ q: q.query, k: 5 + skip.length })}`, agent);

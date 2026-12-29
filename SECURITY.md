@@ -64,7 +64,8 @@ a loop only in a folder you are happy for an agent to change.
 Besides the pages you open, which make their own requests, the stable build sends the following tool requests and pings:
 
 - **`asset_search`** sends the search words and filters to `https://assets.keeno.dev`, and, with `image`, the cropped
-  picture as a JPEG. Each request names the agent's model (`model`, when the agent gives it) or else the agent client's
+  picture as a JPEG. With `styleRef`, it sends a model id, or the whole picture file (up to 10 MB) when you pass a
+  picture path; the picture ranks that search and is not kept. Each request names the agent's model (`model`, when the agent gives it) or else the agent client's
   name and version. The library logs model searches, picks and rejections; texture and HDRI searches are not logged.
   The proxy in front of the search API passes on a keyed hash of your IP address, never the address itself. Thumbnails
   and the file `pick` downloads into the project come from the library's public Cloudflare R2 bucket.
@@ -85,6 +86,9 @@ Besides the pages you open, which make their own requests, the stable build send
   and the MCP client's name and version (the server stores only the install id, day, timestamp, version, channel and
   client). Not which tools ran, and nothing about your project. The server adds the same keyed hash of your IP address
   and your country. The same switches turn it off.
+- **The update check:** in the Claude Code plugin with auto-update off, the MCP server asks
+  `https://registry.npmjs.org/-/package/paprika3d/dist-tags` for the latest paprika3d version, at most once a day
+  (UTC). The request carries no API key and nothing about you or your project. The same switches turn it off.
 - **`publish`** uploads the built project to `<slug>.paprika3d.app`, where anyone with the link can open it. It leaves
   out `paprika3d/`, `paprika-loop/`, `node_modules` (except the files the page's import map reaches), every dotfile and
   dot folder (`.env*`, `.git`), symlinks, source and note files (`.ts`, `.md`, `.sh` and the like), files named as
